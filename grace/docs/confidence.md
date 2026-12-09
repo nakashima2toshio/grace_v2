@@ -1,6 +1,6 @@
 # confidence.py - 信頼度計算システム ドキュメント
 
-**Version 2.13** | 最終更新: 2026-10-30
+**Version 2.14** | 最終更新: 2026-12-09
 
 ---
 
@@ -969,10 +969,15 @@ def evaluate_final(
 | 項目 | 内容 |
 |------|------|
 | **Input** | `query`, `answer`, `sources=None` |
-| **Process** | 1. `FINAL_EVAL_PROMPT` を整形<br>2. JSON 構造化出力で `generate_content`（max_output_tokens=1024）<br>3. `FinalEvaluationResult.model_validate_json()` で検証 |
+| **Process** | 1. `FINAL_EVAL_PROMPT` を整形<br>2. JSON 構造化出力で `generate_content`（max_output_tokens=1024）<br>3. `FinalEvaluationResult.model_validate_json()` で検証<br>4. 検証に失敗したら `_recover_final_evaluation()` で `self_eval_score` と `coverage_score` だけを拾う（0.0〜1.0 に丸め、`reason` は空）。拾えたら WARNING に応答の先頭 300 字を残して返し、拾えなければ同じく先頭 300 字を残して元の `ValidationError` を送出する |
 | **Output** | `FinalEvaluationResult`: `self_eval_score` / `coverage_score` / `reason` |
 
 > 📝 **注意**: LLM 呼び出し失敗時は例外を送出する（呼び出し元でフォールバック）。
+>
+> ⚠️ **末尾が壊れた JSON**（実測 2026-11-03〜11-06・7 回 / 成功 153 回）: 応答が reason の後ろ `","}` で終わり、
+> `EOF while parsing a string` で検証に失敗していた。スコアは JSON の先頭に出るので、2 つとも読めればそれを使う
+> （`tests/test_final_evaluation_recovery.py`）。2026-12-09 までは失敗すると、その回の「自己評価」と「網羅度」が
+> 信頼度から抜けていた（回答／エスカレーションの判断は根拠検証で決まるので影響しない）。
 
 **戻り値例**:
 ```python
@@ -988,6 +993,24 @@ def evaluate_final(
 result = evaluator.evaluate_final(query="保証は？", answer="1年です。", sources=["規定"])
 print(result.self_eval_score, result.coverage_score)
 # 0.85 0.9
+```
+
+```python
+# 使用例: 末尾が壊れた JSON からスコアだけを拾う（LLM はスタブ）
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+from grace.confidence import LLMSelfEvaluator
+
+evaluator = LLMSelfEvaluator.__new__(LLMSelfEvaluator)
+evaluator.model_name = "claude-sonnet-5-5"
+evaluator.client = MagicMock()
+evaluator.client.models.generate_content.return_value = SimpleNamespace(
+    text='{"self_eval_score":0.6,"coverage_score":0.5,"reason":"根拠がない。","}'
+)
+result = evaluator.evaluate_final(query="保証は？", answer="1年です。", sources=["規定"])
+print(result.self_eval_score, result.coverage_score, repr(result.reason))
+# 0.6 0.5 ''
+# （WARNING: evaluate_final: JSON が壊れていたためスコアだけを拾った: '{"self_eval_score":0.6,...'）
 ```
 
 #### メソッド: `evaluate_with_factors`
@@ -2064,6 +2087,7 @@ __all__ = [
 | 2.11 | 2026-10-10 | 旧 `grace_runtime.md`（現 `grace_data_flow.md`）にあったプロンプトの全文を、実装から書き出して §5 へ移した（`grace/docs/` の構成整理。所在の一覧は `grace_data_flow.md` §3.4） |
 | 2.12 | 2026-10-10 | §4.1 使用例を処理パターン 4 通り（ヒューリスティックの採点と介入レベル・LLM の採点・最終回答の評価と根拠検証・集約と一致度）に書き直し、LLM と Embedding をスタブにして実行して出力を確かめた。旧 4.1.2 は未定義の `step_scores` を使っていて動かなかった。旧 `confidence_calibration.md` の使用例は `grace_process_flow.md` §2.2 のブレンドの式へ移した |
 | 2.13 | 2026-10-30 | `ConfidenceFactors.search_score_is_similarity` を追記。`llm_calculate` の検索スコアによる上書きは類似度（rag_search）のときだけになったのに追随し、§4.1.2 の例に引数を足して、LLM をスタブにして両方の出力を確かめた |
+| 2.14 | 2026-12-09 | `evaluate_final` が末尾の壊れた JSON（reason の後ろが `","}` で終わる）から `self_eval_score` / `coverage_score` を拾うようにした（`_recover_final_evaluation`）。拾えないときも応答の先頭 300 字をログに残す。IPO の Process と使用例を追記し、使用例は LLM をスタブにして出力を確かめた |
 
 ---
 
