@@ -1,6 +1,6 @@
 # README_scripts.md - scripts/ ディレクトリ概要
 
-**Version 1.2** | 最終更新: 2026-12-16
+**Version 1.3** | 最終更新: 2026-12-16
 
 `scripts/` の入口となる文書。アプリの実行時には使わない**運用・計測ツール**（テストではない）を置くディレクトリで、
 各スクリプトの引数・戻り値は各モジュールの文書（IPO）に置き、ここには書かない。
@@ -114,7 +114,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | `export_ruleset_to_csv.py`（154 行） | [`export_ruleset_to_csv.md`](export_ruleset_to_csv.md) | E | 371 | 1.0 | `RuleSet` の条文情報 → Qdrant 登録用 CSV（読み取りのみ。Qdrant に触れない） |
 | `measure_rag_threshold.py`（518 行） | [`measure_rag_threshold.md`](measure_rag_threshold.md) | E | 465 | 1.0 | RAG のしきい値を実測で決める（LLM を呼ばない。Qdrant に書き込まない） |
 | `qdrant_snapshot.py`（378 行） | [`qdrant_snapshot.md`](qdrant_snapshot.md) | E | 450 | 1.1 | E2E 用の実データを Qdrant スナップショットで書き出す・復元する |
-| `eval_support.py`（526 行） | [`eval_support.md`](eval_support.md) | E | 457 | 1.0 | GRACE-Support の評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
+| `eval_support.py`（556 行） | [`eval_support.md`](eval_support.md) | E | 500 | 1.1 | GRACE-Support の評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
 
 > 行数は文書の行数（実測）。`__init__.py` は無い（名前空間パッケージ。§3）。処理フロー・データフローは 1 スクリプトで閉じるので別文書にしていない（§4）。
 
@@ -191,7 +191,7 @@ python scripts/qdrant_snapshot.py export --collections ec_ad_rules_anthropic --o
 | 2 | `measure_rag_threshold.py` の既定の質問は**出発点**。実運用の質問ログで置き換えて測り直す。他業界の質問は判定に混ぜない | [`measure_rag_threshold.md`](measure_rag_threshold.md) §5 |
 | 3 | `measure_rag_threshold.py` の推奨閾値は `round(中点, 2)`（偶数丸め）なので、表の「中点」と最大 0.005 違うことがある | 同 §4.1.1 |
 | 4 | `qdrant_snapshot.py restore --force` は既存のコレクションを上書きする。Mac の Qdrant は grace_v2_local と共用なので Mac では付けない | [`qdrant_snapshot.md`](qdrant_snapshot.md) §4.1.2 |
-| 5 | `eval_support.py` の問題は下書き（人の確認前）で、saas だけ。実 LLM での実測もまだ無い | [`eval_support.md`](eval_support.md) §7 |
+| 5 | `eval_support.py` の問題は下書き（人の確認前）で、saas だけ。実 LLM での実測は 2026-12-16 | [`eval_support.md`](eval_support.md) §7 |
 
 ### 5.1 テスト件数
 
@@ -204,7 +204,7 @@ python scripts/qdrant_snapshot.py export --collections ec_ad_rules_anthropic --o
 | `tests/integration/test_measure_rag_threshold_live.py` | 1 | 同（実 Qdrant） |
 | `tests/test_qdrant_snapshot.py` | 9 | `qdrant_snapshot.py`（Qdrant を使わない部分） |
 | `tests/integration/test_qdrant_snapshot_live.py` | 7 | 同（実 Qdrant の往復） |
-| `tests/test_eval_support.py` | 37 | `eval_support.py`（LLM・Qdrant を使わない。2026-12-16 に数えた） |
+| `tests/test_eval_support.py` | 48 | `eval_support.py`（LLM・Qdrant を使わない。2026-12-16 に数えた） |
 
 ```bash
 uv run --no-sync pytest tests/test_export_ruleset_to_csv.py tests/test_measure_rag_threshold.py tests/test_qdrant_snapshot.py \
@@ -221,3 +221,4 @@ uv run --no-sync pytest tests/test_export_ruleset_to_csv.py tests/test_measure_r
 | 1.0 | 2026-10-11 | 新規作成（`a_cross_doc_md_format.md` §1.2）。`scripts/` には `docs/` が無く、3 本の説明はモジュールの docstring と `backend/docs/testing.md` に散っていた（`check_docs.py --layout` が要対応として出していた）。3 本の文書を作り、§2.1 を VM の実物の Qdrant で実行して確かめ、§5.1 のテスト件数を数えた |
 | 1.1 | 2026-10-12 | backend/docs/testing.md を直下 docs/testing.md へ、例文の実行ログを docs/examples/ へ移したのに追随（参照の付け替え） |
 | 1.2 | 2026-12-16 | `eval_support.py`（GRACE-Support の評価）と `eval_cases/` の新設に追随 |
+| 1.3 | 2026-12-16 | `eval_support.py` に余分な文の採点を足したのに追随 |

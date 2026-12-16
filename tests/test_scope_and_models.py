@@ -142,6 +142,28 @@ def test_reasoning_prompt_omits_section_when_empty():
     assert "業務方針" not in prompt
 
 
+def test_saas_policy_names_its_domain_but_not_missing_items():
+    """saas の方針は領域を名乗り、参照情報に無いかもしれない項目を名指ししない。
+
+    名指しすると、料金の質問にまで「製品バージョンの記載が見当たりません」と断る（実測 2026-12-16。
+    「無ければ触れない」と否定形にしても残った）。
+    """
+    policy = PROFILES["saas"].prompt_addendum
+
+    assert "SaaS 製品のサポート" in policy   # SCOPE_POLICY の「上記の業務領域」が指すもの
+    assert not any(item in policy for item in ("製品バージョン", "再現手順", "公式ドキュメント"))
+
+
+def test_reasoning_rule_limits_not_found_to_the_question():
+    """不要な断りは禁じるが、質問への答えが無いときの断り（④' が手掛かりにする）は残す。"""
+    from backend.app.core.gates import NO_INFO_MARKERS
+
+    rule = _reasoning_tool("")._build_prompt("質問", context=None, sources=None).split("\n8. ")[1].split("\n")[0]
+
+    assert "聞かれていない項目" in rule and "指示や入力の状態" in rule
+    assert any(m in rule for m in NO_INFO_MARKERS) and "質問された事柄そのもの" in rule
+
+
 # ---------------------------------------------------------------------------
 # M-3: 適合性チェックのモデル解決
 # ---------------------------------------------------------------------------

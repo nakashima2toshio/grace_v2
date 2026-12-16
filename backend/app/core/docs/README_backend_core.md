@@ -137,7 +137,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | `support_agent.py`（963 行） | [`support_agent.md`](support_agent.md) | E | 800 | 1.14 | GRACE-Support の 1 周（`run_support_agent_core`） |
 | `gates.py`（822 行） | [`gates.md`](gates.md) | E | 1024 | 1.13 | Support の判定（回答ゲート・救済・担当範囲・保留した質問・情報なし・出典） |
 | `question_refiner.py`（391 行） | [`question_refiner.md`](question_refiner.md) | E | 461 | 1.0 | 0-(A) 質問の整理（LLM で話題 → 観点。社内検索の文・Web 検索の語） |
-| `verticals.py`（257 行） | [`verticals.md`](verticals.md) | E | 621 | 1.7 | 業界プロファイル（gov / saas / ec） |
+| `verticals.py`（269 行） | [`verticals.md`](verticals.md) | E | 630 | 1.10 | 業界プロファイル（gov / saas / ec） |
 | `review_agent.py`（1,415 行） | [`review_agent.md`](review_agent.md) | E | 970 | 1.12 | GRACE-Review の 1 周（`run_review_agent_core`） |
 | `review_gates.py`（542 行） | [`review_gates.md`](review_gates.md) | E | 931 | 1.6 | Review の判定（二段判定・指摘ゲート・救済・重大度） |
 | `rulesets.py`（712 行） | [`rulesets.md`](rulesets.md) | E | 879 | 1.8 | ルールセット（EC 広告 23 ルール） |

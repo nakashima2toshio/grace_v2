@@ -1,6 +1,6 @@
 # core/verticals.py - 業界プロファイル定義 ドキュメント
 
-**Version 1.9** | 最終更新: 2026-10-14
+**Version 1.10** | 最終更新: 2026-12-16
 
 > **本書の位置づけ**: `backend/app/core/verticals.py`（`VerticalProfile` / `PROFILES` / `ActionRequest`）の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -508,6 +508,12 @@ executor の動的 `web_search` にはドメイン制限が無い（`grace/confi
 > ⚠️ **最終文（「ただし担当範囲内の質問が同時に含まれる場合は…」）は必須。**
 > これが無いと「住民票の取り方は？ ところで明日の天気は？」のような複合質問で、
 > 担当範囲内の質問まで丸ごと断られうる。
+>
+> ⚠️ **業界の方針（`prompt_addendum`）には領域名を書き、参照情報に無いかもしれない項目を名指ししない。**
+> `SCOPE_POLICY` の「上記の業務領域」は `prompt_addendum` を指すので、領域名が無いと担当を誤って名乗る。項目を名指しすると、
+> 料金や受付時間の質問でも「製品バージョンの記載が見当たりません」と断る。`saas` での実測（2026-12-16・評価 36 問）は、
+> 「製品バージョンを明示し…添える」で 36 件、「無いときは触れない」と否定形にしても 9 件、今の文面で 3 件
+> （`tests/test_scope_and_models.py::test_saas_policy_names_its_domain_but_not_missing_items`）。
 
 ---
 
@@ -590,6 +596,7 @@ ActionRequest, VerticalProfile, PROFILES
 | 1.7 | 2026-10-12 | §6.3 プロファイルを増やすときの手順を追加（旧 backend/docs/verticals_and_rulesets.md §3.1 を移した。backend/docs/ の廃止に伴う） |
 | 1.8 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
 | 1.9 | 2026-10-14 | 既定モデル名を config.py::ModelConfig（DEFAULT_MODEL / LIGHT_MODEL）の 1 か所にまとめたのに追随 |
+| 1.10 | 2026-12-16 | `saas` の `prompt_addendum` を領域名つき・項目を名指ししない形に書き直したのに追随し、方針の書き方の注意を足した |
 
 ---
 

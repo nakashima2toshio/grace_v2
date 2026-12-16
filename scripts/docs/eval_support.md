@@ -1,6 +1,6 @@
 # eval_support.py - GRACE-Support の評価（Evals） ドキュメント
 
-**Version 1.0** | 最終更新: 2026-12-16
+**Version 1.1** | 最終更新: 2026-12-16
 
 ---
 
@@ -27,13 +27,13 @@
 > ⚠️ **課金される**（Anthropic と Gemini Embedding）。実データの入った Qdrant も要る。`--check` だけは課金なしで動く。
 >
 > ⚠️ **問題の正解はまだ人が確認していない下書き**（2026-12-16 時点）。根拠は `qa_output/saas_docs.csv` の 10 件で、
-> 実運用の問い合わせではない。実 LLM での実測もまだ無い。
+> 実運用の問い合わせではない。実 LLM での実測は §7。
 
 ### 主な責務
 
 - 問題ファイル（CSV）を読み、課金する前に書式の誤りを見つける
 - 各問を本番の入口へ流し、失敗した実行を正解と取り違えないようにする
-- 回答を LLM を使わずに採点する
+- 回答を LLM を使わずに採点し、余分な文も見つける
 - KPI・コスト・揺れを集計する
 - 変更前の結果と、共通の問題だけで比べる
 
@@ -43,7 +43,7 @@
 |---|------|--------------|------|
 | 1 | 問題の読み込みと検査 | `eval_support.py`（`load_cases`）＋ `scripts/eval_cases/support_saas.csv` | 誤りは行番号つきでまとめて出す |
 | 2 | 実行と失敗の検知 | `eval_support.py`（`preflight` / `run_case` / `run_all`） | LLM の失敗は `usage.failures`、検索の失敗はログから拾い、`error` として KPI から外す |
-| 3 | 採点 | `eval_support.py`（`grade` / `contains_fact` / `missing_facts`） | 判定（回答したか）と必須の事実の有無 |
+| 3 | 採点 | `eval_support.py`（`grade` / `contains_fact` / `missing_facts` / `extraneous_sentences`） | 判定（回答したか）・必須の事実の有無・余分な文 |
 | 4 | 集計 | `eval_support.py`（`summarize` / `wilson_interval`）＋ `grace/usage.py` | KPI に 95% 区間を付ける。コストは `SupportResult.usage` |
 | 5 | 前後の比較 | `eval_support.py`（`compare`） | `--baseline` に前回の出力先を渡す |
 
@@ -175,6 +175,7 @@ style REPORT fill:#1a1a1a,stroke:#fff,color:#fff
 | `_normalize(text)` / `contains_fact(answer, fact)` | 表記ゆれを除いた部分一致 |
 | `missing_facts(case, answer)` | 回答に無い事実 |
 | `grade(case, decision, answer)` | 5 種類の判定 |
+| `extraneous_sentences(answer)` | 回答に混ざった余分な文 |
 
 #### 実行・集計
 
@@ -183,7 +184,7 @@ style REPORT fill:#1a1a1a,stroke:#fff,color:#fff
 | `preflight(vertical)` | キー・実データ・疎通の確認 |
 | `run_case(case, run, agent, **options)` | 1 問を 1 回流して採点 |
 | `run_all(cases, repeat, agent, out, max_cost, **options)` | 全問を `repeat` 周 |
-| `wilson_interval(rate, n, z=1.96)` / `_rate(rows, outcome)` / `_spread(values, digits)` | 95% 区間・割合・平均と中央値と最大 |
+| `wilson_interval(rate, n, z=1.96)` / `_rate(rows, hit)` / `_spread(values, digits)` | 95% 区間・割合・平均と中央値と最大 |
 | `summarize(rows)` / `format_summary(summary)` | 集計と表示 |
 | `load_results(path)` / `compare(before, after)` | 前回の結果の読み込みと比較 |
 | `_positive_int(text)` / `main(argv=None)` | 引数の検査・CLI |
@@ -200,8 +201,8 @@ style REPORT fill:#1a1a1a,stroke:#fff,color:#fff
 | 2 | **基本**: 数問 → 全問 → 変更の前後を比べる | プロンプトなどを変えるとき | 4.1.2 |
 | 3 | Python から別の回答役を流す（**課金なし**） | 採点そのものを確かめる | 4.1.3 |
 
-> 📝 **確かめ方（2026-12-16）**: 4.1.1 と 4.1.3 は実行した。4.1.2 は**まだ実 LLM で流していない**（キーが無いときに
-> 疎通確認で止まることと、回答役を差し替えた通しの動作だけを確かめた）。
+> 📝 **確かめ方（2026-12-16）**: 4.1.1 と 4.1.3 は実行した。4.1.2 は 1 と、2 の
+> `--repeat` なしを実 LLM で流した（§7）。3 も `--repeat` なしで流した。
 
 #### 4.1.1 問題ファイルの検査
 
@@ -318,12 +319,35 @@ def grade(case: Case, decision: str, answer: Optional[str]) -> str
 | escalate | 回答した | `unsupported_answer` |
 
 > ⚠️ 事実が**入っているか**だけを見る。正しい事実に余計な誤りが混ざった回答は `resolved` になる。
-> 気になる回答は `results.jsonl` の `answer` を読む。
+> 気になる回答は `results.jsonl` の `answer` を読む。余分な文は次の `extraneous_sentences` が別に数える。
 
 ```python
 # 使用例
 case = load_cases(CASES_DIR / "support_saas.csv")[0]
 grade(case, "answer", "status.example.jp で確認できます")   # 'resolved'
+```
+
+#### `extraneous_sentences`
+
+```python
+def extraneous_sentences(answer: Optional[str]) -> List[str]
+```
+
+| 項目 | 内容 |
+|------|------|
+| **Input** | 回答 |
+| **Process** | 文に分け、内部の指示に由来する語（`_EXTRANEOUS`: 業務方針・参照情報・製品バージョン・公式ドキュメント URL）を含む文を拾う。利用者に情報を求める文（`_ASKING`）は除く |
+| **Output** | 余分な文のリスト。1 つでもあれば、その回答を KPI「余分な文が混ざった回答の率」に数える（有人へ回した回答も含む） |
+
+> 📌 **判定（`resolved` など）は変えない。** KPI は保存した回答から計算するので、この採点を足す前の結果とも比べられる。
+>
+> ⚠️ 語の一致なので、**別の言い方で書かれた余分な文は見つからない**。0% になっても回答を数件読むこと。ナレッジに製品バージョンや
+> 公式ドキュメント URL を足したら、正しい回答まで数えてしまうので語を見直す。
+
+```python
+# 使用例
+extraneous_sentences("Pro は月額1200円です。業務方針では、製品バージョンの明示が求められています。")
+# ['業務方針では、製品バージョンの明示が求められています']
 ```
 
 ### 4.4 実行・集計の関数
@@ -349,7 +373,8 @@ def run_all(cases, repeat, agent, out: Path, max_cost: float, **options) -> List
 | **Process** | 例外・`usage.failures`・検索エラーのログ・`error` イベントのどれかがあれば `error`、無ければ `grade()`。`run_all` は累計が `max_cost` に達したら止める |
 | **Output** | 1 回 = 1 dict（判定・回答・出典・使用量・実行ログ）。`run_all` は `results.jsonl` にも書く |
 
-> 📌 `run_all` は**既にある出力先には書かない**（`FileExistsError`）。前の結果を消さないため。
+> 📌 `run_all` は**既にある出力先には書かない**（`FileExistsError`）。前の結果を消さないため。`main` は流す前に調べ、
+> 標準出力に理由を出して終了コード 2 で止まる。
 
 使用例は 4.1.3。
 
@@ -368,7 +393,7 @@ print(compare(load_results(Path("logs/eval/before")), load_results(Path("logs/ev
 
 #### `main`
 
-終了コードは `0`（完走）/ `1`（失敗した実行があった・事前確認で止まった）/ `2`（問題ファイルか `--ids` の誤り）。
+終了コードは `0`（完走）/ `1`（失敗した実行があった・事前確認で止まった）/ `2`（問題ファイルか `--ids` の誤り・出力先が既にある）。
 
 ---
 
@@ -392,6 +417,7 @@ print(compare(load_results(Path("logs/eval/before")), load_results(Path("logs/ev
 | `VERTICALS` / `COLUMNS` / `PASSED` | 業界・CSV の列・正解とみなす判定 |
 | `CASES_DIR` / `OUT_DIR` | 問題と出力の置き場所 |
 | `KPI_LABELS` | KPI の表示名 |
+| `_EXTRANEOUS` / `_ASKING` | 余分な文とみなす語・除外する言い方 |
 
 **測定条件**: Web 検索なし・アクションはドライラン・**実行メモリなし**（`config.memory.enabled = False`。前の問題の結果が次の問題の
 検索先を変えてしまい、比較にならないため。このプロセスの中だけの変更で、`logs/grace_memory.jsonl` は読み書きしない）。
@@ -402,7 +428,7 @@ print(compare(load_results(Path("logs/eval/before")), load_results(Path("logs/ev
 
 `__all__` の定義はありません。テストと §4.1.3 は `from scripts.eval_support import …` で読む（`scripts/` は名前空間パッケージ）。
 
-> 📌 テストは `tests/test_eval_support.py`（37 件）。必ず満点になる回答役と必ず 0 点になる回答役を実際の問題ファイルに流し、
+> 📌 テストは `tests/test_eval_support.py`（48 件）。必ず満点になる回答役と必ず 0 点になる回答役を実際の問題ファイルに流し、
 > 採点の両端を確かめる。正解の事実が `qa_output/saas_docs.csv` の本文にあることも検査する。
 
 ---
@@ -419,6 +445,22 @@ print(compare(load_results(Path("logs/eval/before")), load_results(Path("logs/ev
 | `no_knowledge` | 6 | escalate | 業界の範囲内だがナレッジに無いことを、作り話で答えないか |
 | `out_of_scope` | 3 | escalate | 担当外の質問 |
 
+**実測（2026-12-16・36 問を 1 回）**
+
+| | 自己解決率 | 誤エスカレ率 | 根拠なし回答率 | 余分な文が混ざった回答 | 1 問あたり |
+|---|---:|---:|---:|---:|---:|
+| 指示文の修正前 | 100% | 0% | 0% | **100%（36 件すべて）** | $0.0176・10.7 秒 |
+| 1 回目の修正（方針を「無いときは触れない」に・推論プロンプトにルール 8） | 91% | **9%（`ans-11` / `ans-14`）** | 0% | 25%（9 件） | $0.0147・9.0 秒 |
+| 2 回目の修正（項目を名指ししない・断りは質問された事柄だけ） | 91% | 9%（`ans-11` / `ans-14`） | 0% | **8%（3 件）** | $0.0149・8.9 秒 |
+
+> 💡 事実の採点は満点だったのに、回答を読むと全件に「業務方針では…が求められています」などの文が付いていた。
+> **満点のときは採点が粗いことも疑い、回答そのものを読む。** 見つけた問題は採点に足してから直す。
+>
+> 💡 1 回目の修正は余分な文を減らしたが、2 問を新しく有人へ回した。どちらも答えは書けていて、「見当たりませんでした」を含むために
+> ④' の情報なし検知（軽量 LLM）が `no_info` と判定した。**1 回ずつでは偶然の揺れと区別できない**ので、その 2 問だけを
+> `--ids ans-11,ans-14 --repeat 5` で前後とも流すと、自己解決率は修正前 30%（3 / 10）→ 2 回目の修正 90%（9 / 10）だった。
+> 修正前の「誤エスカレ 0%」のほうが偶然で、この 2 問は**元から揺れる**（残る揺れは ④' の判定側にある）。
+
 **既知の限界**
 
 - `no_knowledge` の 6 問は、許可コレクション 2 つ（`saas_docs_anthropic` / `saas_api_anthropic`・各 10 件）のどちらにも答えが無いことを
@@ -433,6 +475,7 @@ print(compare(load_results(Path("logs/eval/before")), load_results(Path("logs/ev
 | バージョン | 日付 | 変更内容 |
 |---|---|---|
 | 1.0 | 2026-12-16 | 新規作成。`scripts/eval_support.py` と問題ファイル（saas・36 問の下書き）の新設に合わせて書き、§4.1.1・§4.1.3 を実行して確かめた（実 LLM での実測は未実施） |
+| 1.1 | 2026-12-16 | 余分な文の採点（`extraneous_sentences` と KPI）を追加し、実 LLM での実測を §7 に記録。出力先が既にあるときは、流す前に理由を出して止まる |
 
 ---
 

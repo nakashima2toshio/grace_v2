@@ -199,7 +199,7 @@ class START,P1,P2,P3,P4,P5,MEM,DONE default
 |---|---|---|---:|---|---|
 | `planner.py` | [`planner.md`](./planner.md) | E | 1293 | 3.19 | A・計画。0-(A) で整理した話題から観点ごとの `ExecutionPlan` を作る（`create_plan_for_topic`）。リプランは LLM 計画 |
 | `executor.py` | [`executor.md`](./executor.md) | E | 2423 | 4.25 | A・実行。静的 Plan-Execute と ReAct ループ、動的フォールバック、介入・リプラン・全体信頼度 |
-| `tools.py` | [`tools.md`](./tools.md) | E | 1907 | 3.12 | A・実行。`ToolRegistry` と 5 つのツール（`WebSearchTool` を含む） |
+| `tools.py` | [`tools.md`](./tools.md) | E | 1918 | 3.14 | A・実行。`ToolRegistry` と 5 つのツール（`WebSearchTool` を含む） |
 | `confidence.py` | [`confidence.md`](./confidence.md) | E | 2111 | 2.13 | A・評価。多軸の信頼度・根拠検証（支持率）・介入レベルの判定 |
 | `calibration.py` | [`calibration.md`](./calibration.md) | E | 813 | 1.2 | A・評価。温度スケーリングによる較正と ECE |
 | `intervention.py` | [`intervention.md`](./intervention.md) | E | 1651 | 1.11 | A・制御。HITL の振り分け・動的しきい値・確認フロー |
