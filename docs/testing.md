@@ -1,6 +1,6 @@
 # backend テストの地図 ドキュメント
 
-**Version 2.26** | 最終更新: 2026-12-16
+**Version 2.27** | 最終更新: 2026-12-16
 
 ---
 
@@ -333,6 +333,7 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | `test_contradiction_marks_unconfirmed.py` | ④ 回答ゲート: 支持率が `notify_th` 以上でも、③ で矛盾と判定された主張があれば未確認の注記（`warning=True`）を付ける。escalate への倒し方は変えない（5 件） |
 | `test_final_evaluation_recovery.py` | ② の後の最終回答の評価（`LLMSelfEvaluator.evaluate_final`）: JSON の末尾が壊れていても（reason の後ろが `","}`）、2 つのスコアが読めれば使う。範囲外は丸め、スコアが欠ければこれまでどおり失敗（9 件） |
 | `test_eval_support.py` | `scripts/eval_support.py`（評価）の採点・集計・失敗の扱い。満点になる回答役と 0 点になる回答役で採点の両端を確かめ、問題の正解が `qa_output/saas_docs.csv` にあることも見る（48 件・LLM 不使用） |
+| `test_eval_no_info_judge.py` | `scripts/eval_no_info_judge.py`（④' 判定器だけの評価）の採点・ひな型の検査と、判定プロンプトの基準。評価問題の話題が判定例に入っていないことも見る（42 件・LLM 不使用） |
 | `test_no_info_judge.py` / `test_no_info_prediction.py` | ④' 情報なし回答検知 |
 | `test_vertical_scope.py` | 業界プロファイルによる検索スコープ限定 |
 | `test_policy_claims.py` / `test_source_attribution.py` / `test_rag_adoption.py` | 出典・根拠の扱い |
@@ -375,7 +376,7 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | `core/data_jobs.py` | `test_data_jobs.py` `test_data_pipeline.py` |
 | `qa_generation/*.py` / `services/data_pipeline_service.py` の Q/A 生成 | `test_qa_generation_core.py` `test_qa_pipeline_*.py` `test_qa_generation_import_side_effects.py` `test_qa_pair_definitions.py` |
 | `qdrant_client_wrapper.py` / `services/qdrant_service.py` / `qa_qdrant/register_to_qdrant.py` / `celery_*.py` | 上の単体テストに加えて `tests/integration/`（Qdrant / Redis を起動して。§1.1） |
-| 判定・閾値・プロンプト・モデル既定（`gates.py` / `review_gates.py` / `rulesets.py` / `config/grace_config.yml`） | 単体テストに加えて、できれば E2E（§1.2）。とくに「適正LP案 → 0 件」。Support の良し悪しは `scripts/eval_support.py` で前後を比べる（[`eval_support.md`](../scripts/docs/eval_support.md)） |
+| 判定・閾値・プロンプト・モデル既定（`gates.py` / `review_gates.py` / `rulesets.py` / `config/grace_config.yml`） | 単体テストに加えて、できれば E2E（§1.2）。とくに「適正LP案 → 0 件」。Support の良し悪しは `scripts/eval_support.py` で前後を比べる（[`eval_support.md`](../scripts/docs/eval_support.md)）。情報なし判定のプロンプトは `scripts/eval_no_info_judge.py` で先に安く測る |
 | `grace/planner.py` / `grace/memory.py` / `grace/tools.py` の `RAGSearchTool.search_candidates` | `test_plan_for_topic.py` `test_plan_always_searches.py` `test_planner_memory_scope.py` `test_memory_exclusion.py` `test_query_vector_reuse.py` `test_rag_adoption.py` `test_vertical_scope.py` `test_missing_collection_not_searched.py` |
 | `grace/executor.py`（Web 検索の差し込み・介入・reasoning の参照情報） | `test_web_search_toggle.py` `test_web_search_reasons.py` `test_executor_pause_confidence.py` `test_reasoning_web_and_duplicate_sources.py` `test_plan_for_topic.py` |
 | `frontend/src/components/QueryForm.tsx` / `ReviewForm.tsx` の例文 | `e2e/test_e2e_cases.py`（期待値とずれていないか） |
@@ -457,3 +458,4 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | 2.24 | 2026-12-09 | §2.2 に `test_final_evaluation_recovery.py`（9 件）を追加 |
 | 2.25 | 2026-12-16 | §2 に `test_usage_tracker.py`（22 件）・`test_eval_support.py`（37 件）、§3 に評価スクリプトを追加 |
 | 2.26 | 2026-12-16 | `test_eval_support.py` が 48 件になった（余分な文の検出） |
+| 2.27 | 2026-12-16 | §2.2 に `test_eval_no_info_judge.py`（42 件）、§3 に判定器だけの評価を追加 |

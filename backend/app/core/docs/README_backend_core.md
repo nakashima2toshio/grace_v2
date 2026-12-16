@@ -135,7 +135,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | モジュール | 文書 | 種別 | 行数 | Ver | 概要 |
 |---|---|---|---:|---|---|
 | `support_agent.py`（963 行） | [`support_agent.md`](support_agent.md) | E | 800 | 1.14 | GRACE-Support の 1 周（`run_support_agent_core`） |
-| `gates.py`（822 行） | [`gates.md`](gates.md) | E | 1024 | 1.13 | Support の判定（回答ゲート・救済・担当範囲・保留した質問・情報なし・出典） |
+| `gates.py`（874 行） | [`gates.md`](gates.md) | E | 1055 | 1.15 | Support の判定（回答ゲート・救済・担当範囲・保留した質問・情報なし・出典） |
 | `question_refiner.py`（391 行） | [`question_refiner.md`](question_refiner.md) | E | 461 | 1.0 | 0-(A) 質問の整理（LLM で話題 → 観点。社内検索の文・Web 検索の語） |
 | `verticals.py`（269 行） | [`verticals.md`](verticals.md) | E | 630 | 1.10 | 業界プロファイル（gov / saas / ec） |
 | `review_agent.py`（1,415 行） | [`review_agent.md`](review_agent.md) | E | 970 | 1.12 | GRACE-Review の 1 周（`run_review_agent_core`） |
