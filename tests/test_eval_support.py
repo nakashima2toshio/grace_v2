@@ -112,12 +112,42 @@ class TestGrading:
         assert ev.grade(_case(expected), decision, answer) == outcome
 
 
+class TestExtraneous:
+    """余分な文の検出。例文は 2026-12-16 の評価で実際に出た回答から取った。"""
+
+    @pytest.mark.parametrize("sentence", [
+        "業務方針では、製品バージョンの明示、再現手順、公式ドキュメント URL の添付が求められています",
+        "- 公式ドキュメントの URL",
+        "今回は【参照情報】自体が添付されていません",
+        "私の担当は、製品バージョンを明示した再現手順の案内です",
+    ])
+    def test_found(self, sentence):
+        assert ev.extraneous_sentences(f"Pro は月額1200円です。\n{sentence}。") == [sentence]
+
+    @pytest.mark.parametrize("answer", [
+        "学生向けの割引は、提供された情報源には見当たりませんでした。",     # 質問への答えが無いという断りは必要
+        "障害の報告では、発生時刻、エラーメッセージ、再現手順をお知らせください。",   # ナレッジの内容
+        "ご利用の製品バージョンを教えてください。",                     # 利用者への質問
+        "", None,
+    ])
+    def test_not_found(self, answer):
+        assert ev.extraneous_sentences(answer) == []
+
+    def test_lowers_only_its_own_kpi(self, tmp_path, capsys):
+        answers = iter(["1200円", "1200円。業務方針では、URL が必要です"])
+        rows = _run(lambda q, emit, **_: _result("answer", next(answers)), tmp_path, [_case()], repeat=2)
+        kpi = ev.summarize(rows)["kpi"]
+        assert (kpi["resolution_rate"]["value"], kpi["extraneous_rate"]["value"]) == (1.0, 0.5)
+        assert "余分な文: 業務方針では" in capsys.readouterr().out
+
+
 class TestSelfCheck:
     def test_oracle_gets_full_marks(self, tmp_path):
         summary = ev.summarize(_run(_oracle, tmp_path))
         kpi = {k: v["value"] for k, v in summary["kpi"].items()}
         assert kpi == {"resolution_rate": 1.0, "wrong_answer_rate": 0.0, "false_escalation_rate": 0.0,
-                       "unsupported_answer_rate": 0.0, "escalation_precision": 1.0}
+                       "unsupported_answer_rate": 0.0, "escalation_precision": 1.0,
+                       "extraneous_rate": 0.0}
         assert summary["cases_always_passed"] == len(CASES)
 
     def test_inverse_gets_zero(self, tmp_path):
@@ -209,6 +239,12 @@ class TestCli:
     def test_unknown_id_is_rejected_before_spending(self, monkeypatch, capsys):
         monkeypatch.setattr(ev, "preflight", lambda _v: pytest.fail("先へ進んでいる"))
         assert ev.main(["--ids", "no-such"]) == 2
+
+    def test_existing_output_is_kept_and_explained_on_stdout(self, monkeypatch, tmp_path, capsys):
+        """`2> ログ` で流しても理由が画面に出る（2026-12-16 に黙って止まって見えた）。"""
+        monkeypatch.setattr(ev, "preflight", lambda _v: pytest.fail("先へ進んでいる"))
+        assert ev.main(["--out", str(tmp_path)]) == 2
+        assert "出力先が既にある" in capsys.readouterr().out
 
     def test_full_run_writes_summary_and_compares(self, monkeypatch, tmp_path, capsys):
         from backend.app.core import support_agent

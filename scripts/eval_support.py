@@ -58,6 +58,9 @@
 LLM や検索の呼び出しが 1 回でも失敗した実行は `error` とし、KPI に入れない。パイプラインは失敗を
 握って安全側（有人）へ倒すので、混ぜると「正しくエスカレした」に見えてしまう。
 
+判定とは別に、**余分な文**（内部の指示が漏れた文・聞かれていない項目を断る文）が混ざった回答の率も出す
+（`extraneous_sentences`）。事実が揃って `resolved` でも、読む人に不要な文が付くことがあるため。
+
 ## 測定条件
 
 - Web 検索は使わない（`--use-web` で使う）。外部サイトの中身で結果が変わるため
@@ -180,6 +183,20 @@ def grade(case: Case, decision: str, answer: Optional[str]) -> str:
     return "wrong_answer" if missing_facts(case, answer) else "resolved"
 
 
+# 内部の指示に由来し、利用者には意味が無い語。前の 2 つはプロンプトの見出し名、後の 2 つは saas の業務方針の
+# 項目で、`saas_docs` / `saas_api` のナレッジには出てこない（「再現手順」は障害報告の案内に出るので入れない）。
+_EXTRANEOUS = re.compile(r"業務方針|参照情報|製品バージョン|公式ドキュメント(の)?URL")
+# 利用者に情報を求める文（「製品バージョンをお知らせください」）は余分ではない
+_ASKING = re.compile(r"お知らせ|教えて")
+
+
+def extraneous_sentences(answer: Optional[str]) -> List[str]:
+    """回答のうち、余分な文（語の一致で判定する。LLM は使わない）。"""
+    sentences = (x.strip() for x in re.split(r"[。\n]", answer or ""))
+    return [x for x in sentences
+            if _EXTRANEOUS.search(re.sub(r"\s", "", x)) and not _ASKING.search(x)]
+
+
 # ---------------------------------------------------------------------------
 # 集計
 # ---------------------------------------------------------------------------
@@ -193,14 +210,14 @@ def wilson_interval(rate: float, n: int, z: float = 1.96) -> Tuple[float, float]
     return max(0.0, center - half), min(1.0, center + half)
 
 
-def _rate(rows: Sequence[Dict], outcome: str) -> Optional[Dict[str, Any]]:
-    """`rows` のうち `outcome` になった割合。対象が無ければ None。
+def _rate(rows: Sequence[Dict], hit: Callable[[Dict], bool]) -> Optional[Dict[str, Any]]:
+    """`rows` のうち `hit` が真になる割合。対象が無ければ None。
 
     区間は**問題数**で計算する。同じ問題を繰り返しても独立な標本は増えないため。
     """
     if not rows:
         return None
-    value = sum(r["outcome"] == outcome for r in rows) / len(rows)
+    value = sum(hit(r) for r in rows) / len(rows)
     n_cases = len({r["id"] for r in rows})
     low, high = wilson_interval(value, n_cases)
     return {"value": round(value, 3), "low": round(low, 3), "high": round(high, 3),
@@ -226,6 +243,9 @@ def summarize(rows: Sequence[Dict]) -> Dict[str, Any]:
         by_case.setdefault(r["id"], []).append(r["outcome"])
     groups = dict.fromkeys(r["group"] for r in graded)
 
+    def outcome(name: str) -> Callable[[Dict], bool]:
+        return lambda r: r["outcome"] == name
+
     def passed(items: Sequence[Dict]) -> int:
         return sum(r["outcome"] in PASSED for r in items)
 
@@ -235,11 +255,13 @@ def summarize(rows: Sequence[Dict]) -> Dict[str, Any]:
         "runs": len(rows),
         "errors": len(rows) - len(graded),
         "kpi": {
-            "resolution_rate": _rate(should_answer, "resolved"),
-            "wrong_answer_rate": _rate(should_answer, "wrong_answer"),
-            "false_escalation_rate": _rate(should_answer, "false_escalation"),
-            "unsupported_answer_rate": _rate(should_escalate, "unsupported_answer"),
-            "escalation_precision": _rate(escalated, "correct_escalation"),
+            "resolution_rate": _rate(should_answer, outcome("resolved")),
+            "wrong_answer_rate": _rate(should_answer, outcome("wrong_answer")),
+            "false_escalation_rate": _rate(should_answer, outcome("false_escalation")),
+            "unsupported_answer_rate": _rate(should_escalate, outcome("unsupported_answer")),
+            "escalation_precision": _rate(escalated, outcome("correct_escalation")),
+            # 保存した回答から計算するので、この KPI を足す前の結果とも比べられる
+            "extraneous_rate": _rate(graded, lambda r: bool(extraneous_sentences(r["answer"]))),
         },
         # 1 問でも毎回同じように正解できるか。平均の正解率が同じでも、揺れる Agent はここが下がる
         "cases": len(by_case),
@@ -264,6 +286,7 @@ KPI_LABELS = {
     "false_escalation_rate": "誤エスカレ率（低いほど良い）",
     "unsupported_answer_rate": "根拠なし回答率（0 に近いほど良い）",
     "escalation_precision": "エスカレ適合率（高いほど良い）",
+    "extraneous_rate": "余分な文が混ざった回答の率（低いほど良い）",
 }
 
 
@@ -408,6 +431,8 @@ def run_all(
                       f"（{row['elapsed_sec']} 秒・${cost:.4f}）", flush=True)
                 for detail in row["errors"] or [f"足りない事実: {m}" for m in row["missing_facts"]]:
                     print(f"        {detail}", flush=True)
+                for sentence in extraneous_sentences(row["answer"]):
+                    print(f"        余分な文: {sentence[:80]}", flush=True)
                 if spent >= max_cost and len(rows) < total:
                     print(f"⚠️ LLM 代の累計が ${spent:.4f} になり、上限 ${max_cost} に達したので止めます")
                     return rows
@@ -494,6 +519,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"  {group}: {n}")
         return 0
 
+    out = args.out or OUT_DIR / f"support_{args.vertical}_{datetime.now():%Y%m%d_%H%M%S}"
+    if out.exists():
+        # 標準出力に出す。実行ログを `2> ファイル` へ逃がすと、標準エラーの理由は画面に出ない
+        print(f"❌ 出力先が既にある: {out}\n   前の結果は消さない。別の --out にするか、そのまま結果を使う（何も流していない）")
+        return 2
+
     baseline = load_results(args.baseline) if args.baseline else None   # 課金の前に読めるか確かめる
     preflight(args.vertical)
 
@@ -503,7 +534,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     config = get_config()
     config.memory.enabled = False   # コアはこの config を複製して使う。このプロセスの中だけの変更
 
-    out = args.out or OUT_DIR / f"support_{args.vertical}_{datetime.now():%Y%m%d_%H%M%S}"
     rows = run_all(cases, args.repeat, run_support_agent_core, out, args.max_cost,
                    vertical=args.vertical, model=args.model, use_web=args.use_web, dry_run=True)
     summary = {
