@@ -1,6 +1,6 @@
 # core/gates.py - 回答ゲート・判定ロジック ドキュメント
 
-**Version 1.14** | 最終更新: 2026-11-11
+**Version 1.15** | 最終更新: 2026-12-16
 
 > **本書の位置づけ**: `backend/app/core/gates.py`（Support の判定ロジック（質問分析・回答ゲート・救済・情報なし検知））の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -387,17 +387,25 @@ intent = classify(query)  # None なら従来のキーワード判定を優先
 失敗時 None（安全側 escalate）。
 
 ```python
-def create_no_info_judge(config) -> Callable[[str, str], Optional[bool]]
+def create_no_info_judge(
+    config,
+    on_failure: Optional[Callable[[str, str], None]] = None,
+    prompt: str = NO_INFO_PROMPT,
+    on_output: Optional[Callable[[str], None]] = None,
+) -> Callable[[str, str], Optional[bool]]
 ```
 
 | パラメータ | 型 | デフォルト | 説明 |
 |------------|------|-----------|------|
 | `config` | Config | - | grace の設定 |
+| `on_failure` | Optional[Callable[[str, str], None]] | None | 判定できなかったときに `(種別, 理由)` を受け取る（§5.2） |
+| `prompt` | str | `NO_INFO_PROMPT` | 判定プロンプトのひな型。評価スクリプトが別の案を試すときだけ渡す |
+| `on_output` | Optional[Callable[[str], None]] | None | モデルの出力をそのまま受け取る（評価で判定の理由を読むため） |
 
 | 項目 | 内容 |
 |------|------|
-| **Input** | `config` |
-| **Process** | 1. `create_chat_client(config)` を生成<br>2. クロージャ `judge(query, answer)` を返す<br>3. `INTENT_MODEL` に品質チェックプロンプトを投げ、answered/no_info を判定 |
+| **Input** | `config`, `on_failure`, `prompt`, `on_output` |
+| **Process** | 1. `create_chat_client(config)` を生成<br>2. クロージャ `judge(query, answer)` を返す<br>3. `judge_model(config)` に `prompt`（既定 `NO_INFO_PROMPT`。§5.6）を投げ、**最後の行**の answered / no_info を読む（上限 `JUDGE_MAX_TOKENS` = 400。途中で切れたら判定できなかった扱い） |
 | **Output** | `Callable[[str, str], Optional[bool]]`: 判定関数（True=no_info / False=answered / None=失敗） |
 
 **戻り値例**:
@@ -929,6 +937,23 @@ INTENT_MODEL = ModelConfig.LIGHT_MODEL  # verticals.py で定義（= "claude-hai
 > ⚠️ **`INTENT_MODEL` を直接使うコードを新たに書かないこと。** 解決は `judge_model()` を通し、
 > config から解決できないときのフォールバックとしてのみ参照する（CLAUDE.md §3.1 のモデル解決経路）。
 
+### 5.6 NO_INFO_PROMPT
+
+`create_no_info_judge` の判定プロンプトのひな型。`{query}` と `{answer}` に質問と回答が入る（ほかの波かっこは書けない）。
+
+判定の前に「知りたいこと」「分かること」の 2 行を書かせる。1 語だけで答えさせると、回答の「見当たりませんでした」という自己申告を
+信じて、その下に書かれた事実を見落としたため（2026-12-16 の実測は [`eval_no_info_judge.md`](../../../../scripts/docs/eval_no_info_judge.md) §7）。
+
+断り書きと内容が両方ある回答は、**質問した人が知りたかったことが分かるか**で分ける（2026-12-16 に追加）。
+
+| 回答が示しているもの | 判定 |
+|---|---|
+| 一律の値が無く、個別の事情や条件で決まること | answered（決まり方が答え） |
+| 可否を問う質問に対する、対象の条件（誰が・何が対象か） | answered（条件に照らせば可否が分かる） |
+| 同じ資料にある別の項目だけ | no_info（周辺の情報がいくつあっても答えではない） |
+
+> ⚠️ **変えたら [`scripts/eval_no_info_judge.py`](../../../../scripts/docs/eval_no_info_judge.md) で前後を測る。** 判定例に評価問題と同じ話題を書かない。
+
 ---
 
 ## 6. 使用例
@@ -996,6 +1021,7 @@ NO_INFO_MARKERS
 | 1.12 | 2026-10-30 | 0-(A) を `question_refiner.refine_question` につないだのにあわせ、削除した検知・分解・再構成・担当範囲の分類器（`looks_like_multi_question` ほか）と定数（`MULTI_QUESTION_MARKERS` / `MULTI_QUESTION_MIN_MARKS` / `MAX_QUESTION_CLUSTERS` / `_SCOPE_PREFIX_RE`）の記述を外した。§3.2 は残る 6 関数だけにし、§4.1.2 はエスカレ語の第 1 段だけの例にした（実行して出力を確かめた）。テストは `tests/test_question_scope_and_deferred.py` |
 | 1.13 | 2026-10-31 | `_should_force_escalate` / `_decide_action` の `query` に、`support_agent` が原文を渡すようにしたのに追随（`tests/test_keyword_gates_use_original_text.py`） |
 | 1.14 | 2026-11-11 | `_answer_gate` に `has_contradiction` を足した。支持率が `notify_th` 以上でも、根拠検証で矛盾と判定された主張があれば `warning=True`（未確認の注記）にする（実測 2026-11-07: 「新GMとしてマイク・ボルゴンジ氏が就任した」が矛盾と判定されたのに、支持率 0.91 で注記なしの回答になった）。`tests/test_contradiction_marks_unconfirmed.py` |
+| 1.15 | 2026-12-16 | 情報なし判定のプロンプトを定数 `NO_INFO_PROMPT` に出し、断り書きと内容が両方ある回答の分け方を足したうえで、分かることを書かせてから判定させる形にした（§5.6）。回答の「見当たりませんでした」に引きずられ、「個別見積もり」「対象は Pro 以上」と答えている回答を no_info と誤っていたため。`create_no_info_judge` に `prompt` / `on_output` を追加し、判定器だけの評価 `scripts/eval_no_info_judge.py` を新設。`tests/test_eval_no_info_judge.py` |
 
 ---
 

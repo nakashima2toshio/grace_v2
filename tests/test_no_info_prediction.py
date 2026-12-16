@@ -45,7 +45,7 @@
   2. 「注記の有無で判定しない」が明示されること
   3. 予測質問の answered 例が判定例に入ること
   4. 既存の no_info 条件（実質情報ゼロ／案内のみ／事例紹介のみ）は残ること
-  5. 判定器の入出力契約（answered/no_info の解釈）を変えていないこと
+  5. 判定器の戻り値（answered = False / no_info = True）を変えていないこと
 
 ⚠️ LLM には接続しない。プロンプトは**実際に組み立てたもの**を検査する
 （定数を読むのではなく `judge()` を呼んで client に渡った文字列を見る）。
@@ -150,9 +150,11 @@ class TestExistingCriteriaSurvive:
         for example in ("返品規定", "送料はいくら", "どんな制度ですか"):
             assert example in prompt
 
-    def test_output_contract_is_unchanged(self, prompt):
-        assert "出力（answered / no_info のいずれか 1 語のみ）:" in prompt
-        assert prompt.rstrip().endswith("1 語のみ）:")
+    def test_facts_are_written_before_the_verdict(self, prompt):
+        """分かることを書かせてから判定させる（1 語で即答させると断り書きに引きずられる）。"""
+        tail = prompt[prompt.rindex("判定の手順:"):]
+        assert tail.index("知りたいこと:") < tail.index("分かること:") < tail.index("判定:")
+        assert "断り書きと問い合わせ先は、事実に数えない" in tail
 
 
 # =============================================================================

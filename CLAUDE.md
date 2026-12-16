@@ -238,6 +238,7 @@ E2E は「壊れていないか」、評価は「良し悪し」を見る。プ�
 ```bash
 PYTHONPATH=. python3 scripts/eval_support.py --check     # 問題ファイルの検査だけ（課金なし）
 PYTHONPATH=. python3 scripts/eval_support.py --limit 5   # ⚠️ 課金される。数問で費用を見てから全問を流す
+PYTHONPATH=. python3 scripts/eval_no_info_judge.py       # ⚠️ 課金（数セント）。④' 情報なし判定器だけ。NO_INFO_PROMPT を変えたら先にこれ
 ```
 
 > `pyproject.toml` に `pythonpath` 指定は無い。CI は素の `pytest` を使うので
