@@ -1,6 +1,6 @@
 # core/support_agent.py - GRACE-Support コアサービス ドキュメント
 
-**Version 1.13** | 最終更新: 2026-11-11
+**Version 1.14** | 最終更新: 2026-12-16
 
 > **本書の位置づけ**: `backend/app/core/support_agent.py`（GRACE-Support のコアパイプライン（`run_support_agent_core`））の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -429,6 +429,14 @@ SupportResult(
     identity_checked: bool = False,
     no_info_detected: bool = False,
     web_reused: bool = False,
+    is_multi_question: bool = False,
+    question_clusters: List[QuestionCluster] = [],
+    adopted_cluster_index: Optional[int] = None,
+    reconstructed_query: Optional[str] = None,
+    deferred_questions: List[str] = [],
+    out_of_scope_questions: List[str] = [],
+    out_of_scope_guidance: str = "",
+    usage: Optional[Dict[str, Any]] = None,
 )
 ```
 
@@ -452,6 +460,11 @@ SupportResult(
 | `identity_checked` | bool | False | 本人確認ステップが起動したか（KPI） |
 | `no_info_detected` | bool | False | 情報なし検知で escalate に倒したか |
 | `web_reused` | bool | False | ⑤で executor の Web 結果を再利用したか |
+| `is_multi_question` / `question_clusters` / `adopted_cluster_index` | bool / List / Optional[int] | False / `[]` / None | 0-(A) の話題の分割と、採用した話題 |
+| `reconstructed_query` | Optional[str] | None | 0-(A) が整理した後の質問文 |
+| `deferred_questions` | List[str] | `[]` | 今回は答えず保留した質問 |
+| `out_of_scope_questions` / `out_of_scope_guidance` | List[str] / str | `[]` / `""` | 担当範囲外の質問と窓口の案内 |
+| `usage` | Optional[Dict[str, Any]] | None | LLM の呼び出し回数・トークン・料金。合計とモデル別・ステップ別（[`grace/docs/usage.md`](../../../../grace/docs/usage.md) §4.2 `summary`） |
 
 | 項目 | 内容 |
 |------|------|
@@ -735,6 +748,7 @@ ConfirmFn     # type alias: Callable[[InterventionRequest], InterventionResponse
 | 1.11 | 2026-10-30 | 0-(A) を `question_refiner.refine_question()`（毎回 LLM で話題・観点に整理）へ置き換え、①を `create_plan_for_topic`、②を `allow_react=False`・`web_searches`（Web 検索の理由）、⑤を観点ごとの `web_query` にしたのに追随。§4.1.2 を実行し直して出力を直した（`analyze:finished`）。`QuestionCluster` の注記を改めた |
 | 1.12 | 2026-10-31 | ④ の強制エスカレ・⑥ のアクションの語を、0-(A) が書き直した回答用の質問文（`query`）ではなく原文（`original_query`）で照合するようにした |
 | 1.13 | 2026-11-11 | ④ と ⑤ の `_answer_gate` に ③ の `has_contradiction` を渡し、矛盾と判定された主張がある回答は `warning=True` にした（`tests/test_contradiction_marks_unconfirmed.py`） |
+| 1.14 | 2026-12-16 | `SupportResult.usage`（LLM のトークン・料金）と、実行ログの `[usage]` 行の追加に追随。§4.3 の一覧に抜けていた 0-(A) の 7 項目も実装に合わせて足した |
 
 ---
 

@@ -200,6 +200,16 @@ class ModelConfig:
         "gemini-1.5-flash": {"input": 0.000075, "output": 0.0003},
     }
 
+    # プロンプトキャッシュの料金（入力単価に対する倍率）。`grace/usage.py` の集計が使う。
+    # 読み出しはモデルで違い、表に無いモデルは 0.1 倍。書き込みは TTL 5 分で 1.25 倍。
+    CACHE_READ_RATES: Dict[str, float] = {
+        "claude-fable-5-1": 0.025,
+        "claude-opus-5-5": 0.05,
+        "claude-sonnet-5-5": 0.05,
+    }
+    CACHE_READ_RATE_DEFAULT: float = 0.1
+    CACHE_WRITE_RATE: float = 1.25
+
     # モデル制限
     MODEL_LIMITS: Dict[str, Dict[str, int]] = {
         # max_tokens = コンテキスト長 / max_output = 1 応答の出力上限

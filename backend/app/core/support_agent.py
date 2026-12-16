@@ -69,6 +69,7 @@ from grace import (
     get_config,
 )
 from grace.confidence import create_groundedness_verifier
+from grace.usage import UsageTracker, attach_usage_tracker, format_usage
 from support_actions import create_action_backend, create_identity_verifier
 
 # 非対話 CLI 用: CONFIRM/ESCALATE を自動承認するレスポンス（実行はドライランで安全）。
@@ -175,6 +176,9 @@ class SupportResult:
     out_of_scope_questions: List[str] = field(default_factory=list)
     out_of_scope_guidance: str = ""
 
+    # LLM の呼び出し回数・トークン・コスト（`grace/usage.py::UsageTracker.summary()`）
+    usage: Optional[Dict[str, Any]] = None
+
 
 def result_to_dict(result: SupportResult) -> Dict[str, Any]:
     """SupportResult を JSON 化可能な dict にする（API レスポンス・result イベント用）。"""
@@ -273,14 +277,17 @@ def run_support_agent_core(
             Web からは必ず InterventionBridge.resolver を渡すこと。
     """
     _emit: EmitFn = emit or (lambda _e: None)
+    usage = UsageTracker()   # このリクエストの LLM 使用量（下で config の複製に付ける）
 
     def log(message: str, step: Optional[str] = None, **data) -> None:
         _emit(SupportEvent(type="log", step=step, message=message, data=data))
 
     def step_started(step: str, title: str, **data) -> None:
+        usage.step = step
         _emit(SupportEvent(type="step", step=step, status="started", title=title, data=data))
 
     def step_finished(step: str, **data) -> None:
+        usage.step = None
         _emit(SupportEvent(type="step", step=step, status="finished", data=data))
 
     def step_skipped(step: str, **data) -> None:
@@ -302,6 +309,7 @@ def run_support_agent_core(
     # リクエスト単位のディープコピーを作り、以降の生成物（planner/executor/
     # tools/verifier …）はすべてこのコピーを参照させる。
     config = copy.deepcopy(get_config())
+    attach_usage_tracker(config, usage)
 
     # UI（ヘッダーのモデルセレクタ）からの上書き。指定が無ければ設定の既定値。
     #
@@ -949,5 +957,7 @@ def run_support_agent_core(
         links=(profile.out_of_scope_links if profile else None),
     )
 
+    support.usage = usage.summary()
+    log(f"  [usage] {format_usage(support.usage)}")
     _emit(SupportEvent(type="result", data=result_to_dict(support)))
     return support

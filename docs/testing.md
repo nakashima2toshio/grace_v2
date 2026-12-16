@@ -1,6 +1,6 @@
 # backend テストの地図 ドキュメント
 
-**Version 2.24** | 最終更新: 2026-12-09
+**Version 2.25** | 最終更新: 2026-12-16
 
 ---
 
@@ -332,6 +332,7 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | `test_keyword_gates_use_original_text.py` | ④ 強制エスカレ・⑥ アクションの語を、0-(A) が書き直した質問文ではなく原文で照合する（言い換えで語が消える／言い換えにだけ語が入る。3 件） |
 | `test_contradiction_marks_unconfirmed.py` | ④ 回答ゲート: 支持率が `notify_th` 以上でも、③ で矛盾と判定された主張があれば未確認の注記（`warning=True`）を付ける。escalate への倒し方は変えない（5 件） |
 | `test_final_evaluation_recovery.py` | ② の後の最終回答の評価（`LLMSelfEvaluator.evaluate_final`）: JSON の末尾が壊れていても（reason の後ろが `","}`）、2 つのスコアが読めれば使う。範囲外は丸め、スコアが欠ければこれまでどおり失敗（9 件） |
+| `test_eval_support.py` | `scripts/eval_support.py`（評価）の採点・集計・失敗の扱い。満点になる回答役と 0 点になる回答役で採点の両端を確かめ、問題の正解が `qa_output/saas_docs.csv` にあることも見る（37 件・LLM 不使用） |
 | `test_no_info_judge.py` / `test_no_info_prediction.py` | ④' 情報なし回答検知 |
 | `test_vertical_scope.py` | 業界プロファイルによる検索スコープ限定 |
 | `test_policy_claims.py` / `test_source_attribution.py` / `test_rag_adoption.py` | 出典・根拠の扱い |
@@ -345,6 +346,7 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | テスト | 対象 |
 |---|---|
 | `test_jobs_generic.py` | **ジョブ基盤の汎用化（Support の既存挙動が変わらないことの回帰・18 件）** |
+| `test_usage_tracker.py` | LLM 使用量の計測（`grace/usage.py`）: 単価不明・再試行・失敗・別スレッドの分の記録、並行するジョブの分離、両コアの結果の `usage`（22 件） |
 | `test_intervention_bridge.py` | HITL 承認の橋渡し（タイムアウト＝実行しない） |
 | `test_dry_run_skips_confirmation.py` | dry-run（副作用なし）では承認を求めない・副作用のあるバックエンドと属性の無いバックエンドは承認を経由する（2026-10-14 に grace_v2_local から移植） |
 | `test_job_logs.py` | ログ転送（スレッド絞り込み・level の参照カウント） |
@@ -373,7 +375,7 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | `core/data_jobs.py` | `test_data_jobs.py` `test_data_pipeline.py` |
 | `qa_generation/*.py` / `services/data_pipeline_service.py` の Q/A 生成 | `test_qa_generation_core.py` `test_qa_pipeline_*.py` `test_qa_generation_import_side_effects.py` `test_qa_pair_definitions.py` |
 | `qdrant_client_wrapper.py` / `services/qdrant_service.py` / `qa_qdrant/register_to_qdrant.py` / `celery_*.py` | 上の単体テストに加えて `tests/integration/`（Qdrant / Redis を起動して。§1.1） |
-| 判定・閾値・プロンプト・モデル既定（`gates.py` / `review_gates.py` / `rulesets.py` / `config/grace_config.yml`） | 単体テストに加えて、できれば E2E（§1.2）。とくに「適正LP案 → 0 件」 |
+| 判定・閾値・プロンプト・モデル既定（`gates.py` / `review_gates.py` / `rulesets.py` / `config/grace_config.yml`） | 単体テストに加えて、できれば E2E（§1.2）。とくに「適正LP案 → 0 件」。Support の良し悪しは `scripts/eval_support.py` で前後を比べる（[`eval_support.md`](../scripts/docs/eval_support.md)） |
 | `grace/planner.py` / `grace/memory.py` / `grace/tools.py` の `RAGSearchTool.search_candidates` | `test_plan_for_topic.py` `test_plan_always_searches.py` `test_planner_memory_scope.py` `test_memory_exclusion.py` `test_query_vector_reuse.py` `test_rag_adoption.py` `test_vertical_scope.py` `test_missing_collection_not_searched.py` |
 | `grace/executor.py`（Web 検索の差し込み・介入・reasoning の参照情報） | `test_web_search_toggle.py` `test_web_search_reasons.py` `test_executor_pause_confidence.py` `test_reasoning_web_and_duplicate_sources.py` `test_plan_for_topic.py` |
 | `frontend/src/components/QueryForm.tsx` / `ReviewForm.tsx` の例文 | `e2e/test_e2e_cases.py`（期待値とずれていないか） |
@@ -453,3 +455,4 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | 2.22 | 2026-11-05 | §1.2 に「saas の実データを作り直す」を追加（`qa_output/saas_docs.csv` の雛形と登録コマンド） |
 | 2.23 | 2026-11-11 | §2.2 に `test_contradiction_marks_unconfirmed.py`（5 件）を追加 |
 | 2.24 | 2026-12-09 | §2.2 に `test_final_evaluation_recovery.py`（9 件）を追加 |
+| 2.25 | 2026-12-16 | §2 に `test_usage_tracker.py`（22 件）・`test_eval_support.py`（37 件）、§3 に評価スクリプトを追加 |

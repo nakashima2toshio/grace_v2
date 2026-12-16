@@ -230,6 +230,16 @@ GRACE_E2E=1 GRACE_E2E_REPEAT=3 uv run --no-sync pytest tests/e2e -m e2e -rs   # 
   で止める。2026-10-04 までは ⑤ しか止まらず、OFF でも無関係な URL が出典に並んだ。
   executor に Web 検索の経路を足すときは、必ずこの判定を通すこと（`test_web_search_toggle.py`）。
 
+### 評価（良くなったか悪くなったかを数字で比べる）
+
+E2E は「壊れていないか」、評価は「良し悪し」を見る。プロンプト・モデル・しきい値・検索を変えたら、前後で流して比べる。
+詳細は `scripts/docs/eval_support.md`。LLM 代は両エージェントの結果の `usage` と実行ログの `[usage]` 行にも出る（`grace/usage.py`）。
+
+```bash
+PYTHONPATH=. python3 scripts/eval_support.py --check     # 問題ファイルの検査だけ（課金なし）
+PYTHONPATH=. python3 scripts/eval_support.py --limit 5   # ⚠️ 課金される。数問で費用を見てから全問を流す
+```
+
 > `pyproject.toml` に `pythonpath` 指定は無い。CI は素の `pytest` を使うので
 > `PYTHONPATH=.` を env で与えている（`uv run` 経由ならプロジェクトルートが通るので不要）。
 > `python tests/x.py` を直接叩くと `ModuleNotFoundError: No module named 'backend'`

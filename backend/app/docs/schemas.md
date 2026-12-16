@@ -1,6 +1,6 @@
 # schemas.py - API スキーマ（Pydantic）ドキュメント
 
-**Version 1.19** | 最終更新: 2026-10-30
+**Version 1.20** | 最終更新: 2026-12-16
 
 > **本書の位置づけ**: `backend/app/schemas.py`（API のリクエスト / レスポンス / イベントの Pydantic スキーマ）の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -205,6 +205,7 @@ style DATA fill:#1a1a1a,stroke:#fff,color:#fff
 | `ModelChoice` | モデルセレクタの選択肢 1 件（単価・上限つき） |
 | `ModelInfo` | 既定モデルの解決結果（ヘッダー表示・「（既定値: …）」用） |
 | `QuestionClusterModel` | 0-(A) 質問分析のクラスタ（`main` ＋ `related`） |
+| `LLMUsageTotals` / `LLMUsageModel` | LLM の使用量（集計 1 行 / 1 リクエスト分） |
 
 #### GRACE-Review 用（v1.1 で追加）
 
@@ -511,6 +512,14 @@ class SupportResultModel(BaseModel):
     identity_checked: bool = False
     no_info_detected: bool = False
     web_reused: bool = False
+    is_multi_question: bool = False
+    question_clusters: List[QuestionClusterModel] = Field(default_factory=list)
+    adopted_cluster_index: Optional[int] = None
+    reconstructed_query: Optional[str] = None
+    deferred_questions: List[str] = Field(default_factory=list)
+    out_of_scope_questions: List[str] = Field(default_factory=list)
+    out_of_scope_guidance: str = ""
+    usage: Optional[LLMUsageModel] = None
 ```
 
 | フィールド | 型 | デフォルト | 説明 |
@@ -530,6 +539,11 @@ class SupportResultModel(BaseModel):
 | `overall_confidence` | float | 0.0 | 総合信頼度 |
 | `intent` | Optional[str] | None | 意図分類結果 |
 | `forced_escalate` / `identity_checked` / `no_info_detected` | bool | False | KPI メタ |
+| `is_multi_question` / `question_clusters` / `adopted_cluster_index` | bool / List / Optional[int] | False / `[]` / None | 0-(A) の話題の分割と、採用した話題 |
+| `reconstructed_query` | Optional[str] | None | 0-(A) が整理した後の質問文 |
+| `deferred_questions` | List[str] | `[]` | 今回は答えず保留した質問 |
+| `out_of_scope_questions` / `out_of_scope_guidance` | List[str] / str | `[]` / `""` | 担当範囲外の質問と窓口の案内 |
+| `usage` | Optional[LLMUsageModel] | None | LLM の使用量（§4.17） |
 
 | 項目 | 内容 |
 |------|------|
@@ -810,6 +824,7 @@ class ReviewResultModel(BaseModel):
     rescued: int = 0
     forced_high: int = 0
     truncated: bool = False
+    usage: Optional[LLMUsageModel] = None
 
 
 class ReviewJobStatusResponse(BaseModel):
@@ -842,6 +857,7 @@ class ReviewJobStatusResponse(BaseModel):
 | `rescued` | ④' で救済した数 |
 | `forced_high` | 重大リスク語で強制 high にした数 |
 | `truncated` | ガード上限に達して打ち切ったか |
+| `usage` | LLM の使用量（§4.17） |
 
 > `findings` に `suppressed` の指摘は含まれない（件数だけ `summary.suppressed` に残る）。
 > `detected_raw == len(findings) + summary.suppressed` が成り立つ。
@@ -1117,6 +1133,35 @@ class QuestionClusterModel(BaseModel):
 2026-10-30 からは `related` は常に空（指示語でつながる文は 0-(A) の LLM が同じ話題にまとめ、`answer_question` に書き込む）。
 型は API の互換のために残している（`core/support_agent.py::QuestionCluster`）。
 
+### 4.17 `LLMUsageTotals` / `LLMUsageModel`（LLM の使用量）
+
+**概要**: 1 リクエスト分の LLM 使用量。値を作るのは `grace/usage.py::UsageTracker.summary()` で、項目の意味は
+[`grace/docs/usage.md`](../../../grace/docs/usage.md) §4.2 にある。
+
+```python
+class LLMUsageTotals(BaseModel):
+    calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    cost_usd: float = 0.0
+    llm_sec: float = 0.0
+
+
+class LLMUsageModel(LLMUsageTotals):
+    unpriced_calls: int = 0
+    failed_calls: int = 0
+    failures: List[str] = Field(default_factory=list)
+    by_model: Dict[str, LLMUsageTotals] = Field(default_factory=dict)
+    by_step: Dict[str, LLMUsageTotals] = Field(default_factory=dict)
+```
+
+| 項目 | 内容 |
+|------|------|
+| **Input** | `SupportResult.usage` / `ReviewResult.usage` の dict |
+| **Process** | FastAPI が検証・整形する |
+| **Output** | 結果 API の `usage`。`summary()` に項目を足したら、ここと `frontend/src/types.ts` の `LlmUsage` にも足す（無いキーは黙って落ちる） |
 
 ---
 
@@ -1161,6 +1206,7 @@ ReviewResultModel, ReviewJobStatusResponse, RuleSetInfo
 | 1.17 | 2026-10-14 | 索引の改名（frontend/docs/README.md → README_frontend.md、README_api.md → README_backend_api.md、README_core.md → README_backend_core.md）に合わせて参照を付け替えた |
 | 1.18 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
 | 1.19 | 2026-10-30 | §4.16 `QuestionClusterModel` を、0-(A) の `question_refiner.refine_question` への置き換え（`related` は常に空）に追随させた |
+| 1.20 | 2026-12-16 | `LLMUsageTotals` / `LLMUsageModel`（§4.17）を追加し、Support / Review の結果の `usage` に追随。§4.6 の一覧に抜けていた 0-(A) の 7 項目も足した |
 
 ---
 

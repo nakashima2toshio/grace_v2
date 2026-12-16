@@ -1,6 +1,6 @@
 # llm_compat.py - GRACE LLM 互換クライアント ドキュメント
 
-**Version 1.12** | 最終更新: 2026-10-14
+**Version 1.13** | 最終更新: 2026-12-16
 
 ---
 
@@ -62,6 +62,7 @@ Embedding（`client.models.embed_content`）は Gemini（`gemini-embedding-001`�
 | `AnthropicGenaiClient._ensure_client()` | anthropic SDK を遅延 import し Anthropic クライアントを生成 |
 | `_AnthropicModels` | `client.models` 互換ラッパー（generate_content のみ） |
 | `_AnthropicModels.generate_content()` | genai 互換シグネチャで Anthropic `messages.create` を呼ぶ |
+| `_AnthropicModels._create()` | API を 1 回呼び、使用量を記録する |
 | `_GenaiCompatResponse` | genai レスポンス互換オブジェクト（`.text` / `.parsed` / `.usage_metadata`） |
 | `_UsageMetadata` | genai usage_metadata 互換オブジェクト |
 | `LLMRefusalError` / `LLMTruncatedError` | 拒否（`stop_reason=="refusal"`）／JSON 応答の `max_tokens` 打ち切りを表す例外 |
@@ -407,18 +408,20 @@ print(client.models._default_model)
 **概要**: 既定モデルと API キーを保持し、`.models` に `_AnthropicModels` を割り当てる。SDK import や API キー検証は行わず、最初の generate_content 呼び出し時に遅延生成する。
 
 ```python
-AnthropicGenaiClient(default_model: str, api_key: Optional[str] = None)
+AnthropicGenaiClient(default_model: str, api_key: Optional[str] = None,
+                     usage_tracker: Optional[UsageTracker] = None)
 ```
 
 | パラメータ | 型 | デフォルト | 説明 |
 |------------|------|-----------|------|
 | `default_model` | str | - | 既定モデル名（model 未指定時に使用） |
 | `api_key` | Optional[str] | None | API キー。None の場合は環境変数から解決 |
+| `usage_tracker` | Optional[UsageTracker] | None | 使用量の記録係（[`usage.md`](./usage.md)）。None なら記録しない |
 
 | 項目 | 内容 |
 |------|------|
-| **Input** | `default_model: str`, `api_key: Optional[str] = None` |
-| **Process** | 1. 既定モデル・APIキーを保持<br>2. `_client` を None に初期化（遅延生成）<br>3. `self.models = _AnthropicModels(self._ensure_client, default_model)` |
+| **Input** | `default_model: str`, `api_key: Optional[str] = None`, `usage_tracker: Optional[UsageTracker] = None` |
+| **Process** | 1. 既定モデル・APIキーを保持<br>2. `_client` を None に初期化（遅延生成）<br>3. `self.models = _AnthropicModels(self._ensure_client, default_model, usage_tracker)` |
 | **Output** | `AnthropicGenaiClient` インスタンス |
 
 **戻り値例**:
@@ -474,13 +477,15 @@ genai の `client.models` 互換ラッパー（generate_content のみ）。
 **概要**: クライアントを遅延生成する callable と既定モデル名を保持する。
 
 ```python
-_AnthropicModels(client_getter: Any, default_model: str)
+_AnthropicModels(client_getter: Any, default_model: str,
+                 usage_tracker: Optional[UsageTracker] = None)
 ```
 
 | パラメータ | 型 | デフォルト | 説明 |
 |------------|------|-----------|------|
 | `client_getter` | Any | - | 呼び出し時に Anthropic クライアントを返す callable |
 | `default_model` | str | - | model 未指定時に使う既定モデル名 |
+| `usage_tracker` | Optional[UsageTracker] | None | 使用量の記録係 |
 
 | 項目 | 内容 |
 |------|------|
@@ -496,6 +501,25 @@ _AnthropicModels(client_getter: Any, default_model: str)
 ```python
 # 使用例（AnthropicGenaiClient 内部で生成される）
 models = _AnthropicModels(client._ensure_client, "claude-sonnet-5-5")
+```
+
+#### メソッド: `_create`
+
+**概要**: `messages.create` を 1 回呼び、使用量を記録する。`generate_content` の API 呼び出し（JSON 打ち切り時の再試行を含む）は必ずここを通る。
+
+```python
+def _create(self, kwargs: dict[str, Any]) -> Any
+```
+
+| 項目 | 内容 |
+|------|------|
+| **Input** | `messages.create` の引数 |
+| **Process** | 記録係が無ければそのまま呼ぶ。あれば、呼ぶ前にステップを控え、応答の `usage` と所要時間を `record()` する。例外は `record_failure()` してから投げ直す |
+| **Output** | Anthropic の `Message` |
+
+```python
+# 使用例（generate_content の内部）
+message = self._create(kwargs)
 ```
 
 #### メソッド: `generate_content`
@@ -638,7 +662,7 @@ def create_chat_client(config: Any = None) -> Any
 | 項目 | 内容 |
 |------|------|
 | **Input** | `config: Any = None` |
-| **Process** | 1. provider="anthropic"・model=DEFAULT_ANTHROPIC_MODEL を初期値とする<br>2. `config.llm` があれば provider（小文字化。**文字列のときだけ**。テストの MagicMock 等は既定のまま）・model を上書き<br>3. provider が `_GEMINI_PROVIDERS` に含まれれば `genai.Client()` を返す<br>4. provider が `_ANTHROPIC_PROVIDERS`（`anthropic` / `claude`）に含まれなければ **`ValueError`**（例 `"anthropc"` の打ち間違い。2026-09-26 まで黙って Anthropic にしていた）<br>5. `AnthropicGenaiClient(default_model=model)` を返す |
+| **Process** | 1. provider="anthropic"・model=DEFAULT_ANTHROPIC_MODEL を初期値とする<br>2. `config.llm` があれば provider（小文字化。**文字列のときだけ**。テストの MagicMock 等は既定のまま）・model を上書き<br>3. provider が `_GEMINI_PROVIDERS` に含まれれば `genai.Client()` を返す<br>4. provider が `_ANTHROPIC_PROVIDERS`（`anthropic` / `claude`）に含まれなければ **`ValueError`**（例 `"anthropc"` の打ち間違い。2026-09-26 まで黙って Anthropic にしていた）<br>5. `AnthropicGenaiClient(default_model=model, usage_tracker=get_usage_tracker(config))` を返す（config に記録係が付いていれば使用量を記録する） |
 | **Output** | `Any`: genai.Client または AnthropicGenaiClient |
 
 **戻り値例**:
@@ -924,6 +948,7 @@ from .llm_compat import create_chat_client
 | 1.10 | 2026-10-10 | 旧 `grace_runtime.md`（現 `grace_data_flow.md`）にあったプロンプトの全文を、実装から書き出して §5 へ移した（`grace/docs/` の構成整理。所在の一覧は `grace_data_flow.md` §3.4） |
 | 1.11 | 2026-10-10 | §4.1 使用例を処理パターン 4 通り（テキスト生成・JSON で受け取る・拒否と打ち切りを扱う・プロバイダの切り替え）に書き直し、SDK クライアントをスタブにして実行して出力を確かめた（拒否・打ち切りの例外もスタブで発生させて確認）。旧版は未定義の `config` / `grace_config` を使い、`google.genai.types` で設定を渡していた |
 | 1.12 | 2026-10-14 | 既定モデル名を config.py::ModelConfig（DEFAULT_MODEL / LIGHT_MODEL）の 1 か所にまとめたのに追随 |
+| 1.13 | 2026-12-16 | LLM の使用量の記録（`grace/usage.py`）に追随。`_AnthropicModels._create` を追加し、`AnthropicGenaiClient` / `_AnthropicModels` に `usage_tracker` を足した |
 
 ---
 
