@@ -1,6 +1,6 @@
 # README_grace.md - grace/ ディレクトリ概要
 
-**Version 2.1** | 最終更新: 2026-10-30
+**Version 2.2** | 最終更新: 2026-12-16
 
 `grace/` パッケージの入口となる文書。ディレクトリの役割・設計の考え方・モジュール索引・使い方・公開 API をまとめる。
 文書を新しく書く／直す前に、まずここを見る。
@@ -49,6 +49,7 @@
 - すべての部品が使う設定を一元管理する
 - 計画・ステップ結果などの型（データ契約）を定める
 - genai 形式の LLM 呼び出しを Anthropic Claude へ変換する
+- 1 リクエスト分の LLM 使用量（トークン・料金）を記録する
 
 ### 各責務対応のモジュール
 
@@ -65,6 +66,7 @@
 | 9 | 設定の一元管理 | `config.py` | `GraceConfig`。yml → 環境変数（`GRACE_`）→ pydantic の 3 段 |
 | 10 | 型の定義 | `schemas.py` | `ExecutionPlan` / `PlanStep` / `StepResult` / `ExecutionResult` ほか |
 | 11 | LLM 呼び出しの変換 | `llm_compat.py` | `create_chat_client()` → `AnthropicGenaiClient`（`messages.create`） |
+| 12 | LLM 使用量の計測 | `usage.py` | `UsageTracker`。複製した config に付け、`llm_compat` が呼び出しごとに記録する |
 
 ### アーキテクチャ構成図
 
@@ -88,6 +90,7 @@ flowchart TB
     subgraph BASE["grace 基盤層（B）・外部"]
         CFG["config.py / schemas.py"]
         LLM["llm_compat.py<br>Anthropic Claude"]
+        USG["usage.py<br>トークン・料金"]
         QD["Qdrant（Gemini Embedding）/ Web"]
     end
     SUP --> PLN
@@ -113,11 +116,14 @@ flowchart TB
     PLN --> LLM
     TLS --> LLM
     TLS --> QD
+    LLM --> USG
+    SUP --> USG
+    REV --> USG
     SUP --> CFG
     REV --> CFG
 classDef default fill:#000,stroke:#fff,color:#fff
 classDef subgraphStyle fill:#1a1a1a,stroke:#fff,color:#fff
-class SUP,REV,GATES,PLN,EXE,TLS,CNF,CAL,MEM,RPL,INT,CFG,LLM,QD default
+class SUP,REV,GATES,PLN,EXE,TLS,CNF,CAL,MEM,RPL,INT,CFG,LLM,USG,QD default
 style CALLER fill:#1a1a1a,stroke:#fff,color:#fff
 style CORE fill:#1a1a1a,stroke:#fff,color:#fff
 style BASE fill:#1a1a1a,stroke:#fff,color:#fff
@@ -186,8 +192,8 @@ class START,P1,P2,P3,P4,P5,MEM,DONE default
 
 ## 1. モジュール一覧（索引）
 
-`grace/*.py`（`__init__.py` を除く 11 モジュール）と、ディレクトリの処理フロー・データフローの文書。
-区分 **A（コア）** は 1 周を回す能力、**B（基盤層）** は A が共通に依存する土台（`grace` 内への依存がゼロで、被依存が多い）。
+`grace/*.py`（`__init__.py` を除く 12 モジュール）と、ディレクトリの処理フロー・データフローの文書。
+区分 **A（コア）** は 1 周を回す能力、**B（基盤層）** は A が共通に依存する土台（A には依存せず、被依存が多い）。
 
 | モジュール | 文書 | 種別 | 行数 | Ver | 概要 |
 |---|---|---|---:|---|---|
@@ -201,11 +207,12 @@ class START,P1,P2,P3,P4,P5,MEM,DONE default
 | `memory.py` | [`memory.md`](./memory.md) | E | 641 | 1.4 | A・学習。実行実績の JSONL と優先コレクション |
 | `config.py` | [`config.md`](./config.md) | E | 1090 | 1.20 | B。設定の一元管理 |
 | `schemas.py` | [`schemas.md`](./schemas.md) | E | 1381 | 2.5 | B。計画・結果・ReAct 観測の型 |
-| `llm_compat.py` | [`llm_compat.md`](./llm_compat.md) | E | 973 | 1.12 | B。genai 形式 → Anthropic `messages.create` の変換 |
+| `llm_compat.py` | [`llm_compat.md`](./llm_compat.md) | E | 998 | 1.13 | B。genai 形式 → Anthropic `messages.create` の変換 |
+| `usage.py` | [`usage.md`](./usage.md) | E | 432 | 1.0 | B。LLM のトークン・料金・所要時間の記録と集計 |
 | （処理フロー） | [`grace_process_flow.md`](./grace_process_flow.md) | A | 452 | 4.3 | 1 クエリの処理の流れ・分岐・Support / Review での使われ方 |
 | （データフロー） | [`grace_data_flow.md`](./grace_data_flow.md) | A | 322 | 4.4 | 外部 API に渡るデータ・プロンプトの所在・実行メモリと較正ファイル |
 
-> 行数・Ver は `wc -l` と各文書の Version ヘッダーの実測値（2026-10-30）。
+> 行数・Ver は `wc -l` と各文書の Version ヘッダーの実測値（2026-10-30。`llm_compat.md` と `usage.md` は 2026-12-16）。
 
 **A / B の線引きの根拠**（`grace/*.py` の import を AST で解析。2026-10-10 実測）:
 
@@ -213,7 +220,8 @@ class START,P1,P2,P3,P4,P5,MEM,DONE default
 |---|:--:|---|---:|
 | `config` | B | なし | 6 |
 | `schemas` | B | なし | 4 |
-| `llm_compat` | B | なし | 4 |
+| `llm_compat` | B | usage（2026-12-16〜） | 4 |
+| `usage` | B | なし（直下 `config.py` の単価表だけ） | 1 |
 | `confidence` | A | config, llm_compat | 2 |
 | `memory` | A | なし | 2 |
 | `tools` | A | config, llm_compat | 1 |
@@ -503,3 +511,4 @@ PY
 | 1.19 | 2026-10-10 | テストの所在を `backend/tests/` からリポジトリ直下の `tests/` へ移したのに追随（パス・コマンド・import の表記） |
 | 2.0 | 2026-10-10 | **`README.md` を `README_grace.md` へ改称し、ディレクトリ概要に作り直した**（`a_cross_doc_md_format.md` §1.2 の構成）。(1) 旧 `grace.md`（設計思想・ReAct → Reflection → GRACE の経緯・5 段階の定義）を「概要 > 設計の考え方」へ統合し、`grace.md` を削除した。(2) 旧 `grace_core.md` の概要・モジュール役割サマリー・エクスポート・最小実行サンプルを §1・§2・§3 へ統合した（同書は `grace_process_flow.md` へ改称）。(3) 旧 §1 の解決済みの問題一覧・§2 の文書一覧・§3 の実装追随状況・§5 の残タスク・§6 の落とし穴は、§1 モジュール一覧と §5.1 保守の約束に要点を残して整理した。旧 §4 の検証スクリプトは、書式・Mermaid を `a_cross_doc_md_format.md` §10 に任せ、公開シンボルの網羅とリンク・アンカーの 2 本を §5.1 に残した（`backend/docs/docs_audit.md` が参照している）。(4) GRACE-Support / GRACE-Review のステップ × モジュール対応表は `grace_process_flow.md` §2.3 へ移した。(5) §2 使い方に Review 型（部品を直接呼ぶ）と学習する部品の準備の例を新設し、スタブで実行して出力を確かめた |
 | 2.1 | 2026-10-30 | §1 の索引の行数・Ver を実測し直した。GRACE-Support の ① を `Planner.create_plan_for_topic`（0-(A) の観点ごとの計画）、② を `execute(plan, allow_react=False)` にしたのに追随（責務の対応表・データフロー・5 段階の表） |
+| 2.2 | 2026-12-16 | `usage.py`（LLM 使用量の計測）の新設に追随。責務・構成図・索引・依存表に足した |

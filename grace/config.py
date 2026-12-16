@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 from config import ModelConfig
 
@@ -387,6 +387,9 @@ class GraceConfig(BaseModel):
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
     planner: PlannerConfig = Field(default_factory=PlannerConfig)
     executor: ExecutorConfig = Field(default_factory=ExecutorConfig)
+
+    # リクエスト単位の複製にだけ付く LLM 使用量の記録係（`grace/usage.py`）。設定項目ではない。
+    _usage_tracker: Any = PrivateAttr(default=None)
 
 
 # =============================================================================

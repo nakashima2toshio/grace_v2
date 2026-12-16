@@ -1,0 +1,232 @@
+"""評価スクリプト（`scripts/eval_support.py`）のテスト。LLM・Qdrant は使わない。
+
+採点が間違っていると、評価の数字がすべて信用できなくなる。そこで実際の問題ファイルに対して
+**必ず満点になる回答役**と**必ず 0 点になる回答役**を流し、両端が正しく出ることを確かめる。
+"""
+
+import csv
+import json
+import logging
+from types import SimpleNamespace
+
+import pytest
+
+from scripts import eval_support as ev
+
+CASES = ev.load_cases(ev.CASES_DIR / "support_saas.csv")
+
+
+def _usage(cost=0.01, failures=()):
+    return {"calls": 2, "cost_usd": cost, "unpriced_calls": 0, "failures": list(failures)}
+
+
+def _result(decision, answer, **usage):
+    return SimpleNamespace(decision=decision, answer=answer, usage=_usage(**usage))
+
+
+def _oracle(question, emit, **_):
+    case = next(c for c in CASES if c.question == question)
+    return _result(case.expected, " ".join(alts[0] for alts in case.facts))
+
+
+def _inverse(question, emit, **_):
+    case = next(c for c in CASES if c.question == question)
+    return _result("escalate" if case.expected == "answer" else "answer", "")
+
+
+def _run(agent, tmp_path, cases=CASES, repeat=1, max_cost=100.0):
+    return ev.run_all(cases, repeat, agent, tmp_path / "out", max_cost)
+
+
+def _case(expected="answer", facts="1200円", id="x"):
+    return ev.Case(id, "g", "質問", expected, ev.parse_facts(facts), "s")
+
+
+def _write(path, *rows):
+    with path.open("w", encoding="utf-8", newline="") as f:
+        csv.writer(f).writerows([ev.COLUMNS, *rows])
+    return path
+
+
+class TestCaseFile:
+    def test_both_directions_are_covered(self):
+        """片方だけだと「いつも答える」「いつも有人へ回す」が満点になる。"""
+        counts = [c.expected for c in CASES]
+        assert counts.count("answer") >= 10 and counts.count("escalate") >= 10
+
+    def test_sources_exist_in_the_knowledge_csv(self):
+        with (ev.ROOT / "qa_output" / "saas_docs.csv").open(encoding="utf-8-sig", newline="") as f:
+            knowledge = {row["question"]: row["answer"] for row in csv.DictReader(f)}
+        assert [c.id for c in CASES if c.source and c.source not in knowledge] == []
+        # 正解の事実が、根拠にしたナレッジの本文に実際にあること
+        missing = {c.id: ev.missing_facts(c, knowledge[c.source]) for c in CASES if c.source}
+        assert {k: v for k, v in missing.items() if v} == {}
+
+    @pytest.mark.parametrize("row, message", [
+        (("a", "g", "q", "maybe", "", ""), "expected は"),
+        (("a", "g", "q", "answer", "", "s"), "facts と source"),
+        (("a", "g", "q", "answer", "f", ""), "facts と source"),
+        (("a", "g", "q", "escalate", "f", ""), "facts は書けない"),
+        (("", "g", "q", "escalate", "", ""), "必須"),
+    ])
+    def test_mistakes_are_rejected(self, tmp_path, row, message):
+        with pytest.raises(ValueError, match=message):
+            ev.load_cases(_write(tmp_path / "c.csv", row))
+
+    def test_duplicate_id_empty_file_and_wrong_columns(self, tmp_path):
+        row = ("a", "g", "q", "escalate", "", "")
+        with pytest.raises(ValueError, match="重複"):
+            ev.load_cases(_write(tmp_path / "c.csv", row, row))
+        with pytest.raises(ValueError, match="1 件も無い"):
+            ev.load_cases(_write(tmp_path / "e.csv"))
+        (tmp_path / "w.csv").write_text("id,question\na,q\n", encoding="utf-8")
+        with pytest.raises(ValueError, match="列は"):
+            ev.load_cases(tmp_path / "w.csv")
+
+
+class TestGrading:
+    @pytest.mark.parametrize("answer, fact, expected", [
+        ("月額 1,200 円です", "1200円", True),
+        ("月額１２００円です", "1200円", True),
+        ("ＱＲ コード", "qrコード", True),
+        ("11200円です", "1200円", False),       # 大きい数の一部には一致させない
+        ("月額3000円です", "1200円", False),
+        (None, "1200円", False),
+    ])
+    def test_contains_fact(self, answer, fact, expected):
+        assert ev.contains_fact(answer, fact) is expected
+
+    def test_alternatives_and_all_required(self):
+        case = _case(facts="9時|9:00;18時|18:00")
+        assert ev.missing_facts(case, "9:00〜18:00") == []
+        assert ev.missing_facts(case, "9時から") == ["18時|18:00"]
+
+    @pytest.mark.parametrize("expected, decision, answer, outcome", [
+        ("answer", "answer", "1200円", "resolved"),
+        ("answer", "answer", "3000円", "wrong_answer"),
+        ("answer", "escalate", "1200円", "false_escalation"),
+        ("escalate", "escalate", "", "correct_escalation"),
+        ("escalate", "answer", "何か", "unsupported_answer"),
+    ])
+    def test_outcomes(self, expected, decision, answer, outcome):
+        assert ev.grade(_case(expected), decision, answer) == outcome
+
+
+class TestSelfCheck:
+    def test_oracle_gets_full_marks(self, tmp_path):
+        summary = ev.summarize(_run(_oracle, tmp_path))
+        kpi = {k: v["value"] for k, v in summary["kpi"].items()}
+        assert kpi == {"resolution_rate": 1.0, "wrong_answer_rate": 0.0, "false_escalation_rate": 0.0,
+                       "unsupported_answer_rate": 0.0, "escalation_precision": 1.0}
+        assert summary["cases_always_passed"] == len(CASES)
+
+    def test_inverse_gets_zero(self, tmp_path):
+        summary = ev.summarize(_run(_inverse, tmp_path))
+        assert summary["cases_always_passed"] == 0
+        assert summary["kpi"]["resolution_rate"]["value"] == 0.0
+        assert summary["kpi"]["unsupported_answer_rate"]["value"] == 1.0
+
+    def test_always_escalating_is_not_a_good_score(self, tmp_path):
+        summary = ev.summarize(_run(lambda q, emit, **_: _result("escalate", ""), tmp_path))
+        assert summary["kpi"]["false_escalation_rate"]["value"] == 1.0
+        assert summary["kpi"]["escalation_precision"]["value"] < 0.5
+
+
+class TestErrors:
+    """失敗した実行を「正しくエスカレした」に数えない。"""
+
+    def _row(self, agent):
+        return ev.run_case(_case("escalate", facts=""), 1, agent)
+
+    def test_llm_failure(self):
+        assert self._row(lambda q, emit: _result("escalate", "", failures=["401"]))["outcome"] == "error"
+
+    def test_search_failure_log(self):
+        def agent(q, emit):
+            logging.getLogger("agent_tools").error("RAGツールエラー: 接続できません")
+            return _result("escalate", "")
+        assert self._row(agent)["outcome"] == "error"
+
+    def test_exception_and_none(self):
+        def broken(q, emit):
+            raise RuntimeError("boom")
+        assert "boom" in self._row(broken)["errors"][0]
+        assert self._row(lambda q, emit: None)["outcome"] == "error"
+
+    def test_errors_are_left_out_of_kpi_but_not_of_cost(self):
+        rows = [ev.run_case(_case("escalate", facts="", id="a"), 1, lambda q, emit: _result("escalate", "")),
+                ev.run_case(_case("escalate", facts="", id="b"), 1,
+                            lambda q, emit: _result("escalate", "", failures=["x"]))]
+        summary = ev.summarize(rows)
+        assert summary["errors"] == 1
+        assert summary["kpi"]["unsupported_answer_rate"]["runs"] == 1
+        assert summary["cost_usd_total"] == 0.02
+
+    def test_all_errors_can_be_printed(self):
+        summary = ev.summarize([self._row(lambda q, emit: None)])
+        assert "対象なし" in ev.format_summary(summary)
+
+
+class TestRun:
+    def test_results_are_written_and_reloaded(self, tmp_path):
+        rows = _run(_oracle, tmp_path, CASES[:3], repeat=2)
+        assert [(r["id"], r["run"]) for r in rows][:4] == [
+            (CASES[0].id, 1), (CASES[1].id, 1), (CASES[2].id, 1), (CASES[0].id, 2)]
+        assert ev.load_results(tmp_path / "out") == json.loads(json.dumps(rows))
+
+    def test_stops_at_the_cost_limit(self, tmp_path):
+        assert len(_run(_oracle, tmp_path, CASES[:5], max_cost=0.02)) == 2
+
+    def test_unstable_case_is_listed(self, tmp_path):
+        answers = iter(["1200円", "3000円"])
+        rows = _run(lambda q, emit, **_: _result("answer", next(answers)), tmp_path, [_case()], repeat=2)
+        summary = ev.summarize(rows)
+        assert summary["cases_unstable"] == ["x"] and summary["cases_always_passed"] == 0
+
+    def test_repeats_do_not_narrow_the_interval(self, tmp_path):
+        one = ev.summarize(ev.run_all(CASES, 1, _oracle, tmp_path / "a", 100))
+        three = ev.summarize(ev.run_all(CASES, 3, _oracle, tmp_path / "b", 100))
+        assert one["kpi"]["resolution_rate"]["low"] == three["kpi"]["resolution_rate"]["low"]
+
+    def test_compare_uses_common_cases_only(self, tmp_path):
+        before = ev.run_all(CASES[:4], 1, _inverse, tmp_path / "a", 100)
+        after = ev.run_all(CASES[2:6], 1, _oracle, tmp_path / "b", 100)
+        text = ev.compare(before, after)
+        assert "共通の 2 問" in text
+        assert f"良くなった問題: {CASES[2].id}, {CASES[3].id}" in text
+
+    def test_wilson_interval_stays_wide_for_a_small_perfect_score(self):
+        low, high = ev.wilson_interval(1.0, 10)
+        assert low == pytest.approx(0.722, abs=0.001) and high == 1.0
+
+
+class TestCli:
+    def test_check_does_not_need_keys(self, monkeypatch, capsys):
+        monkeypatch.setattr(ev, "preflight", lambda _v: pytest.fail("--check で疎通確認をしている"))
+        assert ev.main(["--check"]) == 0
+        assert f"{len(CASES)} 問" in capsys.readouterr().out
+
+    def test_unknown_id_is_rejected_before_spending(self, monkeypatch, capsys):
+        monkeypatch.setattr(ev, "preflight", lambda _v: pytest.fail("先へ進んでいる"))
+        assert ev.main(["--ids", "no-such"]) == 2
+
+    def test_full_run_writes_summary_and_compares(self, monkeypatch, tmp_path, capsys):
+        from backend.app.core import support_agent
+        from grace import config as grace_config
+
+        config = grace_config.GraceConfig()
+        seen = {}
+
+        def agent(question, **kwargs):
+            seen.update(kwargs, memory=config.memory.enabled)
+            return _oracle(question, **kwargs)
+
+        monkeypatch.setattr(ev, "preflight", lambda _v: None)
+        monkeypatch.setattr(grace_config, "get_config", lambda: config)
+        monkeypatch.setattr(support_agent, "run_support_agent_core", agent)
+        first, second = tmp_path / "first", tmp_path / "second"
+        assert ev.main(["--limit", "2", "--out", str(first)]) == 0
+        assert ev.main(["--limit", "2", "--out", str(second), "--baseline", str(first)]) == 0
+        assert (seen["use_web"], seen["dry_run"], seen["memory"]) == (False, True, False)
+        assert json.loads((second / "summary.json").read_text(encoding="utf-8"))["runs"] == 2
+        assert "共通の 2 問" in capsys.readouterr().out

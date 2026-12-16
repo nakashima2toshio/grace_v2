@@ -25,9 +25,11 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any, Optional
 
 from config import ModelConfig
+from grace.usage import UsageTracker, get_usage_tracker
 
 logger = logging.getLogger(__name__)
 
@@ -170,11 +172,34 @@ def _strip_to_json(text: str) -> str:
 class _AnthropicModels:
     """genai の `client.models` 互換ラッパー（generate_content のみ）。"""
 
-    def __init__(self, client_getter: Any, default_model: str):
+    def __init__(
+        self, client_getter: Any, default_model: str, usage_tracker: Optional[UsageTracker] = None,
+    ):
         # client_getter は呼び出し時に Anthropic クライアントを遅延生成する callable。
         # （genai.Client() と同様、構築時には SDK import / API キーを要求しない）
         self._get_client = client_getter
         self._default_model = default_model
+        self._usage_tracker = usage_tracker
+
+    def _create(self, kwargs: dict[str, Any]) -> Any:
+        """`messages.create` を 1 回呼び、使用量を記録する（再試行も 1 回ずつ数える）。"""
+        tracker = self._usage_tracker
+        if tracker is None:
+            return self._get_client().messages.create(**kwargs)
+        step = tracker.step     # 応答を待つ間に次のステップへ進みうるので、先に控える
+        started = time.monotonic()
+        try:
+            message = self._get_client().messages.create(**kwargs)
+        except Exception as e:
+            tracker.record_failure(e)
+            raise
+        tracker.record(
+            kwargs["model"],
+            getattr(message, "usage", None),
+            time.monotonic() - started,
+            step=step,
+        )
+        return message
 
     def generate_content(
         self,
@@ -250,7 +275,7 @@ class _AnthropicModels:
             if temperature is not None and ModelConfig.supports_temperature(model_name):
                 kwargs["temperature"] = float(temperature)
 
-        message = self._get_client().messages.create(**kwargs)
+        message = self._create(kwargs)
 
         # --- 停止理由の確認 -----------------------------------------------------
         # `stop_reason` を見ないと、拒否は「本文が空の成功」、上限到達は
@@ -269,7 +294,7 @@ class _AnthropicModels:
                     kwargs["max_tokens"], widened, model_name,
                 )
                 kwargs["max_tokens"] = widened
-                message = self._get_client().messages.create(**kwargs)
+                message = self._create(kwargs)
                 stop_reason = getattr(message, "stop_reason", None)
                 if stop_reason == "refusal":
                     raise LLMRefusalError(_stop_category(message))
@@ -311,13 +336,16 @@ class AnthropicGenaiClient:
     `.models.generate_content(...)` のみをサポートする。
     """
 
-    def __init__(self, default_model: str, api_key: Optional[str] = None):
+    def __init__(
+        self, default_model: str, api_key: Optional[str] = None,
+        usage_tracker: Optional[UsageTracker] = None,
+    ):
         self._default_model = default_model
         self._api_key = api_key
         self._client: Any = None
         # genai.Client() と同様、構築時には SDK import / API キー検証を行わず、
         # 最初の generate_content 呼び出し時に遅延生成する（import 安全性のため）。
-        self.models = _AnthropicModels(self._ensure_client, default_model)
+        self.models = _AnthropicModels(self._ensure_client, default_model, usage_tracker)
 
     def _ensure_client(self) -> Any:
         if self._client is None:
@@ -343,6 +371,8 @@ def create_chat_client(config: Any = None) -> Any:
         - "anthropic"       → AnthropicGenaiClient（genai 互換）
 
     いずれの戻り値も `client.models.generate_content(...)` を提供する。
+    config に記録係（`grace.usage.attach_usage_tracker`）が付いていれば、Anthropic の
+    呼び出しごとにトークン・コストを記録する。
     """
     provider = "anthropic"
     model = DEFAULT_ANTHROPIC_MODEL
@@ -366,4 +396,4 @@ def create_chat_client(config: Any = None) -> Any:
             "（anthropic / gemini のいずれか）"
         )
 
-    return AnthropicGenaiClient(default_model=model)
+    return AnthropicGenaiClient(default_model=model, usage_tracker=get_usage_tracker(config))

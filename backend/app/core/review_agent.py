@@ -77,6 +77,7 @@ from backend.app.core.verticals import ActionRequest
 from config import get_selectable_models
 from grace import create_intervention_handler, create_tool_registry, get_config
 from grace.confidence import create_groundedness_verifier, damp_support_rate
+from grace.usage import UsageTracker, attach_usage_tracker, format_usage
 from support_actions import create_action_backend
 
 # UI のタイムライン表示と 1:1 対応するステップ ID。
@@ -241,6 +242,8 @@ class ReviewResult:
     rescued: int = 0             # ④-救済で残した数
     forced_high: int = 0         # 重大リスク語で強制 high にした数
     truncated: bool = False      # ガード上限に達して打ち切ったか
+    # LLM の呼び出し回数・トークン・コスト（`grace/usage.py::UsageTracker.summary()`）
+    usage: Optional[Dict[str, Any]] = None
 
 
 def review_result_to_dict(result: ReviewResult) -> Dict[str, Any]:
@@ -529,14 +532,17 @@ def run_review_agent_core(
             `InterventionBridge.resolver` を渡すこと。
     """
     _emit: EmitFn = emit or (lambda _e: None)
+    usage = UsageTracker()   # このリクエストの LLM 使用量（下で config の複製に付ける）
 
     def log(message: str, step: Optional[str] = None, **data) -> None:
         _emit(SupportEvent(type="log", step=step, message=message, data=data))
 
     def step_started(step: str, title: str, **data) -> None:
+        usage.step = step
         _emit(SupportEvent(type="step", step=step, status="started", title=title, data=data))
 
     def step_finished(step: str, **data) -> None:
+        usage.step = None
         _emit(SupportEvent(type="step", step=step, status="finished", data=data))
 
     def step_skipped(step: str, **data) -> None:
@@ -556,6 +562,7 @@ def run_review_agent_core(
     # Support のスコープを上書きする等）。support_agent.py と同じく、リクエスト
     # 単位のディープコピーを作り、以降の生成物はすべてこのコピーを参照させる。
     config = copy.deepcopy(get_config())
+    attach_usage_tracker(config, usage)
 
     # UI（ヘッダーのモデルセレクタ）からの上書き。指定が無ければ設定の既定値。
     #
@@ -629,6 +636,7 @@ def run_review_agent_core(
     )
     if not segments or rs is None:
         log("  検査対象が無いため終了します", step="segment")
+        result.usage = usage.summary()
         _emit(SupportEvent(type="result", data=review_result_to_dict(result)))
         return result
 
@@ -1062,6 +1070,8 @@ def run_review_agent_core(
     else:
         step_skipped("action", reason="指摘なし" if do_action else "アクション無効")
 
+    result.usage = usage.summary()
+    log(f"  [usage] {format_usage(result.usage)}")
     _emit(SupportEvent(type="result", data=review_result_to_dict(result)))
     return result
 

@@ -36,6 +36,26 @@ export interface QuestionCluster {
 }
 
 /** SupportResult（backend/app/core/support_agent.py）の JSON 表現。 */
+/** LLM 使用量の集計 1 行（全体・モデル別・ステップ別で共通）。 */
+export interface LlmUsageTotals {
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd: number;
+  llm_sec: number;
+}
+
+/** 1 リクエスト分の LLM 使用量（grace/usage.py::UsageTracker.summary()）。 */
+export interface LlmUsage extends LlmUsageTotals {
+  unpriced_calls: number;
+  failed_calls: number;
+  failures: string[];
+  by_model: Record<string, LlmUsageTotals>;
+  by_step: Record<string, LlmUsageTotals>;
+}
+
 export interface SupportResult {
   answer: string | null;
   citations: string[];
@@ -74,6 +94,8 @@ export interface SupportResult {
   out_of_scope_questions: string[];
   /** 範囲外の質問へ添える窓口案内（業界プロファイル由来）。無ければ空文字。 */
   out_of_scope_guidance: string;
+  /** LLM の使用量。この項目が無い古い応答では undefined。 */
+  usage?: LlmUsage | null;
 }
 
 /** GET /api/models の 1 要素（ヘッダーのモデルセレクタ用）。 */
@@ -224,6 +246,8 @@ export interface ReviewResult {
   rescued: number;
   forced_high: number;
   truncated: boolean;
+  /** LLM の使用量。この項目が無い古い応答では undefined。 */
+  usage?: LlmUsage | null;
 }
 
 export interface RuleSetInfo {

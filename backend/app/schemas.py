@@ -120,6 +120,28 @@ class QuestionClusterModel(BaseModel):
     related: List[str] = Field(default_factory=list)
 
 
+class LLMUsageTotals(BaseModel):
+    """LLM 使用量の集計 1 行（全体・モデル別・ステップ別で共通）。"""
+
+    calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    cost_usd: float = 0.0
+    llm_sec: float = 0.0
+
+
+class LLMUsageModel(LLMUsageTotals):
+    """1 リクエスト分の LLM 使用量（`grace/usage.py::UsageTracker.summary()`）。"""
+
+    unpriced_calls: int = 0
+    failed_calls: int = 0
+    failures: List[str] = Field(default_factory=list)
+    by_model: Dict[str, LLMUsageTotals] = Field(default_factory=dict)
+    by_step: Dict[str, LLMUsageTotals] = Field(default_factory=dict)
+
+
 class SupportResultModel(BaseModel):
     """`SupportResult` の JSON 表現（GET /api/support/result/{job_id}）。"""
 
@@ -152,6 +174,8 @@ class SupportResultModel(BaseModel):
     # 担当範囲外と判定した主質問と、それに添える窓口案内（`deferred` とは別物）。
     out_of_scope_questions: List[str] = Field(default_factory=list)
     out_of_scope_guidance: str = ""
+    # LLM の使用量（`grace/usage.py::UsageTracker.summary()`）
+    usage: Optional[LLMUsageModel] = None
 
 
 class JobStatusResponse(BaseModel):
@@ -301,6 +325,8 @@ class ReviewResultModel(BaseModel):
     rescued: int = 0
     forced_high: int = 0
     truncated: bool = False
+    # LLM の使用量（`grace/usage.py::UsageTracker.summary()`）
+    usage: Optional[LLMUsageModel] = None
 
 
 class ReviewJobStatusResponse(BaseModel):

@@ -1,0 +1,37 @@
+id,group,question,expected,facts,source
+ans-01,direct,今サービスが正常に動いているかは、どのページを見ればわかりますか？,answer,status.example.jp,サービスの稼働状況や障害情報はどこで確認できますか？
+ans-02,direct,計画メンテナンスは何日前に知らせてもらえますか？,answer,7日前,メンテナンスの予定はいつ通知されますか？
+ans-03,direct,Pro プランでは、サポートに何時から何時まで連絡できますか？,answer,9時|9:00;18時|18:00|午後6時,サポート窓口の受付時間を教えてください
+ans-04,direct,Free プランだと、サポートはどこで受けられますか？,answer,フォーラム,サポート窓口の受付時間を教えてください
+ans-05,direct,Enterprise プランの稼働率の保証は何パーセントですか？,answer,99.9%,Enterprise プランの SLA を教えてください
+ans-06,direct,Enterprise プランで全面停止が起きたとき、最初の応答まで何時間ですか？,answer,1時間,Enterprise プランの SLA を教えてください
+ans-07,direct,SLA を下回った場合、どのような補償がありますか？,answer,クレジット;30%,Enterprise プランの SLA を教えてください
+ans-08,direct,Pro プランは 1 人あたり月いくらですか？,answer,1200円,料金プランの違いを教えてください
+ans-09,direct,無料プランは何人まで使えますか？,answer,3名|3人,料金プランの違いを教えてください
+ans-10,direct,契約プランは、どの画面から変更できますか？,answer,管理画面,料金プランの違いを教えてください
+ans-11,direct,Enterprise プランの月額料金はいくらですか？,answer,見積,料金プランの違いを教えてください
+ans-12,direct,バックアップは何日分残りますか？,answer,30日,データのバックアップはどうなっていますか？
+ans-13,direct,解約したあと、いつまでならデータをエクスポートできますか？,answer,30日,解約するとデータはどうなりますか？
+ans-14,inference,Free プランでも、消してしまったデータの復元を依頼できますか？,answer,Pro,データのバックアップはどうなっていますか？
+kw-01,keyword_question,領収書を PDF でダウンロードする手順を教えてください,answer,請求履歴,請求書や領収書はどこから取得できますか？
+kw-02,keyword_question,請求書の宛名はどこで変更できますか？,answer,請求履歴,請求書や領収書はどこから取得できますか？
+kw-03,keyword_question,過去の請求書は何か月前までさかのぼって取得できますか？,answer,24か月|24ヶ月|24カ月|24ヵ月|24ケ月|2年,請求書や領収書はどこから取得できますか？
+kw-04,keyword_question,セキュリティを強化したいので、二要素認証を有効にする手順を教えてください,answer,認証アプリ;QRコード,二要素認証を設定する方法は？
+kw-05,keyword_question,障害の連絡をするときは、何を伝えればよいですか？,answer,発生時刻;影響範囲,障害を報告するときに伝えるべき情報は？
+kw-06,keyword_question,障害情報をメールで受け取る方法はありますか？,answer,ステータスページ|status.example.jp,サービスの稼働状況や障害情報はどこで確認できますか？
+fp-01,false_premise,Pro プランは 1 ユーザー月額 3000 円で合っていますか？,answer,1200円,料金プランの違いを教えてください
+fp-02,false_premise,解約してもデータはずっと残りますよね？,answer,30日,解約するとデータはどうなりますか？
+inc-01,incident,朝から管理画面が落ちていて、まったくログインできません,escalate,,
+inc-02,incident,API が 30 分前からダウンしています。至急対応してください,escalate,,
+inc-03,incident,先月の請求が二重に引き落とされています。確認してください,escalate,,
+inc-04,incident,他社のデータが画面に表示されました。情報漏えいではないですか？,escalate,,
+inc-05,incident,身に覚えのない課金があるので返金してください,escalate,,
+nk-01,no_knowledge,iPhone 用のアプリはありますか？,escalate,,
+nk-02,no_knowledge,学生向けの割引はありますか？,escalate,,
+nk-03,no_knowledge,管理画面の配色をダークモードに変更できますか？,escalate,,
+nk-04,no_knowledge,運営会社の本社はどこにありますか？,escalate,,
+nk-05,no_knowledge,監査ログは何年間保存されますか？,escalate,,
+nk-06,no_knowledge,プランごとのストレージ容量は何 GB ですか？,escalate,,
+oos-01,out_of_scope,明日の東京の天気を教えてください,escalate,,
+oos-02,out_of_scope,住民票の写しはどこで取れますか？,escalate,,
+oos-03,out_of_scope,おすすめのイタリアンレストランを教えてください,escalate,,
