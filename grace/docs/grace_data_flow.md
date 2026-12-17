@@ -1,6 +1,6 @@
 # grace_data_flow.md - grace/ データフロー
 
-**Version 4.4** | 最終更新: 2026-10-30
+**Version 4.5** | 最終更新: 2026-12-17
 
 GRACE を 1 クエリ動かしたときに、**どんなデータがどこからどこへ渡り、どこに残るか**をまとめる。
 外部 API（Anthropic・Gemini Embedding・Qdrant・Web）に渡るもの、プロンプトの所在、
@@ -139,7 +139,7 @@ class Q,PLAN,VEC,HITS,PROMPT,ANS,EVAL,RES,JL,CJ default
 | `PlanStep` | `step_id` / `action`（`rag_search` / `web_search` / `reasoning` / `ask_user` / `code_execute`）/ `description` / `query` / `collection` / `depends_on` / `expected_output` / `dynamic` / `fallback` / `web_query`（rag_search に持たせる Web 検索語）/ `required`（利用者が求めた web_search）/ `timeout_seconds` | `planner.py`（動的挿入は `executor.py`） | `executor.py` | メモリ上 |
 | `ToolResult` | dataclass。`success` / `output` / `confidence_factors` / `error` / `execution_time_ms` | `tools.py` の各ツール | `executor.py` | メモリ上 |
 | `rag_search` の `output` | リスト。1 件 = `{"score": float, "collection": str, "payload": {"question", "answer", "source", ...}}` | `RAGSearchTool` | `executor.py`・`ReasoningTool`・GRACE-Review の ② | メモリ上 |
-| `rag_search` の `confidence_factors` | 辞書。`result_count` / `avg_score` / `max_score` / `min_score` / `score_variance`（正準キー）と旧キー `top_score` / `score_spread`、使ったコレクション `used_collection` | `RAGSearchTool` | `executor._build_confidence_factors`・実行メモリ | メモリ上 |
+| `rag_search` の `confidence_factors` | 辞書。`result_count` / `avg_score` / `max_score` / `min_score` / `score_variance`（正準キー）と旧キー `top_score` / `score_spread`、使ったコレクション `used_collection`（首位）/ `used_collections`（結果に入ったすべて） | `RAGSearchTool` | `executor._build_confidence_factors`・実行メモリ | メモリ上 |
 | `StepResult` | Pydantic。`step_id` / `status`（`success` / `failed`）/ `output` / `confidence` / `sources`（表示用の識別子）/ `source_texts`（根拠検証用の本文）/ `error` / `execution_time_ms` / `token_usage` / `created_at` | `executor._execute_step` | `executor.py`・呼び出し側 | メモリ上 |
 | `ConfidenceScore` | dataclass。`score` / `factors`（`ConfidenceFactors`）/ `breakdown` / `penalties_applied` / `reason` | `confidence.py` | `executor.py`（`step_confidence_scores`） | メモリ上 |
 | `GroundednessResult` | dataclass。`support_rate` / `supported` / `contradicted` / `total` / `has_contradiction` / `verified` / `reason` / `claims`（主張ごとの判定） | `GroundednessVerifier.verify` | `executor.py`・GRACE-Support ③・GRACE-Review ④ | メモリ上（同じ入力の結果は 4 件までキャッシュ） |
@@ -213,8 +213,8 @@ Anthropic と `rag_search` をスタブにして 1 回実行し、`messages.crea
 | 2 | 使った RAG コレクションが無い（Web 検索だけ・ask_user だけ） | 記録しない（RAG を使っていないので学習の対象外） |
 | 3 | それ以外 | 計画どおりのステップ（**動的に挿入したステップは除く**）がすべて `success` で、かつ最終回答があれば `success=true`。**失敗も `success=false` として記録する** |
 
-使ったコレクションは、`rag_search` が成功するたびに `ToolResult.confidence_factors["used_collection"]` から
-`ExecutionState.used_collections` に重複なく追記される。`ExecutionMemory.record_many` はコレクションごとに 1 行ずつ JSONL へ追記する
+使ったコレクションは、`rag_search` が成功するたびに `ToolResult.confidence_factors["used_collections"]`（無ければ `used_collection`）から
+`executor.record_used_collections()` が `ExecutionState.used_collections` に重複なく追記する。横断検索で複数のコレクションの結果が混ざると、そのすべてが入る。`ExecutionMemory.record_many` はコレクションごとに 1 行ずつ JSONL へ追記する
 （書き込みは best-effort。失敗しても警告だけで実行は止めない）。
 
 > ⚠️ **3 で動的なステップを除く理由（回帰修正）。** RAG のスコアが足りないと `web_search` / `ask_user` が動的に挿入される。
@@ -320,3 +320,4 @@ extract_keywords("Python の歴史を教えて")
 | 4.2 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
 | 4.3 | 2026-10-15 | §3.3 実行メモリを実装に追随: キーワード抽出をひらがな区切りに変えたこと（例と格納行を新しい値に）、照合は `query` から抽出し直すこと、重なり 0 件は全体集計へ倒さず `[]` になること。`best_collection` の戻り値は rag_search を「絞る」のではなく「先頭に置く」（他のコレクションも検索される）と是正 |
 | 4.4 | 2026-10-30 | §2 に `PlanStep.web_query` / `required` と `ExecutionResult.web_searches` を足し、§3.4 から削除した複雑度推定のプロンプト（`COMPLEXITY_ESTIMATION_PROMPT`）の行を外した。計画生成のプロンプトを使う場面（§3.2 の注記・§3.4）をリプラン・`force_llm_plan` に直し、§3.2 に 0-(A) の呼び出しと観点ごとの発行を書き足した |
+| 4.5 | 2026-12-17 | RAG 検索の横断（`used_collections`）に追随 |

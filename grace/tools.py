@@ -127,6 +127,7 @@ class RAGSearchTool(BaseTool):
 
         from agent_tools import (
             COSINE_SIMILARITY_THRESHOLD,
+            AgentConfig,
             search_rag_knowledge_base_structured,
         )
 
@@ -183,13 +184,15 @@ class RAGSearchTool(BaseTool):
 
         final_results = []
         used_collection = None
+        # 一次閾値に届いたコレクションごとの結果（検索順）。全部を検索してから混ぜる
+        primary_hits: List[tuple] = []
         # 緩和閾値でしか拾えなかった結果の保留先（後続に一次ヒットが無い場合のみ採用）
         # ⚠️ 保留するのは **最も Top スコアが高い 1 コレクション**。検索順ではない。
         fallback_results: List[Dict[str, Any]] = []
         fallback_collection = None
         fallback_top_score = 0.0
 
-        # --- コレクションを順次検索 ---
+        # --- コレクションを順次検索（⚠️ 一次ヒットがあっても途中でやめない） ---
         for target_collection in search_candidates:
             logger.info(f"RAG search (Native): query='{query[:50]}...', collection={target_collection}")
             logger.info(f"🔍 Searching collection: {target_collection}")
@@ -227,24 +230,29 @@ class RAGSearchTool(BaseTool):
                 # --- 採用判定 ---
                 #
                 # 下位モジュールは出典不足時に緩和閾値（0.5）まで下げて結果を返す
-                # （P-04）。ここで無条件に break すると、**緩和でしか拾えなかった
-                # 低関連の結果**が、後続コレクションの一次閾値ヒット（本来の正解）を
-                # 握り潰してしまう。
+                # （P-04）。「一次閾値に届く結果を含むコレクション」だけを本採用の候補にし、
+                # 緩和のみの結果は**フォールバック候補として保留**する。
                 # 実測: gov で wikipedia が緩和 3 件（著作権・インドネシア等の無関係
                 # 文書）を返して break し、正解のある gov_faq_anthropic（0.80）が
                 # 一度も検索されなかった。
                 #
-                # そこで「一次閾値に届く結果を含むコレクション」だけを即採用し、
-                # 緩和のみの結果は**フォールバック候補として保留**して探索を続ける。
-                # 一次ヒットのあるコレクションでは緩和分も一緒に採用されるため、
-                # P-04（出典数を増やす）の効果は正しいコレクション側で維持される。
+                # ⚠️ 一次ヒットがあっても**ここで break しない**（2026-12-17）。
+                # 以前は最初に一次閾値を超えたコレクションで検索をやめていたため、
+                # 後ろのコレクションにもっと近い答えがあっても検索されなかった。
+                # 実測（評価 api-06）: saas_docs の料金プランの行（0.72）で止まり、
+                # 答えのある saas_api の「サンドボックス環境はありますか？」が
+                # 一度も検索されず、「見当たりません」→ 有人へ回った（ec の ans-10 も同じ）。
+                # 全部を検索してから、一次ヒットのあるコレクションの結果を混ぜて
+                # スコア順に並べ直す（下の「横断の並べ直し」）。
                 if results:
                     top_score = results[0].get("score", 0.0)
                     if top_score >= COSINE_SIMILARITY_THRESHOLD:
-                        final_results = results
-                        used_collection = target_collection
-                        logger.info(f"Found {len(results)} valid results in {target_collection}")
-                        break
+                        primary_hits.append((target_collection, results))
+                        logger.info(
+                            f"Found {len(results)} valid results in {target_collection} "
+                            f"(Top: {top_score:.4f})"
+                        )
+                        continue
                     # ⚠️ 保留するのは「いちばんマシな 1 つ」。
                     #
                     # 以前は `if not fallback_results:` で **最初に検索された
@@ -268,6 +276,32 @@ class RAGSearchTool(BaseTool):
             except Exception as e:
                 logger.warning(f"Search failed for collection {target_collection}: {e}")
                 continue
+
+        # --- 横断の並べ直し ---
+        # 一次ヒットのあるコレクションの結果を 1 つに混ぜ、スコアの高い順に上位
+        # `RAG_SEARCH_LIMIT` 件を残す。Embedding はどのコレクションも同じモデルなので、
+        # スコアはコレクションをまたいで比べられる。一次ヒットのあるコレクションでは
+        # 緩和分も一緒に入る（P-04 の効果を維持）。
+        if primary_hits:
+            merged = [
+                (r.get("score", 0.0), order, name, r)
+                for order, (name, results) in enumerate(primary_hits)
+                for r in results
+            ]
+            # 同点は検索順（= 業界プロファイルの並び）を優先する
+            merged.sort(key=lambda x: (-x[0], x[1]))
+            merged = merged[: AgentConfig.RAG_SEARCH_LIMIT]
+            final_results = [r for _, _, _, r in merged]
+            used_collections = list(dict.fromkeys(name for _, _, name, _ in merged))
+            used_collection = used_collections[0]
+            if len(primary_hits) > 1:
+                logger.info(
+                    "横断の並べ直し: "
+                    + ", ".join(f"{name} {len(results)}件" for name, results in primary_hits)
+                    + f" → 上位 {len(final_results)} 件（使ったコレクション: {used_collections}）"
+                )
+        else:
+            used_collections = []
 
         # 一次閾値に届くコレクションが 1 つも無ければ、保留していた緩和結果を採用する
         # （P-04 の「出典ゼロを救う」意図はここで果たされる）
@@ -301,6 +335,7 @@ class RAGSearchTool(BaseTool):
             if fallback_top_score >= min_adopt_score:
                 final_results = fallback_results
                 used_collection = fallback_collection
+                used_collections = [fallback_collection]
                 logger.info(
                     f"一次閾値に届くコレクションが無いため緩和結果を採用: "
                     f"{len(final_results)}件 ({fallback_collection}, Top: {fallback_top_score:.4f})"
@@ -343,7 +378,8 @@ class RAGSearchTool(BaseTool):
         confidence_factors = self._calculate_confidence_factors(scores)
         
         # どのコレクションで見つかったかを記録
-        confidence_factors["used_collection"] = used_collection
+        confidence_factors["used_collection"] = used_collection          # 首位の結果のコレクション
+        confidence_factors["used_collections"] = used_collections        # 結果に入ったすべて
 
         # --- [IPO LOG] PROCESS OUTPUT (RAG SEARCH) ---
         import json
@@ -354,7 +390,7 @@ class RAGSearchTool(BaseTool):
         # 膨れており、原因調査のときに読みづらかった）。
         logger.info(
             f"\n{'='*20} [RAG SEARCH IPO: OUTPUT] {'='*20}"
-            f"\nCollection: {used_collection}\n{results_display}\n{'='*60}"
+            f"\nCollection: {', '.join(used_collections)}\n{results_display}\n{'='*60}"
         )
 
         return ToolResult(

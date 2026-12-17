@@ -102,18 +102,80 @@ def test_relaxed_hit_does_not_shadow_primary_hit(rag_tool, monkeypatch):
     assert result.output[0]["score"] >= COSINE_SIMILARITY_THRESHOLD
 
 
-def test_primary_hit_stops_search_immediately(rag_tool, monkeypatch):
-    """一次ヒットのあるコレクションで即採用し、以降は検索しない（無駄打ちしない）。"""
+def test_primary_hit_does_not_stop_the_search(rag_tool, monkeypatch):
+    """一次ヒットがあっても残りを検索し、スコアの高い順に並べ直す。
+
+    2026-12-17 までは「一次ヒットのあるコレクションで即採用し、以降は検索しない」を
+    このテストで固定していた。評価で、それが答えを取りこぼすと分かった（次のテスト）。
+    """
     responses = {
         "gov_faq_anthropic": [_hit(0.8011, "住民票")],
-        "wikipedia_ja_5per": [_hit(0.90, "呼ばれないはず")],
+        "wikipedia_ja_5per": [_hit(0.90, "後ろの方が近い")],
     }
     candidates = ["gov_faq_anthropic", "wikipedia_ja_5per"]
 
     result, called = _run(rag_tool, monkeypatch, responses, candidates)
 
-    assert called == ["gov_faq_anthropic"]
-    assert result.output[0]["payload"]["answer"] == "住民票"
+    assert called == candidates
+    assert [r["payload"]["answer"] for r in result.output] == ["後ろの方が近い", "住民票"]
+    assert result.confidence_factors["used_collection"] == "wikipedia_ja_5per"
+    assert result.confidence_factors["used_collections"] == ["wikipedia_ja_5per", "gov_faq_anthropic"]
+
+
+def test_answer_in_the_second_collection_is_not_missed(rag_tool, monkeypatch):
+    """評価 api-06 の再現: 先のコレクションが閾値をわずかに超えても、後ろの答えを拾う。
+
+    実測（2026-12-17）: saas_docs の料金プランの行（0.72）で検索が止まり、答えのある
+    saas_api の「サンドボックス環境はありますか？」が一度も検索されず、有人へ回った。
+    """
+    responses = {
+        "saas_docs_anthropic": [_hit(0.7209, "料金プラン"), _hit(0.7014, "サポート窓口")],
+        "saas_api_anthropic": [_hit(0.82, "サンドボックスは全プランで利用可")],
+    }
+    candidates = ["saas_docs_anthropic", "saas_api_anthropic"]
+
+    result, called = _run(rag_tool, monkeypatch, responses, candidates)
+
+    assert "saas_api_anthropic" in called
+    assert result.output[0]["payload"]["answer"] == "サンドボックスは全プランで利用可"
+    assert len(result.output) == 3                       # 先のコレクションの分も残る
+
+
+def test_merged_results_are_capped_at_the_search_limit(rag_tool, monkeypatch):
+    """混ぜた後も上位 RAG_SEARCH_LIMIT 件だけを残す（推論に渡す量を増やさない）。"""
+    from config import AgentConfig
+
+    responses = {
+        "a": [_hit(0.90 - i / 100, f"a{i}") for i in range(4)],
+        "b": [_hit(0.895 - i / 100, f"b{i}") for i in range(4)],
+    }
+    result, _ = _run(rag_tool, monkeypatch, responses, ["a", "b"])
+
+    assert len(result.output) == AgentConfig.RAG_SEARCH_LIMIT
+    assert [r["payload"]["answer"] for r in result.output] == ["a0", "b0", "a1", "b1", "a2"]
+
+
+def test_ties_keep_the_search_order(rag_tool, monkeypatch):
+    """同点なら検索順（業界プロファイルの並び）を優先する。"""
+    responses = {"first": [_hit(0.80, "先")], "second": [_hit(0.80, "後")]}
+    result, _ = _run(rag_tool, monkeypatch, responses, ["first", "second"])
+
+    assert [r["payload"]["answer"] for r in result.output] == ["先", "後"]
+    assert result.confidence_factors["used_collections"] == ["first", "second"]
+
+
+def test_relaxed_only_collection_is_not_mixed_into_primary_hits(rag_tool, monkeypatch):
+    """緩和でしか拾えなかったコレクションは、一次ヒットがあれば混ぜない。"""
+    responses = {
+        "wikipedia_ja_5per": [_hit(0.62, "無関係")],
+        "gov_faq_anthropic": [_hit(0.80, "住民票")],
+    }
+    result, _ = _run(
+        rag_tool, monkeypatch, responses, ["wikipedia_ja_5per", "gov_faq_anthropic"]
+    )
+
+    assert [r["payload"]["answer"] for r in result.output] == ["住民票"]
+    assert result.confidence_factors["used_collections"] == ["gov_faq_anthropic"]
 
 
 def test_primary_hit_keeps_relaxed_extras_from_same_collection(rag_tool, monkeypatch):
@@ -231,3 +293,35 @@ def test_no_match_falls_back_to_all_candidates():
     """一致が 1 つも無ければ制限を適用しない（未登録環境でも動く）。"""
     candidates = ["wikipedia_ja_5per"]
     assert _scoped(candidates, ["gov_faq_anthropic"]) == candidates
+
+
+# ---------------------------------------------------------------------------
+# 実行メモリへの記録: 横断検索で入ったコレクションをすべて記録する
+# ---------------------------------------------------------------------------
+
+def test_executor_records_every_collection_in_the_results():
+    from grace.executor import record_used_collections
+
+    used = ["gov_faq_anthropic"]
+    record_used_collections(used, {
+        "used_collection": "saas_api_anthropic",
+        "used_collections": ["saas_api_anthropic", "saas_docs_anthropic", "gov_faq_anthropic"],
+    })
+    assert used == ["gov_faq_anthropic", "saas_api_anthropic", "saas_docs_anthropic"]
+
+
+def test_executor_still_reads_the_single_collection():
+    from grace.executor import record_used_collections
+
+    used: list = []
+    record_used_collections(used, {"used_collection": "gov_faq_anthropic"})
+    record_used_collections(used, None)
+    assert used == ["gov_faq_anthropic"]
+
+
+def test_fallback_reports_its_collection(rag_tool, monkeypatch):
+    """一次ヒットが無く緩和結果を採用したときも、used_collections に入る。"""
+    responses = {"gov_faq_anthropic": [_hit(0.68, "近いもの")]}
+    result, _ = _run(rag_tool, monkeypatch, responses, ["gov_faq_anthropic"])
+
+    assert result.confidence_factors["used_collections"] == ["gov_faq_anthropic"]

@@ -1,6 +1,6 @@
 # README_grace.md - grace/ ディレクトリ概要
 
-**Version 2.3** | 最終更新: 2026-12-17
+**Version 2.4** | 最終更新: 2026-12-17
 
 `grace/` パッケージの入口となる文書。ディレクトリの役割・設計の考え方・モジュール索引・使い方・公開 API をまとめる。
 文書を新しく書く／直す前に、まずここを見る。
@@ -198,8 +198,8 @@ class START,P1,P2,P3,P4,P5,MEM,DONE default
 | モジュール | 文書 | 種別 | 行数 | Ver | 概要 |
 |---|---|---|---:|---|---|
 | `planner.py` | [`planner.md`](./planner.md) | E | 1293 | 3.19 | A・計画。0-(A) で整理した話題から観点ごとの `ExecutionPlan` を作る（`create_plan_for_topic`）。リプランは LLM 計画 |
-| `executor.py` | [`executor.md`](./executor.md) | E | 2423 | 4.25 | A・実行。静的 Plan-Execute と ReAct ループ、動的フォールバック、介入・リプラン・全体信頼度 |
-| `tools.py` | [`tools.md`](./tools.md) | E | 1918 | 3.14 | A・実行。`ToolRegistry` と 5 つのツール（`WebSearchTool` を含む） |
+| `executor.py` | [`executor.md`](./executor.md) | E | 2447 | 4.26 | A・実行。静的 Plan-Execute と ReAct ループ、動的フォールバック、介入・リプラン・全体信頼度 |
+| `tools.py` | [`tools.md`](./tools.md) | E | 1925 | 3.15 | A・実行。`ToolRegistry` と 5 つのツール（`WebSearchTool` を含む） |
 | `confidence.py` | [`confidence.md`](./confidence.md) | E | 2111 | 2.13 | A・評価。多軸の信頼度・根拠検証（支持率）・介入レベルの判定 |
 | `calibration.py` | [`calibration.md`](./calibration.md) | E | 813 | 1.2 | A・評価。温度スケーリングによる較正と ECE |
 | `intervention.py` | [`intervention.md`](./intervention.md) | E | 1651 | 1.11 | A・制御。HITL の振り分け・動的しきい値・確認フロー |
@@ -210,9 +210,9 @@ class START,P1,P2,P3,P4,P5,MEM,DONE default
 | `llm_compat.py` | [`llm_compat.md`](./llm_compat.md) | E | 999 | 1.14 | B。genai 形式 → Anthropic `messages.create` の変換 |
 | `usage.py` | [`usage.md`](./usage.md) | E | 500 | 1.1 | B。LLM のトークン・料金・所要時間の記録と集計、1 リクエストの費用の上限 |
 | （処理フロー） | [`grace_process_flow.md`](./grace_process_flow.md) | A | 452 | 4.3 | 1 クエリの処理の流れ・分岐・Support / Review での使われ方 |
-| （データフロー） | [`grace_data_flow.md`](./grace_data_flow.md) | A | 322 | 4.4 | 外部 API に渡るデータ・プロンプトの所在・実行メモリと較正ファイル |
+| （データフロー） | [`grace_data_flow.md`](./grace_data_flow.md) | A | 323 | 4.5 | 外部 API に渡るデータ・プロンプトの所在・実行メモリと較正ファイル |
 
-> 行数・Ver は `wc -l` と各文書の Version ヘッダーの実測値（2026-10-30。`config.md`・`llm_compat.md`・`usage.md` は 2026-12-17）。
+> 行数・Ver は `wc -l` と各文書の Version ヘッダーの実測値（2026-10-30。`config.md`・`executor.md`・`grace_data_flow.md`・`llm_compat.md`・`tools.md`・`usage.md` は 2026-12-17）。
 
 **A / B の線引きの根拠**（`grace/*.py` の import を AST で解析。2026-10-10 実測）:
 
@@ -513,3 +513,4 @@ PY
 | 2.1 | 2026-10-30 | §1 の索引の行数・Ver を実測し直した。GRACE-Support の ① を `Planner.create_plan_for_topic`（0-(A) の観点ごとの計画）、② を `execute(plan, allow_react=False)` にしたのに追随（責務の対応表・データフロー・5 段階の表） |
 | 2.2 | 2026-12-16 | `usage.py`（LLM 使用量の計測）の新設に追随。責務・構成図・索引・依存表に足した |
 | 2.3 | 2026-12-17 | `usage.py` の費用の上限に追随（索引の行数・Ver） |
+| 2.4 | 2026-12-17 | RAG 検索の横断（`tools.md` / `executor.md` / `grace_data_flow.md`）に追随（索引の行数・Ver） |

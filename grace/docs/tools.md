@@ -1,6 +1,6 @@
 # tools.py - ツール定義モジュール ドキュメント
 
-**Version 3.14** | 最終更新: 2026-12-16
+**Version 3.15** | 最終更新: 2026-12-17
 
 ---
 
@@ -648,7 +648,7 @@ def execute(
 | 項目 | 内容 |
 |------|------|
 | **Input** | `query: str`, `collection: Optional[str] = None`, `limit: Optional[int] = None`, `score_threshold: Optional[float] = None` |
-| **Process** | 1. 検索候補コレクションを決定（`search_candidates(collection, allowed_collections)`。`None`＝Qdrant 到達不能なら即失敗の `ToolResult`）<br>2. 候補を順次 `search_rag_knowledge_base_structured` で検索<br>3. 結果が出たコレクションを採用しループ終了<br>4. 動的閾値調整（1位が 0.98 以上なら上位1件のみ残す）<br>5. スコア統計を算出し `used_collection` を記録 |
+| **Process** | 1. 検索候補コレクションを決定（`search_candidates(collection, allowed_collections)`。`None`＝Qdrant 到達不能なら即失敗の `ToolResult`）<br>2. 候補を**すべて**順に `search_rag_knowledge_base_structured` で検索する（クエリベクトルは 1 回だけ作って使い回す）。一次閾値（0.70）に届いたコレクションがあっても**途中でやめない**<br>3. 一次閾値に届いたコレクションの結果を混ぜ、スコアの高い順に上位 `AgentConfig.RAG_SEARCH_LIMIT`（5）件を残す（同点は検索順）。緩和でしか拾えなかったコレクションは混ぜない<br>4. どこも一次閾値に届かなければ、首位が最も高い緩和結果 1 コレクションを採用する（`reasoning_min_rag_score` 未満なら 0 件）<br>5. 動的閾値調整（1位が 0.98 以上なら上位1件のみ残す）<br>6. スコア統計を算出し、`used_collection`（首位の結果のコレクション）と `used_collections`（結果に入ったすべて）を記録 |
 | **Output** | `ToolResult`: 検索結果リスト（成功時）/ 空リスト（結果なし時は `success=False`） |
 
 **戻り値例**:
@@ -664,7 +664,8 @@ ToolResult(
         "score_variance": 0.0,
         "max_score": 0.92,
         "min_score": 0.92,
-        "used_collection": "wikipedia_ja"
+        "used_collection": "wikipedia_ja",
+        "used_collections": ["wikipedia_ja"]
     },
     execution_time_ms=210
 )
@@ -675,8 +676,13 @@ ToolResult(
 tool = RAGSearchTool()
 result = tool.execute(query="退職手続きについて教えて")
 if result.success:
-    print(f"{len(result.output)}件ヒット（{result.confidence_factors['used_collection']}）")
+    print(f"{len(result.output)}件ヒット（{result.confidence_factors['used_collections']}）")
 ```
+
+> ⚠️ **一次閾値に届いても検索をやめない**（2026-12-17〜）。以前は最初に届いたコレクションで検索をやめていたため、
+> 後ろのコレクションにある答えを取りこぼした（評価 `api-06`: `saas_docs` の料金プランの行（0.72）で止まり、答えのある
+> `saas_api` が検索されず有人へ回った）。Embedding はどのコレクションも同じモデルなので、スコアはコレクションをまたいで比べられる。
+> テストは `tests/test_collection_selection.py`。
 
 #### メソッド: `search_candidates`
 
@@ -1873,6 +1879,7 @@ __all__ = [
 | 3.12 | 2026-10-30 | `ReasoningTool._build_prompt` の Web の情報源の見出しを「検索順位のスコア（内容の確かさを表す値ではない）」とタイトル行にしたのに追随（以前は「信頼度」と書き、順位から作った値を LLM が確かさと読む余地があった。`tests/test_reasoning_web_and_duplicate_sources.py`） |
 | 3.13 | 2026-11-03 | `search_candidates()` が、名指し（`collection`）のうち**いま検索できないもの**（Qdrant に無い・次元違い・空）を外すようにした（`_drop_unsearchable_named`）。実行メモリが、消えたコレクション（実測: `saas_docs_anthropic`）を推し続け、毎回 `RAGツールエラー`（ERROR）を出して Mac の E2E `test_saas_outage_is_escalated_by_keyword` が落ちていた。`restrict_to_collection` の指定は外さない。`tests/test_missing_collection_not_searched.py`。使用例の出力を現在の `excluded_collections`（livedoor だけ）で実行した値に直し、消えたコレクションを名指しする例を足した |
 | 3.14 | 2026-12-16 | §5.4 の構成ルールに 8（不要な断りを書かない）を追加。実測で、回答に「業務方針では…が求められています」「【参照情報】が添付されておらず」が漏れていた |
+| 3.15 | 2026-12-17 | `RAGSearchTool.execute` が一次ヒットで検索をやめず、全コレクションを検索してスコア順に混ぜるようにした（`docs/performance_levers.md` の P-03b）。`confidence_factors` に `used_collections` を追加 |
 
 ---
 

@@ -199,6 +199,20 @@ class ExecutionState:
         return int((end - self.start_time) * 1000)
 
 
+def record_used_collections(used: List[str], confidence_factors: Any) -> None:
+    """rag_search の結果に入ったコレクションを、実行メモリ用の一覧へ足す（重複なし）。
+
+    横断検索（`RAGSearchTool`）は複数のコレクションの結果を混ぜて返すので、
+    `used_collections`（すべて）を読む。無ければ `used_collection`（首位だけ）。
+    """
+    if not isinstance(confidence_factors, dict):
+        return
+    names = confidence_factors.get("used_collections") or [confidence_factors.get("used_collection")]
+    for name in names:
+        if name and name not in used:
+            used.append(name)
+
+
 # =============================================================================
 # Executor クラス
 # =============================================================================
@@ -1282,10 +1296,8 @@ class Executor:
                 }
 
             # P4: 使用した RAG コレクションを実行メモリ用に記録
-            if step.action == "rag_search" and isinstance(tool_result.confidence_factors, dict):
-                uc = tool_result.confidence_factors.get("used_collection")
-                if uc and uc not in state.used_collections:
-                    state.used_collections.append(uc)
+            if step.action == "rag_search":
+                record_used_collections(state.used_collections, tool_result.confidence_factors)
 
             # 実行時間
             execution_time = int((time.time() - start_time) * 1000)
