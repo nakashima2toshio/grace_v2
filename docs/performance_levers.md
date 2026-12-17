@@ -190,7 +190,8 @@ class L1,L2,L3,L4,L5,L6 default
 スコア順に上位 `RAG_SEARCH_LIMIT` 件を残す（`grace/tools.py::RAGSearchTool.execute`）。きっかけは評価（`scripts/eval_support.py`）で、
 落ちた 2 問（ec `ans-10`・saas `api-06`）がどちらも、先のコレクションが 0.70 をわずかに超えて止まり、答えのあるコレクションを検索していなかった。
 検索は順番に行う（並列化はしていない）。クエリベクトルは 1 回だけ作るので（M-6）、増えるのは Qdrant への問い合わせだけである。
-テストは `test_collection_selection.py`。
+テストは `test_collection_selection.py`。修正後の実測は ec `ans-10` を 5 回だけ（5 / 5 正解。修正前は有人へ回っていた）で、
+`api-06` と全問での悪化の有無はまだ測っていない（`scripts/docs/eval_support.md` §7）。
 
 ---
 
