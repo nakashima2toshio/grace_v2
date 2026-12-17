@@ -1,6 +1,6 @@
 # 性能改善レバー — 回答品質とレイテンシ・コストを決めている箇所
 
-**Version 2.13** | 最終更新: 2026-10-30
+**Version 2.14** | 最終更新: 2026-12-17
 
 ---
 
@@ -154,7 +154,7 @@ class L1,L2,L3,L4,L5,L6 default
 | P-01b | executor 内部（自己評価・ブレンド）にも本文 | [2] | `ExecutionState.get_completed_source_texts` | ✅ 実装済み | 9 |
 | P-04 | 二段構え閾値（0.7 → 不足時 0.5） | [1] | `agent_tools.select_by_similarity` | ✅ 実装済み | 9 |
 | P-03 | 検索順序の是正（許可リスト順を優先） | [1] | `grace/tools.py` `_apply_allowed_collections` | ✅ 実装済み | 8 |
-| P-03b | コレクション横断ランキング（`break` の廃止） | [1] | — | ❌ **未実装** | 6 |
+| P-03b | コレクション横断ランキング（`break` の廃止） | [1] | `grace/tools.py` `RAGSearchTool.execute` | ✅ 実装済み（2026-12-17。並列化はしていない） | 6 |
 | P-06 | `RAG_SEARCH_LIMIT` 3 → 5 | [1] | `config.AgentConfig.RAG_SEARCH_LIMIT` | ✅ **実装済み**（v1.7 の記載は誤り） | 7 |
 | P-08 | config のリクエスト隔離 | [5] | `support_agent.py` / `review_agent.py` の `copy.deepcopy(get_config())` | ✅ 実装済み | 6 |
 | W-2 | 担当範囲の明示（生成側で担保） | [4] | `verticals.SCOPE_POLICY` → `build_prompt_addendum` | ✅ 実装済み | 7 |
@@ -181,13 +181,17 @@ class L1,L2,L3,L4,L5,L6 default
 |---|---|---|---|
 | P-01 / P-01b | 根拠検証に出典の**本文**を渡す（`Executor._extract_source_texts` / `ExecutionState.get_completed_source_texts`）。以前は出典ファイル名だけを渡しており全主張が neutral になっていた。支持率は判定不能（0/7）→ 1.00（7/7） | ④-救済と ⑤ はこの欠陥への対症療法として作られていた | `test_groundedness_sources.py` |
 | P-04 | 二段構え閾値。一次 0.7 で `MIN_RESULTS_BEFORE_RELAX`（2）件未満のときだけ 0.5 で再選抜。緩和で足すのは首位から `RELAXED_SCORE_MARGIN`（0.10）以内だけ（`agent_tools.select_by_similarity`） | **P-03 より先に入れて回帰した。** 緩和だけの結果はフォールバックとして保留し、探索を続ける。依存関係のあるレバーは順序を守る | `test_similarity_selection.py` |
-| P-03 | 検索順序を業界プロファイルの許可リスト順に（`grace/tools.py::_apply_allowed_collections`）。gov は `gov_faq → gov_laws → wikipedia` | 先頭コレクションが一次ヒットを返すと後続を見ない構造は残る（P-03b） | `test_collection_selection.py` |
+| P-03 | 検索順序を業界プロファイルの許可リスト順に（`grace/tools.py::_apply_allowed_collections`）。gov は `gov_faq → gov_laws → wikipedia` | 一次ヒットで検索をやめる構造は P-03b で廃止した | `test_collection_selection.py` |
 | P-06 | `AgentConfig.RAG_SEARCH_LIMIT` = 5 | 増やすと入力トークン＝単価が増える（`cost.per_query_limit_usd`） | — |
 | P-08 | 設定のリクエスト隔離（`copy.deepcopy(get_config())`。Support / Review とも） | 同時リクエストで検索スコープが混ざっていた | `test_config_isolation.py` |
 | W-2 / W-2b | 担当範囲を生成側で担保（`SCOPE_POLICY` を `build_prompt_addendum` で注入、断りは `llm.prompt_closing` で構成ルールの**後ろ**へ） | 検索スコープは内部 RAG にしか効かず、Web にはドメイン制限が無い | `test_reasoning_prompt_order.py` |
 
-**P-03b（未実装）**: コレクションを打ち切らず全スコープを横断してスコアを統合する方式。並列検索の実装 `ParallelSearchEngine` は
-Legacy ReAct 経路とともに 2026-10-10 に削除した（git 履歴に残る）ので、作るときはそれを参考に作り直す。
+**P-03b（2026-12-17 実装）**: 一次閾値に届いても検索をやめず、全コレクションを検索してから、一次ヒットのあるコレクションの結果を混ぜて
+スコア順に上位 `RAG_SEARCH_LIMIT` 件を残す（`grace/tools.py::RAGSearchTool.execute`）。きっかけは評価（`scripts/eval_support.py`）で、
+落ちた 2 問（ec `ans-10`・saas `api-06`）がどちらも、先のコレクションが 0.70 をわずかに超えて止まり、答えのあるコレクションを検索していなかった。
+検索は順番に行う（並列化はしていない）。クエリベクトルは 1 回だけ作るので（M-6）、増えるのは Qdrant への問い合わせだけである。
+テストは `test_collection_selection.py`。修正後の実測は ec `ans-10` を 5 回だけ（5 / 5 正解。修正前は有人へ回っていた）で、
+`api-06` と全問での悪化の有無はまだ測っていない（`scripts/docs/eval_support.md` §7）。
 
 ---
 
@@ -277,7 +281,7 @@ Anthropic 版では、レイテンシよりも**単価 × 呼び出し回数**�
   ↓ KPI 再測定
 
 第2波（検索品質の本丸）
-  P-03b コレクション横断ランキング       ← break の廃止。P-05 の前提
+  P-03b コレクション横断ランキング       ← break の廃止。P-05 の前提（✅ 2026-12-17）
   P-10  切り詰めの見直し
   ↓ KPI 再測定
 
@@ -293,13 +297,13 @@ Anthropic 版では、レイテンシよりも**単価 × 呼び出し回数**�
 > 「根拠なし回答率（0 に近いほど良い）」を直接悪化させる、最も避けるべき変更である。
 
 > ⚠️ **P-05（リランカー）は P-03b の後。** 先頭コレクションで打ち切っている状態では、
-> 並べ替える候補がそもそも揃っていない。
+> 並べ替える候補がそもそも揃っていない（P-03b は 2026-12-17 に実装したので、P-05 に進める）。
 
 ### KPI との対応
 
 | KPI | 主に効くレバー |
 |---|---|
-| 自己解決率（deflection） | P-01 ✅, P-03 ✅, P-03b, P-04 ✅ |
+| 自己解決率（deflection） | P-01 ✅, P-03 ✅, P-03b ✅, P-04 ✅ |
 | 出典付与率 | P-01 ✅, P-04 ✅, P-06 ✅ |
 | **根拠なし回答率**（0 に近いほど良い） | P-01 ✅（改善）／P-07 を先行すると**悪化** |
 | エスカレーション適合率 | P-01 ✅, P-07 |
@@ -358,3 +362,4 @@ Anthropic 版では、レイテンシよりも**単価 × 呼び出し回数**�
 | 2.11 | 2026-10-13 | 削除した文書（celery_quick_start・doc_modernization_todo）への参照を付け替え |
 | 2.12 | 2026-10-13 | 種別 C（改善候補 TODO）へ縮小。実装済みレバー（§3）・クラウド LLM のレバー（§5）・Review（§6）・検証方法（§8）を表に要約（全文は git 履歴の v2.11）。削除した横断文書への参照を付け替え |
 | 2.13 | 2026-10-30 | M-5 の実装を `question_refiner.refine_question` に付け替えた（`gates.create_question_analyzer` は削除済み）。0-(A) の LLM は毎回 1 回呼ぶことを注記 |
+| 2.14 | 2026-12-17 | P-03b（コレクション横断ランキング）を実装済みにした |

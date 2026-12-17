@@ -1,6 +1,6 @@
 # executor.py - GRACE計画実行エージェント ドキュメント
 
-**Version 4.25** | 最終更新: 2026-10-30
+**Version 4.26** | 最終更新: 2026-12-17
 
 ---
 
@@ -111,6 +111,7 @@
 | `Executor._handle_intervention_escalate()` | ESCALATEレベルの介入処理 |
 | `Executor._handle_intervention_if_needed()` | 介入が必要か判定して処理 |
 | `create_executor()` | Executorインスタンスを作成するファクトリ関数 |
+| `record_used_collections()` | rag_search の結果に入ったコレクションを実行メモリ用の一覧へ足す |
 
 ---
 
@@ -2130,6 +2131,28 @@ def on_step_complete(result):
 executor = create_executor(on_step_complete=on_step_complete)
 ```
 
+### 4.4.1 `record_used_collections`（モジュール関数）
+
+```python
+def record_used_collections(used: List[str], confidence_factors: Any) -> None
+```
+
+| 項目 | 内容 |
+|------|------|
+| **Input** | `used`: `ExecutionState.used_collections`、`confidence_factors`: rag_search の `ToolResult.confidence_factors` |
+| **Process** | `used_collections`（無ければ `[used_collection]`）のうち、まだ無い名前を順に足す。dict でなければ何もしない |
+| **Output** | `None`（`used` を書き換える） |
+
+横断検索（`RAGSearchTool`。2026-12-17〜）は複数のコレクションの結果を混ぜて返すので、首位の 1 つだけでなくすべてを実行メモリに記録する。
+
+```python
+# 使用例
+used = ["gov_faq_anthropic"]
+record_used_collections(used, {"used_collection": "saas_api_anthropic",
+                               "used_collections": ["saas_api_anthropic", "gov_faq_anthropic"]})
+used   # ['gov_faq_anthropic', 'saas_api_anthropic']
+```
+
 ### 4.5 参照情報の重複除去（モジュール関数）
 
 **概要**: reasoning の参照情報は `state.step_results` **全体**から集める（動的挿入・リプラン後の結果も拾うため）。同じ検索が
@@ -2293,6 +2316,7 @@ __all__ = [
 | 4.23 | 2026-10-10 | §4.1.5 の例を、実際に ReAct ループへ振り分けられる質問に直し、スタブで実行して確かめた（旧例の質問は複雑度 0.50 で静的パスになり、ReAct の例になっていなかった） |
 | 4.24 | 2026-10-13 | _prepare_tool_kwargs に reasoning 分岐の 3 つの決まり（元の質問の復元・全ステップの走査・ask_user の除外）を追記（旧 docs/reasoning_flow.md §1.2 から） |
 | 4.25 | 2026-10-30 | 0-(A) の観点ごとの計画に合わせた変更に追随: `execute` / `execute_plan` / `_dispatch_generator` の `allow_react`、Web 検索の理由の記録（`ExecutionState.web_search_log` → `ExecutionResult.web_searches`。`_execute_dynamic_web_search` の `reason`・`_execute_fallback` の `error`・`web_query` の使用）、同じ検索語の Web 検索が計画にあれば差し込まない、非対話では検索ステップの ESCALATE で止まらない（`_should_pause_for_intervention` の `action`）、`search_score_is_similarity`、参照情報の重複除去（§4.5・grace_v2_local から移植）。§4.1.2 を `create_plan_for_topic` と `allow_react=False` の組み立てに、§4.1.5 を `force_llm_plan` の例に直した（ルールベースの複雑度の推定は削除済み）。§4.1.5 の振り分けと §4.5 の例は実行して確かめた |
+| 4.26 | 2026-12-17 | `record_used_collections()` を追加（RAG 検索の横断で、結果に入ったコレクションをすべて実行メモリに記録する） |
 
 ---
 
