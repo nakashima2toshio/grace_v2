@@ -1,11 +1,11 @@
 # README_scripts.md - scripts/ ディレクトリ概要
 
-**Version 1.5** | 最終更新: 2026-12-17
+**Version 1.6** | 最終更新: 2026-12-17
 
 `scripts/` の入口となる文書。アプリの実行時には使わない**運用・計測ツール**（テストではない）を置くディレクトリで、
 各スクリプトの引数・戻り値は各モジュールの文書（IPO）に置き、ここには書かない。
 
-> ⚠️ **本リポジトリは Anthropic 版。** LLM を呼ぶ（課金される）のは `eval_support.py` と `eval_no_info_judge.py` だけで、ほかは呼ばない（Embedding は Gemini `gemini-embedding-001`、検索先は Qdrant）。
+> ⚠️ **本リポジトリは Anthropic 版。** LLM を呼ぶ（課金される）のは `eval_support.py`・`eval_review.py`・`eval_no_info_judge.py`（と、それらをまとめて流す `eval_batch.sh`）だけで、ほかは呼ばない（Embedding は Gemini `gemini-embedding-001`、検索先は Qdrant）。
 > 姉妹リポジトリ `grace_v2_local`（Ollama 版）の `scripts/` には `qdrant_snapshot.py` が無い（Qdrant は共用なので、スナップショットは grace_v2 からだけ作る）。
 > 文書をコピーで持ち込まないこと（CLAUDE.md §5）。
 
@@ -48,6 +48,7 @@ RAG のしきい値を実測で決める、E2E 用の実データを VM へ運�
 | 3 | E2E 用データの持ち運び | `qdrant_snapshot.py` | `list` / `export`（Mac）/ `restore`（VM。SessionStart hook が `GRACE_E2E_SNAPSHOT_URL` から自動で呼ぶ） |
 | 4 | GRACE-Support の評価 | `eval_support.py` ＋ `eval_cases/support_{saas,gov,ec}.csv` | 本番の入口へ流し、自己解決率・誤エスカレ率・根拠なし回答率・1 問あたりの LLM 代を出す（⚠️ 課金される） |
 | 5 | 情報なし判定器の評価 | `eval_no_info_judge.py` ＋ `eval_cases/no_info_judge.csv`・`no_info_judge_check.csv` | 誤検知率・見逃し率・揺れを出す。プロンプトの案を `gates.py` を変えずに試せる（⚠️ 課金される） |
+| 6 | GRACE-Review の評価 | `eval_review.py` ＋ `eval_cases/review_ec_ad.json`（＋ まとめて流す `eval_batch.sh`） | 広告文を本番の入口へ流し、検出率・誤検知率・想定外の指摘・1 本あたりの LLM 代を出す（⚠️ 課金される） |
 
 ### アーキテクチャ構成図
 
@@ -64,11 +65,13 @@ flowchart TB
         QS["qdrant_snapshot.py"]
         EV["eval_support.py"]
         EJ["eval_no_info_judge.py"]
+        ER["eval_review.py"]
     end
     subgraph EXT["外部・下位モジュール"]
         RS["backend/app/core/rulesets.py・verticals.py"]
         SA["support_agent.py（Anthropic Claude）"]
         GT["gates.py（Anthropic Claude）"]
+        RA["review_agent.py（Anthropic Claude）"]
         GR["grace/tools.py・agent_tools.py・qdrant_client_wrapper.py"]
         YML["config/grace_config.yml"]
         QD["Qdrant"]
@@ -87,6 +90,11 @@ flowchart TB
     EJ --> EV
     EJ --> GT
     EJ --> FS
+    USER --> ER
+    TESTS --> ER
+    ER --> EV
+    ER --> RA
+    ER --> FS
     SA --> GR
     EV --> FS
     TESTS --> EX
@@ -105,7 +113,7 @@ flowchart TB
     QS --> FS
 classDef default fill:#000,stroke:#fff,color:#fff
 classDef subgraphStyle fill:#1a1a1a,stroke:#fff,color:#fff
-class USER,HOOK,TESTS,EX,MR,QS,EV,EJ,SA,GT,RS,GR,YML,QD,EMB,FS default
+class USER,HOOK,TESTS,EX,MR,QS,EV,EJ,ER,SA,GT,RA,RS,GR,YML,QD,EMB,FS default
 style CALLER fill:#1a1a1a,stroke:#fff,color:#fff
 style SCR fill:#1a1a1a,stroke:#fff,color:#fff
 style EXT fill:#1a1a1a,stroke:#fff,color:#fff
@@ -124,6 +132,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | `measure_rag_threshold.py`（518 行） | [`measure_rag_threshold.md`](measure_rag_threshold.md) | E | 465 | 1.0 | RAG のしきい値を実測で決める（LLM を呼ばない。Qdrant に書き込まない） |
 | `qdrant_snapshot.py`（378 行） | [`qdrant_snapshot.md`](qdrant_snapshot.md) | E | 450 | 1.1 | E2E 用の実データを Qdrant スナップショットで書き出す・復元する |
 | `eval_support.py`（556 行） | [`eval_support.md`](eval_support.md) | E | 531 | 1.4 | GRACE-Support の評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
+| `eval_review.py`（375 行） | [`eval_review.md`](eval_review.md) | E | 397 | 1.0 | GRACE-Review の評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`。`eval_batch.sh`（29 行）でまとめて流す） |
 | `eval_no_info_judge.py`（298 行） | [`eval_no_info_judge.md`](eval_no_info_judge.md) | E | 398 | 1.0 | ④' 情報なし判定器だけの評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
 
 > 行数は文書の行数（実測）。`__init__.py` は無い（名前空間パッケージ。§3）。処理フロー・データフローは 1 スクリプトで閉じるので別文書にしていない（§4）。
@@ -141,6 +150,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | Embedding モデル・データを変えたあと、しきい値を決め直す | `measure_rag_threshold.py --vertical each` → `config/grace_config.yml` | [`measure_rag_threshold.md`](measure_rag_threshold.md) §4.1 |
 | Mac の実データで VM の E2E を回す | `qdrant_snapshot.py export`（Mac）→ 署名付き URL → `GRACE_E2E_SNAPSHOT_URL`（VM） | [`qdrant_snapshot.md`](qdrant_snapshot.md) §4.1・[`docs/testing.md`](../../docs/testing.md) §1.2 |
 | プロンプト・モデル・検索の変更が良かったかを確かめる | `eval_support.py`（変更前）→ 変更 → `eval_support.py --baseline` | [`eval_support.md`](eval_support.md) §4.1 |
+| GRACE-Review のプロンプト・モデル・ルールを変える | `eval_review.py`（変更前）→ 変更 → `eval_review.py --baseline`。落ちた文書だけは `eval_batch.sh retry <id,…>` | [`eval_review.md`](eval_review.md) §4.1 |
 | 情報なし判定のプロンプトを変える | `eval_no_info_judge.py`（今のもの）→ `--prompt-file 案 --baseline` → `gates.NO_INFO_PROMPT` | [`eval_no_info_judge.md`](eval_no_info_judge.md) §4.1 |
 
 ### 2.1 規程コレクションを作って VM へ運ぶ
@@ -183,7 +193,7 @@ python scripts/qdrant_snapshot.py export --collections ec_ad_rules_anthropic --o
 
 ## 4. 処理フロー・データフロー
 
-`eval_no_info_judge.py` が `eval_support.py` の集計関数を使うほかは、互いに import しない。つながりはファイルと Qdrant を介したものだけで、各スクリプトの流れは各文書の §1.2 にある。
+`eval_no_info_judge.py` と `eval_review.py` が `eval_support.py` の集計関数を使うほかは、互いに import しない。つながりはファイルと Qdrant を介したものだけで、各スクリプトの流れは各文書の §1.2 にある。
 
 | データ | 形式 | 作る側 | 使う側 | 置き場所 |
 |---|---|---|---|---|
@@ -191,6 +201,7 @@ python scripts/qdrant_snapshot.py export --collections ec_ad_rules_anthropic --o
 | スナップショット | `tar.gz`（`manifest.json` ＋ `<コレクション名>.snapshot`。manifest に Embedding モデル・点数・sha256） | `qdrant_snapshot.py export` | `qdrant_snapshot.py restore`・VM の SessionStart hook | `grace_e2e_snapshot.tar.gz`（既定。`.gitignore` 済み）→ 非公開の保存先 |
 | 計測結果 | JSON（`vertical` / `thresholds` / `summary` / `results`） | `measure_rag_threshold.py` | 人（`config/grace_config.yml` へ反映） | `logs/rag_scores/rag_scores_<日時>.json` |
 | 評価の結果 | `results.jsonl`（1 行 = 1 回の実行）＋ `summary.json`（KPI・コスト） | `eval_support.py` | 人・次の `eval_support.py --baseline` | `logs/eval/support_<業界>_<日時>/` |
+| Review の評価の結果 | 同上（1 行 = 1 本の文書。出た指摘つき） | `eval_review.py` | 人・次の `--baseline` | `logs/eval/review_ec_ad_<日時>/`（`eval_batch.sh` なら `logs/eval/batch_<日時>/review/`） |
 | 判定器の評価の結果 | 同上 ＋ `prompt.txt`（使ったひな型） | `eval_no_info_judge.py` | 人・次の `--baseline` / `--prompt-file` | `logs/eval/no_info_judge_<日時>/` |
 
 ---
@@ -205,6 +216,7 @@ python scripts/qdrant_snapshot.py export --collections ec_ad_rules_anthropic --o
 | 4 | `qdrant_snapshot.py restore --force` は既存のコレクションを上書きする。Mac の Qdrant は grace_v2_local と共用なので Mac では付けない | [`qdrant_snapshot.md`](qdrant_snapshot.md) §4.1.2 |
 | 5 | `eval_support.py` の問題は下書き（人の確認前）。実 LLM での実測は saas の 36 問（2026-12-16）と gov / ec・saas の API 分（2026-12-17）を 1 回ずつ | [`eval_support.md`](eval_support.md) §7 |
 | 6 | `eval_no_info_judge.py` の正解も下書き。境目の問題は判定が揺れる | [`eval_no_info_judge.md`](eval_no_info_judge.md) §7 |
+| 7 | `eval_review.py` の 22 本は 2026-12-17 の 1 回目で満点。易しすぎて「良くなった」は測れず、測れるのは回帰だけ | [`eval_review.md`](eval_review.md) §7 |
 
 ### 5.1 テスト件数
 
@@ -218,6 +230,7 @@ python scripts/qdrant_snapshot.py export --collections ec_ad_rules_anthropic --o
 | `tests/test_qdrant_snapshot.py` | 9 | `qdrant_snapshot.py`（Qdrant を使わない部分） |
 | `tests/integration/test_qdrant_snapshot_live.py` | 7 | 同（実 Qdrant の往復） |
 | `tests/test_eval_support.py` | 61 | `eval_support.py`（LLM・Qdrant を使わない。2026-12-17 に数えた） |
+| `tests/test_eval_review.py` | 55 | `eval_review.py`・問題が解けるかの検査・金額の「0円」（同） |
 | `tests/test_eval_no_info_judge.py` | 42 | `eval_no_info_judge.py`・判定プロンプトの基準（同） |
 
 ```bash
@@ -238,3 +251,4 @@ uv run --no-sync pytest tests/test_export_ruleset_to_csv.py tests/test_measure_r
 | 1.3 | 2026-12-16 | `eval_support.py` に余分な文の採点を足したのに追随 |
 | 1.4 | 2026-12-16 | `eval_no_info_judge.py`（情報なし判定器だけの評価）の新設に追随 |
 | 1.5 | 2026-12-17 | `eval_support.py` の問題を gov / ec と saas の API 分に広げたのに追随 |
+| 1.6 | 2026-12-17 | `eval_review.py`（GRACE-Review の評価）・`eval_cases/review_ec_ad.json`・`eval_batch.sh` の新設に追随 |

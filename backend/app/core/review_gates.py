@@ -32,6 +32,7 @@
 """
 from __future__ import annotations
 
+import re
 import sys
 from typing import Callable, List, Literal, Optional, Tuple
 
@@ -157,16 +158,23 @@ def select_document_rules(ruleset: Optional[RuleSet]) -> List[RuleCandidate]:
     ]
 
 
+# 金額の末尾の「0円」（「600円」「4,980円」）。無料表示の検出語「0円」（keihyo-08）が
+# これに一致すると、価格を書いた広告文では毎回 LLM 判定が走る（2026-12-17 に評価の問題を
+# 作っていて気付いた。指摘 0 件の「適正LP案」でも走っていた）。前に数字が無い「0円」
+# （「送料0円」「0円で始める」）は残す。
+_PRICE_ENDING_ZERO_YEN = re.compile(r"(?<=[0-9０-９,，])[0０]円")
+
+
 def _mask_excludes(text: str, rule: RuleItem) -> str:
     """`rule.keyword_excludes` の語を伏せた本文（第1段の照合用）。
 
     「期間限定」の中の「限定」を数量限定（keihyo-09）の一致と数えないためのもの。
     除外語を空白に置き換えるだけなので、同じ段落に「限定100個」があれば
-    そちらで一致する。
+    そちらで一致する。金額の末尾の「0円」もここで伏せる（`_PRICE_ENDING_ZERO_YEN`）。
     """
     for phrase in getattr(rule, "keyword_excludes", None) or ():
         text = text.replace(phrase, " ")
-    return text
+    return _PRICE_ENDING_ZERO_YEN.sub(" ", text)
 
 
 def select_candidate_rules(
