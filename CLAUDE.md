@@ -240,6 +240,7 @@ E2E は「壊れていないか」、評価は「良し悪し」を見る。プ�
 PYTHONPATH=. python3 scripts/eval_support.py --check     # 問題ファイルの検査だけ（課金なし）。業界は --vertical saas / gov / ec
 PYTHONPATH=. python3 scripts/eval_support.py --limit 5   # ⚠️ 課金される。数問で費用を見てから全問を流す
 PYTHONPATH=. python3 scripts/eval_no_info_judge.py       # ⚠️ 課金（数セント）。④' 情報なし判定器だけ。NO_INFO_PROMPT を変えたら先にこれ
+PYTHONPATH=. python3 scripts/eval_review.py --check      # GRACE-Review の評価（広告文 22 本）。--check は課金なし、全本は約 $1（scripts/docs/eval_review.md）
 ```
 
 > `pyproject.toml` に `pythonpath` 指定は無い。CI は素の `pytest` を使うので

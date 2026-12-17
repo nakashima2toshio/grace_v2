@@ -57,8 +57,11 @@ from backend.app.core.review_agent import DOCUMENT_SEGMENT_ID, run_review_agent_
 from backend.app.core.review_gates import DetectVerdict
 
 # 実測に合わせた「表記漏れがある広告文」。
+# 「初回無料」はセグメント単位のルール（keihyo-08）を当てるために置く。2026-12-17 までは
+# 「4,980円」の末尾の「0円」が keihyo-08 に誤って当たっており、それに頼っていた
+# （`review_gates._PRICE_ENDING_ZERO_YEN`）。
 DOCUMENT = (
-    "当社の美容液は、うるおいを与えて肌をなめらかに整えます。"
+    "当社の美容液は、うるおいを与えて肌をなめらかに整えます。初回無料。"
     "■ 特定商取引法に基づく表記 販売業者: 株式会社サンプル "
     "販売価格: 4,980円（税込）"
 )

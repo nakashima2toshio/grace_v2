@@ -1,6 +1,6 @@
 # core/review_gates.py - 文書レビューの判定・抑止ロジック ドキュメント
 
-**Version 1.7** | 最終更新: 2026-10-14
+**Version 1.8** | 最終更新: 2026-12-17
 
 > **本書の位置づけ**: `backend/app/core/review_gates.py`（Review の判定ロジック（二段判定・抑止・救済・重大度））の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -258,7 +258,7 @@ style PUREFN fill:#1a1a1a,stroke:#fff,color:#fff
 | 関数名 | 概要 |
 |-------|------|
 | `select_candidate_rules(segment_text, ruleset)` | 第1段の候補選択（キーワード型のみ・LLM 不要） |
-| `_mask_excludes(text, rule)` | `keyword_excludes` の語を伏せた本文（第1段の照合用） |
+| `_mask_excludes(text, rule)` | `keyword_excludes` の語と、金額の末尾の「0円」を伏せた本文（第1段の照合用） |
 | `select_document_rules(ruleset)` | **文書全体**に対して第2段へ回すルール候補（`always_check=True`）を返す |
 | `should_force_high(text, ruleset, classify)` | 重大リスク語の二段判定 |
 | `detect_vacuous_finding(message, judge)` | 実質性の二段判定 |
@@ -405,6 +405,9 @@ print([c.rule_id for c in select_document_rules(ruleset)])
 
 > **`_mask_excludes(text, rule)`**: `rule.keyword_excludes` の語を空白に置き換えた本文を返す（第1段の照合用）。「期間限定」の中の「限定」を
 > 数量限定（keihyo-09）の一致と数えないためのもので、同じ段落に「限定100個」があればそちらで一致する（上の 2・3 行目）。
+> 金額の末尾の「0円」（「4,980円」「600円」）も伏せる（`_PRICE_ENDING_ZERO_YEN`）。無料表示（keihyo-08）の検出語「0円」が
+> これに一致し、値段を書いた広告文では毎回 LLM 判定が走っていた（2026-12-17 に `scripts/eval_review.py` の問題を作っていて気付いた）。
+> 前に数字が無い「送料0円」「0円で始める」は残す。
 >
 > **表記漏れが文書全体なのは**: 特商法の表記漏れ（販売業者名が「無い」こと）はキーワード一致では原理的に検出できず、
 > 「無いこと」を確かめるには本文全体を見る必要がある。以前はセグメントごとに候補へ入れていたため、判定 LLM に 1 行だけが渡り
@@ -902,6 +905,7 @@ from backend.app.core.review_gates import (
 | 1.5 | 2026-10-11 | `backend/docs/reference/core_review_gates.md` から移した（`a_cross_doc_md_format.md` §1.1.2。リンクを付け替えた）。§4.1 の 3 例を実行して記載どおりであることを確かめ、パターンの表を追加。§4 の `select_candidate_rules` が「`always_check` を全件候補に加える」と実装と逆のことを書いていたのを是正し（表記漏れは `select_document_rules` が文書全体で返す）、未記載だった `_mask_excludes` を追加した。例は実行で確かめた |
 | 1.6 | 2026-10-12 | backend/docs/ の横断文書の廃止（2026-10-12）に追随し、参照先を backend/app/docs/README_app.md・backend/app/api/docs/README_api.md・backend/app/core/docs/core_process_flow.md などへ付け替えた |
 | 1.7 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
+| 1.8 | 2026-12-17 | `_mask_excludes` が金額の末尾の「0円」も伏せるようにしたのに追随（keihyo-08 が「4,980円」に誤って当たっていた） |
 
 ---
 
