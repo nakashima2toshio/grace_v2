@@ -1,6 +1,6 @@
 # ReviewTimeline.tsx - GRACE-Review ステップトレース（アダプタ） ドキュメント
 
-**Version 1.2** | 最終更新: 2026-09-24
+**Version 1.3** | 最終更新: 2026-12-17
 
 ---
 
@@ -203,7 +203,7 @@ export function ReviewTimeline({ state }: { state: ReviewJobState }) { ... }
 | 4 | `segment` | `done` かつ `data.truncated === true` | `⚠️ 上限で打ち切り` | `truncated` |
 | 5 | `detect` | `done` かつ `typeof data.llm_calls === 'number'` | `判定 {llm_calls} 回` | `llm_calls` |
 | 6 | `detect` | `done` かつ `typeof data.detected_raw === 'number'` | `検出 {detected_raw} 件` | `detected_raw` |
-| 7 | `detect` | `done` かつ `data.truncated === true` | `⚠️ 呼び出し上限で打ち切り` | `truncated` |
+| 7 | `detect` | `done` かつ `data.truncated === true` | `⚠️ 判定を途中で打ち切り` | `truncated` |
 | 8 | `suppress` | `done` かつ `typeof data.suppressed === 'number'` | `抑止 {suppressed} 件` | `suppressed` |
 | 9 | `suppress` | `done` かつ `typeof data.rescued === 'number' && > 0` | `救済 {rescued} 件` | `rescued` |
 | 10 | `suppress` | `done` かつ `typeof data.kept === 'number'` | `採用 {kept} 件` | `kept` |
@@ -223,10 +223,10 @@ export function ReviewTimeline({ state }: { state: ReviewJobState }) { ... }
 | ステップ | 文言 | 意味 |
 |---|---|---|
 | `segment` | `⚠️ 上限で打ち切り` | 文書が大きすぎてセグメント分割の上限に達した |
-| `detect` | `⚠️ 呼び出し上限で打ち切り` | LLM 判定の呼び出し回数上限に達した |
+| `detect` | `⚠️ 判定を途中で打ち切り` | LLM 判定の呼び出し回数か、LLM 代の上限に達した |
 
 > `ReviewPanel` は結果表示側でも `result.truncated` を見て
-> 「⚠️ 文書が大きいため途中で打ち切りました（セグメントまたは判定回数の上限）」という
+> 「⚠️ 文書が大きいため途中で打ち切りました（セグメント・判定回数・費用のどれかの上限）」という
 > 警告バナーを出す。**タイムラインのバッジはどちらの上限かを区別できる**ので、
 > 分割して再実行する際の手がかりになる。
 
@@ -424,3 +424,4 @@ Review 固有で検証したいのは:
 | 1.0 | 2026-08-01 | 初版作成 |
 | 1.1 | 2026-09-12 | **実装と突き合わせて差分が無いことを確認**（Props の TS ブロック・ステップ数・export シグネチャ）。内容の修正は不要で、遅れていたのはヘッダーの日付だけだった。検証した事実を残すため版を上げる |
 | 1.2 | 2026-09-24 | `a_react_page_md_format.md` v1.1 に追随（2026-09-24）。概要に「各責務対応のモジュール」（主な責務と 1:1）を追加し、`## 1.` を「アーキテクチャ構成図」として **1.1 システム全体での位置づけ（3 層）** と 1.2 コンポーネントツリー図の 2 枚構成にした。Mermaid の `classDef subgraphStyle` の欠落を補った |
+| 1.3 | 2026-12-17 | `detect` の打ち切りバッジの文言を変えた（LLM 代の上限でも打ち切るようになったため） |

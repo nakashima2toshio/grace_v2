@@ -77,7 +77,7 @@ from backend.app.core.verticals import ActionRequest
 from config import get_selectable_models
 from grace import create_intervention_handler, create_tool_registry, get_config
 from grace.confidence import create_groundedness_verifier, damp_support_rate
-from grace.usage import UsageTracker, attach_usage_tracker, format_usage
+from grace.usage import UsageTracker, attach_usage_tracker, cost_limit, format_usage
 from support_actions import create_action_backend
 
 # UI のタイムライン表示と 1:1 対応するステップ ID。
@@ -144,6 +144,7 @@ class _Judged:
     gres: Any
     rate: float = 0.0   # 判定率で割り引いた支持率（確信度・status 判定に使う）
     fact_note: str = ""  # 文字列の事実で ③ の判定を補ったとき、その説明（ログ用）
+    skipped: bool = False   # LLM 代の上限に達したため判定しなかった
 
 # 文書全体スコープの指摘に付ける segment_id。実セグメント（s001…）と衝突しない。
 DOCUMENT_SEGMENT_ID = "doc"
@@ -562,6 +563,7 @@ def run_review_agent_core(
     # Support のスコープを上書きする等）。support_agent.py と同じく、リクエスト
     # 単位のディープコピーを作り、以降の生成物はすべてこのコピーを参照させる。
     config = copy.deepcopy(get_config())
+    usage.limit_usd = cost_limit(config, "per_review_limit_usd")
     attach_usage_tracker(config, usage)
 
     # UI（ヘッダーのモデルセレクタ）からの上書き。指定が無ければ設定の既定値。
@@ -656,6 +658,7 @@ def run_review_agent_core(
     detected_raw = 0
     rescued = 0
     suppressed = 0
+    cost_skipped = 0             # LLM 代の上限で判定しなかった件数
     truncated = seg_truncated
 
     document_context = _document_context(document, document_title)
@@ -668,6 +671,10 @@ def run_review_agent_core(
         `_finalize` が**入力順に**主スレッドで行うので、指摘の並びと ID は
         逐次実行のときと変わらない。
         """
+        # 上限に達した後の判定は「判定に失敗した指摘」として残さず、判定しなかったことにする。
+        # 残すと、長い文書では中身の無い「要確認」が何百件も並び、本物の指摘が埋もれる。
+        if usage.limit_reached():
+            return _Judged(job, None, None, None, skipped=True)
         rule, target = job.rule, job.target
         # 規程コレクションが未登録なら RuleItem の要旨（第 1 段落）を根拠に使う。
         # ⚠️ `description` 全文は LLM 向けの指示文を含むので根拠にしない
@@ -681,6 +688,8 @@ def run_review_agent_core(
         context = "" if target.kind == "document" else document_context
         verdict = detect(target.text, rule, evidence, context=context)
         verdict, fact_note = _apply_missing_fact(rule, document, verdict)
+        if verdict is None and usage.limited:   # 並列の他の判定が、この直前に上限へ達した
+            return _Judged(job, None, None, None, skipped=True)
         if verdict is not None and not verdict.violates:
             return _Judged(job, verdict, None, None)
 
@@ -743,7 +752,10 @@ def run_review_agent_core(
 
     def _finalize(judged: "_Judged") -> None:
         """判定結果を受けて status 決定・救済・findings への追加を行う（主スレッド）。"""
-        nonlocal llm_calls, detected_raw, rescued, suppressed
+        nonlocal llm_calls, detected_raw, rescued, suppressed, cost_skipped
+        if judged.skipped:
+            cost_skipped += 1
+            return
         rule, verdict = judged.job.rule, judged.verdict
         finding, gres = judged.finding, judged.gres
         source_texts = judged.job.source_texts   # `judged` は下で bool に再代入される
@@ -989,6 +1001,11 @@ def run_review_agent_core(
         ) as pool:
             for judged in pool.map(_judge, jobs):
                 _finalize(judged)
+
+    if cost_skipped:
+        truncated = True
+        log(f"  ⚠️ LLM 代が上限 ${usage.limit_usd:.2f} に達したため、残り {cost_skipped} 件の判定を"
+            "行いませんでした（文書を分けて実行してください）", step="detect")
 
     step_finished("retrieve", segments=len(segments))
     step_finished("detect", llm_calls=llm_calls, detected_raw=detected_raw,

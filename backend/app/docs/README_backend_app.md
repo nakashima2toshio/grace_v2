@@ -88,7 +88,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | モジュール | 文書 | 種別 | 行数 | Ver | 概要 |
 |---|---|---|---:|---|---|
 | `main.py`（66 行） | [`main.md`](main.md) | E | 504 | 1.9 | FastAPI アプリ。`.env`・CORS・5 ルーター（25 エンドポイント） |
-| `schemas.py`（594 行） | [`schemas.md`](schemas.md) | E | 1238 | 1.20 | API の入出力の型（Pydantic）。`frontend/src/types.ts` と対で保つ |
+| `schemas.py`（596 行） | [`schemas.md`](schemas.md) | E | 1241 | 1.21 | API の入出力の型（Pydantic）。`frontend/src/types.ts` と対で保つ |
 
 > 行数は文書の行数（実測）。`__init__.py` は空（§3）。Support / Review の 1 周の流れは `core/docs/core_process_flow.md`、backend 全体の構造は本書 §4 にある。
 

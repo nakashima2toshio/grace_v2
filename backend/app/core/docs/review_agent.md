@@ -1,6 +1,6 @@
 # core/review_agent.py - GRACE-Review コアパイプライン ドキュメント
 
-**Version 1.12** | 最終更新: 2026-12-16
+**Version 1.13** | 最終更新: 2026-12-17
 
 > **本書の位置づけ**: `backend/app/core/review_agent.py`（GRACE-Review のコアパイプライン（`run_review_agent_core`））の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -348,7 +348,7 @@ style REG fill:#1a1a1a,stroke:#fff,color:#fff
 | `detected_raw` | int | `0` | 第2段が違反とした数（抑止前） |
 | `rescued` | int | `0` | 救済した数 |
 | `forced_high` | int | `0` | 強制 high にした数 |
-| `truncated` | bool | `False` | ガード上限で打ち切ったか |
+| `truncated` | bool | `False` | ガード上限（セグメント数・判定回数・LLM 代）で打ち切ったか |
 | `usage` | Optional[Dict[str, Any]] | `None` | LLM の呼び出し回数・トークン・料金。合計とモデル別・ステップ別（[`grace/docs/usage.md`](../../../../grace/docs/usage.md) §4.2 `summary`） |
 
 #### `_Job` / `_Judged`（dataclass・内部）
@@ -795,6 +795,7 @@ REVIEW_STEP_IDS = (
 |------|-----|------|
 | `MAX_SEGMENTS` | `200` | セグメント数の上限。超過分は切り捨てて `truncated=True` |
 | `MAX_LLM_CALLS` | `300` | 第2段の呼び出し上限。到達したら打ち切る |
+| `config.cost.per_review_limit_usd` | `3.0` | 1 文書の LLM 代の上限（USD）。達したら残りを判定せず `truncated=True`（指摘にはしない） |
 | `MAX_SEGMENT_CHARS` | `400` | これを超える段落は文末で再分割 |
 | `RETRIEVE_LIMIT` | `5` | ② のセグメントあたり取得件数 |
 
@@ -933,6 +934,7 @@ else:
 | 1.10 | 2026-10-14 | dry-run（副作用なし）では HITL CONFIRM を求めないようにした（grace_v2_local から移植・ActionBackend.has_side_effects）のに追随 |
 | 1.11 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
 | 1.12 | 2026-12-16 | `ReviewResult.usage`（LLM のトークン・料金）と、実行ログの `[usage]` 行の追加に追随 |
+| 1.13 | 2026-12-17 | LLM 代の上限（`per_review_limit_usd`）で残りの判定をやめ、`truncated` にするようになったのに追随 |
 
 ---
 

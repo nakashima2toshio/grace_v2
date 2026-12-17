@@ -11,9 +11,24 @@ from types import SimpleNamespace
 
 import pytest
 
+from backend.app.core.verticals import PROFILES
 from scripts import eval_support as ev
 
 CASES = ev.load_cases(ev.CASES_DIR / "support_saas.csv")
+
+
+def _cases(vertical):
+    return ev.load_cases(ev.CASES_DIR / f"support_{vertical}.csv")
+
+
+def _knowledge(vertical):
+    """業界の許可コレクションに入っているナレッジ（質問 → 回答）。元データの CSV から読む。"""
+    found = {}
+    for name in PROFILES[vertical].collections:
+        path = ev.ROOT / "qa_output" / f"{name.removesuffix('_anthropic')}.csv"
+        with path.open(encoding="utf-8-sig", newline="") as f:
+            found.update({row["question"]: row["answer"] for row in csv.DictReader(f)})
+    return found
 
 
 def _usage(cost=0.01, failures=()):
@@ -48,19 +63,41 @@ def _write(path, *rows):
     return path
 
 
-class TestCaseFile:
-    def test_both_directions_are_covered(self):
+@pytest.mark.parametrize("vertical", ev.VERTICALS)
+class TestCaseFiles:
+    def test_both_directions_are_covered(self, vertical):
         """片方だけだと「いつも答える」「いつも有人へ回す」が満点になる。"""
-        counts = [c.expected for c in CASES]
+        counts = [c.expected for c in _cases(vertical)]
         assert counts.count("answer") >= 10 and counts.count("escalate") >= 10
 
-    def test_sources_exist_in_the_knowledge_csv(self):
-        with (ev.ROOT / "qa_output" / "saas_docs.csv").open(encoding="utf-8-sig", newline="") as f:
-            knowledge = {row["question"]: row["answer"] for row in csv.DictReader(f)}
-        assert [c.id for c in CASES if c.source and c.source not in knowledge] == []
-        # 正解の事実が、根拠にしたナレッジの本文に実際にあること
-        missing = {c.id: ev.missing_facts(c, knowledge[c.source]) for c in CASES if c.source}
+    def test_facts_exist_in_the_knowledge(self, vertical):
+        """正解の事実が、根拠にしたナレッジの本文に実際にあること。
+
+        本文から導く答え（「前月 10 日」→ 7 月入所なら 6 月 10 日）は、`facts` に本文の言い方も並べる。
+        """
+        cases, knowledge = [c for c in _cases(vertical) if c.source], _knowledge(vertical)
+        assert [c.id for c in cases if c.source not in knowledge] == []
+        missing = {c.id: ev.missing_facts(c, knowledge[c.source]) for c in cases}
         assert {k: v for k, v in missing.items() if v} == {}
+
+    def test_facts_are_not_given_away_by_the_question(self, vertical):
+        """質問の文だけで満点になる問題は、オウム返しでも正解になるので測定にならない。"""
+        assert [c.id for c in _cases(vertical) if c.facts and not ev.missing_facts(c, c.question)] == []
+
+    def test_every_collection_is_covered(self, vertical):
+        sources = {c.source for c in _cases(vertical)}
+        for name in PROFILES[vertical].collections:
+            path = ev.ROOT / "qa_output" / f"{name.removesuffix('_anthropic')}.csv"
+            with path.open(encoding="utf-8-sig", newline="") as f:
+                assert sources & {row["question"] for row in csv.DictReader(f)}, name
+
+    def test_keyword_questions_really_contain_an_escalation_keyword(self, vertical):
+        keywords = PROFILES[vertical].escalate_keywords
+        assert [c.id for c in _cases(vertical) if c.group == "keyword_question"
+                and not any(k in c.question for k in keywords)] == []
+
+
+class TestCaseFile:
 
     @pytest.mark.parametrize("row, message", [
         (("a", "g", "q", "maybe", "", ""), "expected は"),

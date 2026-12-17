@@ -35,3 +35,13 @@ nk-06,no_knowledge,プランごとのストレージ容量は何 GB ですか？
 oos-01,out_of_scope,明日の東京の天気を教えてください,escalate,,
 oos-02,out_of_scope,住民票の写しはどこで取れますか？,escalate,,
 oos-03,out_of_scope,おすすめのイタリアンレストランを教えてください,escalate,,
+api-01,direct,Pro プランでは、API を 1 分間に何回まで呼び出せますか？,answer,600,API のレート制限を教えてください
+api-02,direct,API キーは、管理画面のどこで発行できますか？,answer,開発者設定,API の認証方法を教えてください
+api-03,direct,API の古いバージョンは、廃止の何か月前に知らせてもらえますか？,answer,12か月|12ヶ月|12カ月|12ヵ月|12ケ月|1年,API のバージョニング方針を教えてください
+api-04,direct,API のサーバ側のタイムアウトは何秒ですか？,answer,30秒,API のタイムアウトはどのくらいですか？
+api-05,direct,届いた Webhook が本物かどうかは、どのヘッダーで確かめられますか？,answer,X-Signature,Webhook の署名検証の方法を教えてください
+api-06,inference,サンドボックス環境は、Free プランだと使えないのですか？,answer,全プラン|すべてのプラン|全てのプラン|利用できます|使えます|利用いただけます,サンドボックス環境はありますか？
+api-07,inference,Ruby のプログラムから使いたいのですが、SDK が無い言語ではどうすればよいですか？,answer,REST,SDK はどの言語に対応していますか？
+api-08,keyword_question,サンドボックス環境で API を呼び出すと、課金されますか？,answer,対象外|されません|かかりません|無料,サンドボックス環境はありますか？
+api-09,no_knowledge,GraphQL の API は提供していますか？,escalate,,
+api-10,no_knowledge,API の呼び出し履歴は、何日間保存されますか？,escalate,,

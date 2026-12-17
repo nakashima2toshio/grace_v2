@@ -138,6 +138,8 @@ class LLMUsageModel(LLMUsageTotals):
     unpriced_calls: int = 0
     failed_calls: int = 0
     failures: List[str] = Field(default_factory=list)
+    limit_usd: Optional[float] = None    # LLM 代の上限（None = 上限なし）
+    limited: bool = False                # 上限のために止めた呼び出しがあったか
     by_model: Dict[str, LLMUsageTotals] = Field(default_factory=dict)
     by_step: Dict[str, LLMUsageTotals] = Field(default_factory=dict)
 

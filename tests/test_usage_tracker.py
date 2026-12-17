@@ -26,8 +26,10 @@ from config import ModelConfig
 from grace.config import GraceConfig, get_config
 from grace.llm_compat import create_chat_client
 from grace.usage import (
+    LLMCostLimitError,
     UsageTracker,
     attach_usage_tracker,
+    cost_limit,
     estimate_llm_cost,
     format_usage,
     get_usage_tracker,
@@ -234,3 +236,128 @@ class TestCores:
         monkeypatch.setattr(support_agent, "get_config", lambda: shared)
         support_agent.run_support_agent_core("質問", vertical="saas")
         assert get_usage_tracker(shared) is None
+
+
+class TestCostLimit:
+    """上限は「効いていない」ことが結果から見えない（2026-12 まで設定だけで、誰も読んでいなかった）。"""
+
+    def _limited(self, limit, *replies):
+        config, tracker = _tracked_config()
+        tracker.limit_usd = limit
+        return _client(config, *replies), tracker
+
+    def test_call_is_not_sent_once_the_limit_is_reached(self):
+        one = estimate_llm_cost(MAIN, 1000, 100)
+        client, tracker = self._limited(one * 1.5, *[_message() for _ in range(5)])
+        for _ in range(2):      # 1 回目の後は上限未満、2 回目の後に超える
+            client.models.generate_content(model=MAIN, contents="q")
+        assert not tracker.limited
+        with pytest.raises(LLMCostLimitError):
+            client.models.generate_content(model=MAIN, contents="q")
+        assert client._client.messages.create.call_count == 2
+        summary = tracker.summary()
+        assert (summary["calls"], summary["failed_calls"], summary["limited"]) == (2, 1, True)
+        assert "上限" in format_usage(summary)
+
+    def test_retry_after_truncation_is_also_stopped(self):
+        client, tracker = self._limited(1e-9, _message('{"x":', "max_tokens"), _message('{"x": 1}'))
+        with pytest.raises(LLMCostLimitError):
+            client.models.generate_content(
+                model=MAIN, contents="q",
+                config={"response_mime_type": "application/json", "response_schema": _Out,
+                        "max_output_tokens": 100},
+            )
+        assert client._client.messages.create.call_count == 1
+
+    def test_no_limit_never_stops(self):
+        client, tracker = self._limited(None, *[_message() for _ in range(5)])
+        for _ in range(5):
+            client.models.generate_content(model=MAIN, contents="q")
+        assert tracker.summary()["limited"] is False
+
+    @pytest.mark.parametrize("value, expected", [
+        (0.5, 0.5), (3, 3.0), (0, None), (-1, None), (None, None), (True, None), (MagicMock(), None),
+    ])
+    def test_limit_value(self, value, expected):
+        assert cost_limit(SimpleNamespace(cost=SimpleNamespace(x=value)), "x") == expected
+
+    def test_defaults(self):
+        config = GraceConfig()
+        assert cost_limit(config, "per_query_limit_usd") == 0.50
+        assert cost_limit(config, "per_review_limit_usd") == 3.0
+        assert cost_limit(SimpleNamespace(), "per_query_limit_usd") is None
+
+
+def _spend(config, usd):
+    """使ったことにして、上限に達していれば実物と同じ例外を投げる。"""
+    tracker = get_usage_tracker(config)
+    tracker.check_limit()
+    tracker.record(MAIN, _usage(inp=round(usd / ModelConfig.MODEL_PRICING[MAIN]["input"] * 1000), out=0), 0.1)
+
+
+class TestCostLimitInTheCores:
+    @pytest.mark.parametrize("limit, decision, limited", [(0.01, "escalate", True), (10.0, "answer", False)])
+    def test_support_hands_over_to_a_human(self, monkeypatch, pipeline_stub, limit, decision, limited):
+        """上限の前に良い回答と検証結果が揃っていても、途中で止めた実行は有人へ回す。"""
+        pipeline_stub.config.cost = SimpleNamespace(per_query_limit_usd=limit)
+        original = support_agent.create_groundedness_verifier
+
+        def create(config):
+            verifier = original(config)
+
+            def verify(*args):
+                for _ in range(2):
+                    try:
+                        _spend(config, 0.02)
+                    except LLMCostLimitError:
+                        pass        # 本体の部品も、LLM の失敗は握って安全側の値を返す
+                return verifier.verify(*args)
+            return SimpleNamespace(verify=verify)
+
+        monkeypatch.setattr(support_agent, "create_groundedness_verifier", create)
+        result = support_agent.run_support_agent_core("パスワードを忘れました")
+        assert (result.decision, result.usage["limited"]) == (decision, limited)
+
+    @pytest.mark.parametrize("workers", ["1", "4"])
+    def test_review_stops_judging_and_says_so(self, monkeypatch, review_stub, workers):
+        monkeypatch.setenv("GRACE_REVIEW_WORKERS", workers)
+        review_stub.config.cost = SimpleNamespace(per_review_limit_usd=0.05)
+        sent = []
+
+        def create(config):
+            def detect(text, rule, _evidence, context=""):
+                try:
+                    _spend(config, 0.01)
+                except LLMCostLimitError:
+                    return None     # 本体の検出器も、失敗は None（要確認）にする
+                sent.append(rule.rule_id)
+                return review_agent.DetectVerdict(violates=False)
+            return detect
+
+        monkeypatch.setattr(review_agent, "create_violation_detector", create)
+        events = []
+        result = review_agent.run_review_agent_core(
+            "\n\n".join(f"業界No.1の商品{i}です。" for i in range(30)), emit=events.append)
+        assert 5 <= len(sent) <= 8                       # 並列 4 のときは、走っていた分だけ超えうる
+        assert result.truncated is True
+        assert result.rules_evaluated == len(sent)
+        assert result.findings == []                     # 判定しなかった分を指摘にしない
+        assert result.usage["failed_calls"] <= 4         # 残り全件を「失敗」として記録しない
+        assert any("上限 $0.05 に達した" in (e.message or "") for e in events)
+
+    def test_review_does_not_turn_a_stopped_call_into_a_finding(self, monkeypatch, review_stub):
+        """判定を始めた後に（並列の他の判定が）上限へ達し、呼び出しが止められたとき。"""
+        monkeypatch.setenv("GRACE_REVIEW_WORKERS", "1")
+        review_stub.config.cost = SimpleNamespace(per_review_limit_usd=0.01)
+
+        def create(config):
+            def detect(_text, _rule, _evidence, context=""):
+                _spend(config, 0.02)            # 他の判定の分
+                with pytest.raises(LLMCostLimitError):
+                    _spend(config, 0.02)        # この判定は送れない
+                return None
+            return detect
+
+        monkeypatch.setattr(review_agent, "create_violation_detector", create)
+        result = review_agent.run_review_agent_core("業界No.1の商品です。")
+        assert (result.findings, result.truncated, result.rules_evaluated) == ([], True, 0)

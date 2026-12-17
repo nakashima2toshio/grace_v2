@@ -138,7 +138,8 @@ replan:
 cost:
   daily_limit_usd: 10.0
   hourly_limit_usd: 2.0
-  per_query_limit_usd: 0.50
+  per_query_limit_usd: 0.50   # Support の 1 問の LLM 代の上限（0 = 上限なし）
+  per_review_limit_usd: 3.0   # Review の 1 文書の LLM 代の上限（0 = 上限なし）
   warning_threshold: 0.8  # 80%で警告
 
 # -----------------------------------------------------------------------------

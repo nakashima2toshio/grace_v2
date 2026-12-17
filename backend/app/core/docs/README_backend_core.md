@@ -134,11 +134,11 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 
 | モジュール | 文書 | 種別 | 行数 | Ver | 概要 |
 |---|---|---|---:|---|---|
-| `support_agent.py`（963 行） | [`support_agent.md`](support_agent.md) | E | 800 | 1.14 | GRACE-Support の 1 周（`run_support_agent_core`） |
+| `support_agent.py`（972 行） | [`support_agent.md`](support_agent.md) | E | 801 | 1.15 | GRACE-Support の 1 周（`run_support_agent_core`） |
 | `gates.py`（874 行） | [`gates.md`](gates.md) | E | 1055 | 1.15 | Support の判定（回答ゲート・救済・担当範囲・保留した質問・情報なし・出典） |
 | `question_refiner.py`（391 行） | [`question_refiner.md`](question_refiner.md) | E | 461 | 1.0 | 0-(A) 質問の整理（LLM で話題 → 観点。社内検索の文・Web 検索の語） |
 | `verticals.py`（269 行） | [`verticals.md`](verticals.md) | E | 630 | 1.10 | 業界プロファイル（gov / saas / ec） |
-| `review_agent.py`（1,415 行） | [`review_agent.md`](review_agent.md) | E | 970 | 1.12 | GRACE-Review の 1 周（`run_review_agent_core`） |
+| `review_agent.py`（1,432 行） | [`review_agent.md`](review_agent.md) | E | 972 | 1.13 | GRACE-Review の 1 周（`run_review_agent_core`） |
 | `review_gates.py`（542 行） | [`review_gates.md`](review_gates.md) | E | 931 | 1.6 | Review の判定（二段判定・指摘ゲート・救済・重大度） |
 | `rulesets.py`（712 行） | [`rulesets.md`](rulesets.md) | E | 879 | 1.8 | ルールセット（EC 広告 23 ルール） |
 | `review_facts.py`（150 行） | [`review_facts.md`](review_facts.md) | E | 421 | 1.0 | 文字列だけで決まる事実（送料・返品条件） |
@@ -146,7 +146,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | `intervention_bridge.py`（139 行） | [`intervention_bridge.md`](intervention_bridge.md) | E | 505 | 1.4 | HITL の承認待ち（同期 ⇔ 非同期） |
 | `job_logs.py`（193 行） | [`job_logs.md`](job_logs.md) | E | 389 | 1.5 | `logging` → 進捗イベント |
 | `data_jobs.py`（781 行） | [`data_jobs.md`](data_jobs.md) | E | 566 | 1.14 | データ準備の 4 種の runner |
-| —（ディレクトリ全体） | [`core_process_flow.md`](core_process_flow.md) | A | 594 | 1.7 | Support / Review の 1 周・設計判断とジョブ基盤の流れ（2026-10-12 新設。旧 `backend/docs/support_flow.md` / `review_flow.md` / `job_runtime.md`） |
+| —（ディレクトリ全体） | [`core_process_flow.md`](core_process_flow.md) | A | 598 | 1.9 | Support / Review の 1 周・設計判断とジョブ基盤の流れ（2026-10-12 新設。旧 `backend/docs/support_flow.md` / `review_flow.md` / `job_runtime.md`） |
 
 > 行数は文書の行数（実測）。`__init__.py` は空（§3）。1 周の処理フローは [`core_process_flow.md`](core_process_flow.md)（本書 §4 に案内）。
 
