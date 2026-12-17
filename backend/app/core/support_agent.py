@@ -69,7 +69,7 @@ from grace import (
     get_config,
 )
 from grace.confidence import create_groundedness_verifier
-from grace.usage import UsageTracker, attach_usage_tracker, format_usage
+from grace.usage import UsageTracker, attach_usage_tracker, cost_limit, format_usage
 from support_actions import create_action_backend, create_identity_verifier
 
 # 非対話 CLI 用: CONFIRM/ESCALATE を自動承認するレスポンス（実行はドライランで安全）。
@@ -309,6 +309,7 @@ def run_support_agent_core(
     # リクエスト単位のディープコピーを作り、以降の生成物（planner/executor/
     # tools/verifier …）はすべてこのコピーを参照させる。
     config = copy.deepcopy(get_config())
+    usage.limit_usd = cost_limit(config, "per_query_limit_usd")
     attach_usage_tracker(config, usage)
 
     # UI（ヘッダーのモデルセレクタ）からの上書き。指定が無ければ設定の既定値。
@@ -855,6 +856,14 @@ def run_support_agent_core(
                       verdict_missing=verdict_missing)
     else:
         step_skipped("no_info")
+
+    # LLM 代の上限で呼び出しを止めた実行は、生成か検証のどこかが欠けている。途中までの材料で
+    # 「回答してよい」と判定されることがあるので、ここで必ず有人へ回す。
+    if usage.limited:
+        log(f"  [cost] LLM 代が上限 ${usage.limit_usd:.2f} に達し、途中で止めました → 有人対応へ",
+            step="gate")
+        support.decision = "escalate"
+        support.warning = False
 
     # ⑥ アクション（v3）: 本人確認 → HITL（CONFIRM）→ バックエンド実行
     action_done = False

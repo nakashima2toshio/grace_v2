@@ -52,6 +52,10 @@ export interface LlmUsage extends LlmUsageTotals {
   unpriced_calls: number;
   failed_calls: number;
   failures: string[];
+  /** LLM 代の上限（null = 上限なし）。 */
+  limit_usd: number | null;
+  /** 上限のために止めた呼び出しがあったか。 */
+  limited: boolean;
   by_model: Record<string, LlmUsageTotals>;
   by_step: Record<string, LlmUsageTotals>;
 }

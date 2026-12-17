@@ -171,7 +171,7 @@ export function ReviewPanel({
               出現を支援技術へ通知する（MetaErrorBanner と同じ扱い）。 */}
           {result.truncated && (
             <div className="warn-banner" role="alert">
-              ⚠️ 文書が大きいため途中で打ち切りました（セグメントまたは判定回数の上限）。
+              ⚠️ 文書が大きいため途中で打ち切りました（セグメント・判定回数・費用のどれかの上限）。
               分割して再実行してください。
             </div>
           )}

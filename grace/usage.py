@@ -17,6 +17,15 @@ planner / executor / confidence / tools / gates のどこから呼んでも漏�
 共有シングルトン（`get_config()` の戻り）には付けない。付けていない config から作った
 クライアントは記録しないだけで、動作は変わらない。
 
+## 費用の上限
+
+記録係は、リクエスト 1 回の LLM 代の上限（`limit_usd`）も持つ。使った額が上限に達したら、
+次の呼び出しを**送る前に** `LLMCostLimitError` で止める（`check_limit`）。値は `config.cost` の
+`per_query_limit_usd`（Support）/ `per_review_limit_usd`（Review）で、コアが `cost_limit()` で渡す。
+
+- 送る前に見るので、最後の 1 回（並列に呼ぶ区間では同時に走っている数回）の分だけ上限を超えうる
+- 止めた後の扱いはコアが決める（Support は有人へ回す・Review は残りを判定せず打ち切る）
+
 ## 含まないもの
 
 Gemini Embedding・Web 検索 API（SerpAPI 等）の料金と、データ準備（`helper/helper_llm.py` を使う
@@ -36,6 +45,19 @@ _ATTR = "_usage_tracker"
 
 # ステップの外で呼ばれた分（通常は出ない）
 _NO_STEP = "other"
+
+
+class LLMCostLimitError(RuntimeError):
+    """1 リクエストの LLM 代が上限に達したため、呼び出しを送らずに止めた。"""
+
+
+def cost_limit(config: Any, name: str) -> Optional[float]:
+    """`config.cost.<name>` の上限（USD）。0 以下・未設定は「上限なし」で None。"""
+    value = getattr(getattr(config, "cost", None), name, None)
+    # テストの MagicMock は何を聞いても属性を返すので、数値であることを確かめる
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if value > 0 else None
 
 
 def estimate_llm_cost(
@@ -100,10 +122,15 @@ def _totals(calls: list[LLMCall]) -> dict[str, Any]:
 class UsageTracker:
     """1 リクエスト分の LLM 呼び出しを貯める（スレッドセーフ）。"""
 
-    def __init__(self) -> None:
+    def __init__(self, limit_usd: Optional[float] = None) -> None:
         self._lock = threading.Lock()
         self._calls: list[LLMCall] = []
         self._failures: list[str] = []
+        self._spent = 0.0
+        # このリクエストの LLM 代の上限（None = 上限なし）
+        self.limit_usd = limit_usd
+        # 上限のために止めた呼び出しが 1 回でもあるか
+        self.limited = False
         # いま実行中のパイプラインのステップ（コアの step_started / step_finished が書く）
         self.step: Optional[str] = None
 
@@ -132,6 +159,21 @@ class UsageTracker:
         )
         with self._lock:
             self._calls.append(call)
+            self._spent += call.cost_usd or 0.0
+
+    def limit_reached(self) -> bool:
+        """使った額が上限に達しているか（止めるかどうかを先に知りたい呼び出し側用）。"""
+        with self._lock:
+            return self.limit_usd is not None and self._spent >= self.limit_usd
+
+    def check_limit(self) -> None:
+        """上限に達していれば `LLMCostLimitError`。LLM へ送る直前に呼ぶ。"""
+        if not self.limit_reached():
+            return
+        self.limited = True
+        error = LLMCostLimitError(f"LLM 代が上限 ${self.limit_usd:.2f} に達したため、呼び出しを止めました")
+        self.record_failure(error)
+        raise error
 
     def record_failure(self, error: BaseException) -> None:
         """例外で終わった呼び出しを記録する。
@@ -147,7 +189,8 @@ class UsageTracker:
 
         - `llm_sec` は各呼び出しの所要時間の**合計**。並列に呼ぶ区間があるので、
           実際の待ち時間より長くなりうる
-        - `unpriced_calls` が 1 以上なら `cost_usd` は実際より少ない
+        - `unpriced_calls` が 1 以上なら `cost_usd` は実際より少ない（上限もその分だけ効きが遅れる）
+        - `limited` は上限のために止めた呼び出しがあったか。止めた分は `failed_calls` にも入る
         - ステップは「呼び出した時点で実行中だったステップ」。executor が先に始める
           最終回答の根拠検証（③ の分）は `execute` に入る
         """
@@ -164,6 +207,8 @@ class UsageTracker:
             "unpriced_calls": sum(c.cost_usd is None for c in calls),
             "failed_calls": len(failures),
             "failures": failures,
+            "limit_usd": self.limit_usd,
+            "limited": self.limited,
             "by_model": group(lambda c: c.model),
             "by_step": group(lambda c: c.step),
         }
@@ -194,4 +239,6 @@ def format_usage(summary: dict[str, Any]) -> str:
         text += f"（単価不明の {summary['unpriced_calls']} 回を含まない）"
     if summary["failed_calls"]:
         text += f" / ⚠️ 失敗 {summary['failed_calls']} 回"
+    if summary.get("limited"):
+        text += f"（上限 ${summary['limit_usd']:.2f} に達して止めた分を含む）"
     return text

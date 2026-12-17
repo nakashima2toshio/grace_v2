@@ -93,7 +93,7 @@ if str(ROOT) not in sys.path:
 
 CASES_DIR = ROOT / "scripts" / "eval_cases"
 OUT_DIR = ROOT / "logs" / "eval"
-VERTICALS = ("saas",)          # 問題ファイルがある業界（support_<業界>.csv を足したらここへ）
+VERTICALS = ("saas", "gov", "ec")   # 問題ファイルがある業界（support_<業界>.csv を足したらここへ）
 COLUMNS = ("id", "group", "question", "expected", "facts", "source")
 
 PASSED = ("resolved", "correct_escalation")

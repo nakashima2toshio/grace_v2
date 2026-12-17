@@ -186,6 +186,7 @@ class _AnthropicModels:
         tracker = self._usage_tracker
         if tracker is None:
             return self._get_client().messages.create(**kwargs)
+        tracker.check_limit()   # 上限に達していれば、送らずに LLMCostLimitError
         step = tracker.step     # 応答を待つ間に次のステップへ進みうるので、先に控える
         started = time.monotonic()
         try:

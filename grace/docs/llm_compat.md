@@ -1,6 +1,6 @@
 # llm_compat.py - GRACE LLM 互換クライアント ドキュメント
 
-**Version 1.13** | 最終更新: 2026-12-16
+**Version 1.14** | 最終更新: 2026-12-17
 
 ---
 
@@ -505,7 +505,7 @@ models = _AnthropicModels(client._ensure_client, "claude-sonnet-5-5")
 
 #### メソッド: `_create`
 
-**概要**: `messages.create` を 1 回呼び、使用量を記録する。`generate_content` の API 呼び出し（JSON 打ち切り時の再試行を含む）は必ずここを通る。
+**概要**: LLM 代の上限に達していないことを確かめてから（達していれば送らずに `LLMCostLimitError`。[`usage.md`](./usage.md) §4.2）、`messages.create` を 1 回呼び、使用量を記録する。`generate_content` の API 呼び出し（JSON 打ち切り時の再試行を含む）は必ずここを通る。
 
 ```python
 def _create(self, kwargs: dict[str, Any]) -> Any
@@ -949,6 +949,7 @@ from .llm_compat import create_chat_client
 | 1.11 | 2026-10-10 | §4.1 使用例を処理パターン 4 通り（テキスト生成・JSON で受け取る・拒否と打ち切りを扱う・プロバイダの切り替え）に書き直し、SDK クライアントをスタブにして実行して出力を確かめた（拒否・打ち切りの例外もスタブで発生させて確認）。旧版は未定義の `config` / `grace_config` を使い、`google.genai.types` で設定を渡していた |
 | 1.12 | 2026-10-14 | 既定モデル名を config.py::ModelConfig（DEFAULT_MODEL / LIGHT_MODEL）の 1 か所にまとめたのに追随 |
 | 1.13 | 2026-12-16 | LLM の使用量の記録（`grace/usage.py`）に追随。`_AnthropicModels._create` を追加し、`AnthropicGenaiClient` / `_AnthropicModels` に `usage_tracker` を足した |
+| 1.14 | 2026-12-17 | `_create` が送信の直前に LLM 代の上限を確かめるようになったのに追随 |
 
 ---
 

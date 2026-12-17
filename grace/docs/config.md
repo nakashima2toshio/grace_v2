@@ -1,6 +1,6 @@
 # config.py - GRACE 設定管理 ドキュメント
 
-**Version 1.20** | 最終更新: 2026-10-30
+**Version 1.21** | 最終更新: 2026-12-17
 
 > 📌 **`config.GeminiConfig` の LLM モデル一覧は後方互換である。**
 > `config.py::GeminiConfig` の docstring にあるとおり、`GeminiConfig` は
@@ -884,10 +884,11 @@ Embedding（Gemini）の設定。
 
 | キー | 型 | デフォルト値 | 説明 |
 |-----|------|-------------|------|
-| `daily_limit_usd` | float | `10.0` | 1日あたりのコスト上限 |
-| `hourly_limit_usd` | float | `2.0` | 1時間あたりのコスト上限 |
-| `per_query_limit_usd` | float | `0.50` | クエリあたりのコスト上限 |
-| `warning_threshold` | float | `0.8` | 警告を出す上限到達率 |
+| `daily_limit_usd` | float | `10.0` | 1日あたりのコスト上限（⚠️ 未使用。どこからも読まれない） |
+| `hourly_limit_usd` | float | `2.0` | 1時間あたりのコスト上限（⚠️ 未使用） |
+| `per_query_limit_usd` | float | `0.50` | Support の 1 問の LLM 代の上限（0 = 上限なし）。[`usage.md`](./usage.md) が実行中に止める |
+| `per_review_limit_usd` | float | `3.0` | Review の 1 文書の LLM 代の上限（0 = 上限なし） |
+| `warning_threshold` | float | `0.8` | 警告を出す上限到達率（⚠️ 未使用） |
 
 ### 5.9 ErrorConfig
 
@@ -1049,6 +1050,7 @@ __all__ = [
 | 1.18 | 2026-10-14 | 既定モデル名を config.py::ModelConfig（DEFAULT_MODEL / LIGHT_MODEL）の 1 か所にまとめたのに追随 |
 | 1.19 | 2026-10-15 | `ConfigLoader.DEFAULT_CONFIG_PATH` をリポジトリ直下からの絶対パスにした（作業ディレクトリに関係なく yml を読む）。`qdrant.excluded_collections` は運用で yml を書き換える値として、`tests/test_config_file_and_memory.py` のクラス既定値との一致検査から外した（`OPERATIONAL_KEYS`）。§1.2・§4（`ConfigLoader`）・§5 を追随 |
 | 1.20 | 2026-10-30 | `PlannerConfig` の `llm_plan_complexity_threshold`（と未記載の `complexity_temperature` / `complexity_max_output_tokens`）を削除したのに追随。§5.14 に抜けていた 3 キーを足した |
+| 1.21 | 2026-12-17 | §5.8 `CostConfig` に `per_review_limit_usd` を追加し、`per_query_limit_usd` が実際に効くようになったこと・残りの 3 項目は未使用であることを書いた |
 
 ---
 

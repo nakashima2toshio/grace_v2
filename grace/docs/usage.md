@@ -1,6 +1,6 @@
 # usage.py - LLM 使用量の計測（トークン・コスト・所要時間） ドキュメント
 
-**Version 1.0** | 最終更新: 2026-12-16
+**Version 1.1** | 最終更新: 2026-12-17
 
 ---
 
@@ -24,6 +24,9 @@
 いくらかかったかを記録するモジュールです。記録するのは `grace/llm_compat.py` の 1 か所だけなので、planner / executor / confidence /
 tools / gates のどこから呼んでも漏れません。集計は `SupportResult.usage` / `ReviewResult.usage` と実行ログの `[usage]` 行に出ます。
 
+2026-12-17 からは、**1 リクエストの LLM 代の上限**もここで止めます。使った額が上限に達したら、次の呼び出しを送る前に
+`LLMCostLimitError` を投げます（既定は Support $0.50・Review $3.00）。
+
 > ⚠️ **分かるのはエージェント実行の LLM 代だけ。** Gemini Embedding・Web 検索 API の料金と、データ準備
 > （`helper/helper_llm.py` を使うチャンク化・Q/A 生成）は含まない。長いプロンプトの割増（軽量モデルの 100K トークン超）も考慮しない。
 
@@ -33,6 +36,7 @@ tools / gates のどこから呼んでも漏れません。集計は `SupportRes
 - LLM 呼び出しごとにモデル・トークン・所要時間・実行中のステップを記録する
 - トークン数を料金（USD）に換算し、単価が分からないものは分からないと示す
 - 合計とモデル別・ステップ別の内訳を、画面・評価で使える形にまとめる
+- 使った額が上限に達したら、次の呼び出しを送る前に止める
 
 ### 各責務対応のモジュール
 
@@ -42,6 +46,7 @@ tools / gates のどこから呼んでも漏れません。集計は `SupportRes
 | 2 | 呼び出しの記録 | `usage.py`（`UsageTracker.record` / `record_failure`）＋ `llm_compat.py`（`_AnthropicModels._create`） | 再試行も 1 回ずつ数える。例外で終わった呼び出しは `failures` に残す |
 | 3 | 料金への換算 | `usage.py`（`estimate_llm_cost`）＋ 直下 `config.py`（`ModelConfig.MODEL_PRICING` / `CACHE_READ_RATES`） | 単価表に無いモデルは `None`（`unpriced_calls` に数える） |
 | 4 | 集計 | `usage.py`（`UsageTracker.summary` / `format_usage`） | JSON 化できる dict と、ログ用の 1 行 |
+| 5 | 費用の上限 | `usage.py`（`UsageTracker.limit_reached` / `check_limit`・`cost_limit`）＋ `llm_compat.py`（`_AnthropicModels._create`） | 上限は `config.cost` の `per_query_limit_usd` / `per_review_limit_usd`。止めた後の扱いはコアが決める |
 
 ---
 
@@ -170,6 +175,7 @@ style OUT fill:#1a1a1a,stroke:#fff,color:#fff
 | `attach_usage_tracker(config, tracker)` | 複製した config に記録係を付ける |
 | `get_usage_tracker(config)` | 付いている記録係（無ければ `None`） |
 | `format_usage(summary)` | ログ用の 1 行 |
+| `cost_limit(config, name)` | `config.cost.<name>` の上限。0 以下・未設定は `None`（上限なし） |
 | `_tokens(usage, name)` | `usage` から整数を取り出す（無ければ 0） |
 | `_totals(calls)` | 記録の列を合計する |
 
@@ -234,13 +240,13 @@ estimate_llm_cost("no-such-model", 10_000, 500)                               # 
 #### コンストラクタ: `__init__`
 
 ```python
-UsageTracker()
+UsageTracker(limit_usd: Optional[float] = None)
 ```
 
 | 項目 | 内容 |
 |------|------|
-| **Input** | なし |
-| **Process** | 空の記録と `step = None` を用意する |
+| **Input** | `limit_usd`: LLM 代の上限（USD）。`None` は上限なし。作った後に `tracker.limit_usd` へ書いてもよい（コアはこちら） |
+| **Process** | 空の記録と `step = None`・`limited = False` を用意する |
 | **Output** | `UsageTracker` |
 
 ```python
@@ -298,6 +304,47 @@ tracker.record_failure(RuntimeError("boom"))
 tracker.summary()["failures"]   # ['RuntimeError: boom']
 ```
 
+#### メソッド: `limit_reached` / `check_limit`
+
+```python
+def limit_reached(self) -> bool
+def check_limit(self) -> None
+```
+
+**概要**: 使った額が上限に達しているか。`check_limit` は達していれば `limited = True` にして `failures` にも残し、`LLMCostLimitError` を投げる。
+`llm_compat.py::_AnthropicModels._create` が送信の直前に呼ぶ。`limit_reached` は、判定を始める前に確かめたい呼び出し側（Review の並列判定）が使う。
+
+| 項目 | 内容 |
+|------|------|
+| **Input** | なし |
+| **Process** | 記録済みの料金の合計 ≧ `limit_usd` かを見る（`None` なら常に「達していない」） |
+| **Output** | `bool` ／ `None`（達していれば `LLMCostLimitError`） |
+
+> ⚠️ 送る前に見るので、**最後の 1 回の分だけ上限を超えうる**（並列に呼ぶ区間では、同時に走っている数回分）。単価不明のモデルは 0 円と数えるので効かない。
+
+**止めた後の扱い**
+
+| コア | 扱い | 理由 |
+|---|---|---|
+| Support | 必ず有人へ回す（`decision = "escalate"`） | 生成か検証のどこかが欠けているのに、途中までの材料で「回答してよい」と判定されうる |
+| Review | 残りを判定せず `truncated = True` にし、件数をログに出す | 「判定に失敗した指摘」として残すと、中身の無い「要確認」が並んで本物の指摘が埋もれる |
+
+```python
+# 使用例
+from types import SimpleNamespace
+from grace.usage import LLMCostLimitError, UsageTracker
+
+tracker = UsageTracker(limit_usd=0.01)
+usage = SimpleNamespace(input_tokens=6000, output_tokens=0)     # claude-sonnet-5-5 で $0.012
+tracker.check_limit()                                          # まだ 0 円なので何も起きない
+tracker.record("claude-sonnet-5-5", usage, 0.5)
+try:
+    tracker.check_limit()
+except LLMCostLimitError as e:
+    print(e)                                                   # LLM 代が上限 $0.01 に達したため、呼び出しを止めました
+tracker.summary()["limited"]                                   # True
+```
+
 #### メソッド: `summary`
 
 ```python
@@ -316,7 +363,8 @@ def summary(self) -> dict[str, Any]
 | `cost_usd` | 料金の合計（単価不明の分は 0 として足す） |
 | `llm_sec` | 所要時間の**合計**。並列の区間があるので、待ち時間より長くなりうる |
 | `unpriced_calls` | 単価不明の回数。1 以上なら `cost_usd` は実際より少ない |
-| `failed_calls` / `failures` | 例外で終わった回数と内容 |
+| `failed_calls` / `failures` | 例外で終わった回数と内容（上限で止めた分を含む） |
+| `limit_usd` / `limited` | 上限（`None` = 上限なし）と、上限のために止めた呼び出しがあったか |
 | `by_model` / `by_step` | 上の `llm_sec` までと同じ項目の内訳 |
 
 > 📌 `by_step` は「呼び出しを始めた時点で実行中だったステップ」。executor は最終回答の根拠検証を ② のうちに始めるので、
@@ -364,6 +412,24 @@ def get_usage_tracker(config: Any) -> Optional[UsageTracker]
 
 使用例は 4.1.1。
 
+#### `cost_limit`
+
+```python
+def cost_limit(config: Any, name: str) -> Optional[float]
+```
+
+| 項目 | 内容 |
+|------|------|
+| **Input** | config と、`CostConfig` の項目名（`"per_query_limit_usd"` / `"per_review_limit_usd"`） |
+| **Process** | 数値で 0 より大きければ返す。0 以下・未設定・数値以外は上限なし |
+| **Output** | USD または `None` |
+
+```python
+# 使用例
+cost_limit(GraceConfig(), "per_query_limit_usd")    # 0.5
+cost_limit(GraceConfig(), "per_review_limit_usd")   # 3.0
+```
+
 #### `format_usage`
 
 ```python
@@ -373,7 +439,7 @@ def format_usage(summary: dict[str, Any]) -> str
 | 項目 | 内容 |
 |------|------|
 | **Input** | `summary()` の戻り値 |
-| **Process** | 回数・トークン・金額を 1 行にする。単価不明と失敗があれば書き足す |
+| **Process** | 回数・トークン・金額を 1 行にする。単価不明・失敗・上限で止めたことがあれば書き足す |
 | **Output** | `str`（例: `LLM 2 回 / 入力 2,400・出力 600 トークン / $0.0057`） |
 
 使用例は 4.1.1。
@@ -399,11 +465,12 @@ def format_usage(summary: dict[str, Any]) -> str
 
 ```python
 from grace.usage import (
-    UsageTracker, attach_usage_tracker, estimate_llm_cost, format_usage, get_usage_tracker,
+    LLMCostLimitError, UsageTracker, attach_usage_tracker, cost_limit, estimate_llm_cost,
+    format_usage, get_usage_tracker,
 )
 ```
 
-> 📌 テストは `tests/test_usage_tracker.py`（22 件。単価・再試行・失敗・スレッド・並行ジョブの分離・両コアの結果への反映）。
+> 📌 テストは `tests/test_usage_tracker.py`（38 件。単価・再試行・失敗・スレッド・並行ジョブの分離・両コアの結果への反映・費用の上限）。
 
 ---
 
@@ -412,6 +479,7 @@ from grace.usage import (
 | バージョン | 日付 | 変更内容 |
 |---|---|---|
 | 1.0 | 2026-12-16 | 新規作成。`grace/usage.py` の新設（LLM のトークン・コスト計測）に合わせて書き、§4.1 の使用例を実行して確かめた |
+| 1.1 | 2026-12-17 | LLM 代の上限（`LLMCostLimitError` / `cost_limit` / `UsageTracker.limit_reached`・`check_limit`、`summary()` の `limit_usd`・`limited`）を追加。使用例を実行して確かめた |
 
 ---
 

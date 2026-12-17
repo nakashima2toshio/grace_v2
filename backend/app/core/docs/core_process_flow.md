@@ -1,6 +1,6 @@
 # core_process_flow.md - GRACE-Support / GRACE-Review とジョブ基盤の処理フロー
 
-**Version 1.8** | 最終更新: 2026-11-11
+**Version 1.9** | 最終更新: 2026-12-17
 
 > 📝 2026-10-12 に `backend/docs/` を廃止したとき、`support_flow.md`（2,215 行）・`review_flow.md`（1,257 行）・
 > `job_runtime.md`（353 行）の**流れと設計判断**だけをここへまとめた。関数のシグネチャ・引数・戻り値は書かない
@@ -328,6 +328,7 @@ class D,S1,SEG,RET,DET,SKIP,DET2,GND,SUP,DROP,WEB,SEV,ACT,R default
 | `MAX_SEGMENTS` | 200 | 以降を捨てて `truncated=True` |
 | `MAX_SEGMENT_CHARS` | 400 | 文末で再分割（打ち切りではない） |
 | `MAX_LLM_CALLS` | 300 | ③ を打ち切って `truncated=True` |
+| `config.cost.per_review_limit_usd` | $3.00 | LLM 代が達したら残りを判定せず `truncated=True`（Support の上限 $0.50 は有人へ回す。`grace/docs/usage.md` §4.2） |
 | `RETRIEVE_LIMIT` | 5 | ② の取得件数 |
 
 > ⚠️ **上限は外さない。** 200 セグメント × 23 ルールを無条件に第 2 段へ送ると 4,600 回の LLM 呼び出しになる。
@@ -594,3 +595,4 @@ SSE は失敗しても必ず `done`（`status=failed`）で閉じる。
 | 1.6 | 2026-10-30 | 0-(A) を `question_refiner.refine_question()`（毎回 LLM で話題・観点に整理）へ置き換えたのに追随（§1.1 の図・§1.2・§1.6 を書き直し、§1.4 に観点ごとの Web 検索と Web 検索の理由、§4.2 の GA / GA'・§4.5 のテストを差し替え）。grace_v2 に無い `judges.multi_question` の行を消した |
 | 1.7 | 2026-10-31 | ④ の強制エスカレ・⑥ のアクションの語を、0-(A) が書き直した質問文ではなく原文で照合するようにしたのに追随（§1.3） |
 | 1.8 | 2026-11-11 | ④ に「高信頼だが矛盾あり → 未確認の注記」を足した（§1.3。`tests/test_contradiction_marks_unconfirmed.py`） |
+| 1.9 | 2026-12-17 | §2.5 に LLM 代の上限を追加 |

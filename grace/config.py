@@ -185,7 +185,10 @@ class CostConfig(BaseModel):
     """コスト管理設定"""
     daily_limit_usd: float = 10.0
     hourly_limit_usd: float = 2.0
-    per_query_limit_usd: float = 0.50
+    # 1 リクエストの LLM 代の上限（0 = 上限なし）。`grace/usage.py` が実行中に止める。
+    # 上の 2 つ（日・時間）と warning_threshold は、まだどこからも読まれていない。
+    per_query_limit_usd: float = 0.50    # Support の 1 問（実測の最大は $0.029・2026-12-16）
+    per_review_limit_usd: float = 3.0    # Review の 1 文書（判定は最大 300 回）
     warning_threshold: float = 0.8
 
 

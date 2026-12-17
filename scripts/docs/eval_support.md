@@ -1,6 +1,6 @@
 # eval_support.py - GRACE-Support の評価（Evals） ドキュメント
 
-**Version 1.1** | 最終更新: 2026-12-16
+**Version 1.2** | 最終更新: 2026-12-17
 
 ---
 
@@ -26,8 +26,8 @@
 
 > ⚠️ **課金される**（Anthropic と Gemini Embedding）。実データの入った Qdrant も要る。`--check` だけは課金なしで動く。
 >
-> ⚠️ **問題の正解はまだ人が確認していない下書き**（2026-12-16 時点）。根拠は `qa_output/saas_docs.csv` の 10 件で、
-> 実運用の問い合わせではない。実 LLM での実測は §7。
+> ⚠️ **問題の正解はまだ人が確認していない下書き**（2026-12-17 時点）。根拠は架空のナレッジ（業界ごとに 20 件）で、
+> 実運用の問い合わせではない。実 LLM での実測は saas の 36 問だけで（§7）、gov / ec と saas の API 分は未測定。
 
 ### 主な責務
 
@@ -41,7 +41,7 @@
 
 | # | 責務 | 対応モジュール | 説明 |
 |---|------|--------------|------|
-| 1 | 問題の読み込みと検査 | `eval_support.py`（`load_cases`）＋ `scripts/eval_cases/support_saas.csv` | 誤りは行番号つきでまとめて出す |
+| 1 | 問題の読み込みと検査 | `eval_support.py`（`load_cases`）＋ `scripts/eval_cases/support_{saas,gov,ec}.csv` | 誤りは行番号つきでまとめて出す |
 | 2 | 実行と失敗の検知 | `eval_support.py`（`preflight` / `run_case` / `run_all`） | LLM の失敗は `usage.failures`、検索の失敗はログから拾い、`error` として KPI から外す |
 | 3 | 採点 | `eval_support.py`（`grade` / `contains_fact` / `missing_facts` / `extraneous_sentences`） | 判定（回答したか）・必須の事実の有無・余分な文 |
 | 4 | 集計 | `eval_support.py`（`summarize` / `wilson_interval`）＋ `grace/usage.py` | KPI に 95% 区間を付ける。コストは `SupportResult.usage` |
@@ -66,7 +66,7 @@ flowchart TB
         SUM["summarize / compare"]
     end
     subgraph EXT["外部・下位モジュール"]
-        CSV["scripts/eval_cases/support_saas.csv"]
+        CSV["scripts/eval_cases/support_(業界).csv"]
         CORE["run_support_agent_core"]
         API["Anthropic Claude / Gemini Embedding / Qdrant"]
         OUT["logs/eval/（results.jsonl・summary.json）"]
@@ -207,16 +207,17 @@ style REPORT fill:#1a1a1a,stroke:#fff,color:#fff
 #### 4.1.1 問題ファイルの検査
 
 ```bash
-PYTHONPATH=. python3 scripts/eval_support.py --check
+PYTHONPATH=. python3 scripts/eval_support.py --check                  # 既定は saas
+PYTHONPATH=. python3 scripts/eval_support.py --vertical gov --check   # gov / ec は --vertical で選ぶ
 
 # 実行結果:
-# support_saas.csv: 36 問（回答すべき 22・有人へ回すべき 14）
-#   direct: 13
-#   inference: 1
-#   keyword_question: 6
+# support_saas.csv: 46 問（回答すべき 30・有人へ回すべき 16）
+#   direct: 18
+#   inference: 3
+#   keyword_question: 7
 #   false_premise: 2
 #   incident: 5
-#   no_knowledge: 6
+#   no_knowledge: 8
 #   out_of_scope: 3
 ```
 
@@ -254,10 +255,10 @@ rows = run_all(cases, 1, always_escalate, Path("logs/eval/always_escalate"), max
 print(format_summary(summarize(rows)))
 
 # 実行結果（抜粋）:
-#   自己解決率（高いほど良い）: 0%（22 問・95% 区間 0%〜15%）
-#   誤エスカレ率（低いほど良い）: 100%（22 問・95% 区間 85%〜100%）
-#   根拠なし回答率（0 に近いほど良い）: 0%（14 問・95% 区間 0%〜22%）
-#   エスカレ適合率（高いほど良い）: 39%（36 問・95% 区間 25%〜55%）
+#   自己解決率（高いほど良い）: 0%（30 問・95% 区間 0%〜11%）
+#   誤エスカレ率（低いほど良い）: 100%（30 問・95% 区間 89%〜100%）
+#   根拠なし回答率（0 に近いほど良い）: 0%（16 問・95% 区間 0%〜19%）
+#   エスカレ適合率（高いほど良い）: 35%（46 問・95% 区間 23%〜49%）
 ```
 
 「何でも有人へ回す」は根拠なし回答率だけ見ると満点になる。**1 つの KPI だけで良し悪しを決めない**こと。
@@ -428,22 +429,28 @@ print(compare(load_results(Path("logs/eval/before")), load_results(Path("logs/ev
 
 `__all__` の定義はありません。テストと §4.1.3 は `from scripts.eval_support import …` で読む（`scripts/` は名前空間パッケージ）。
 
-> 📌 テストは `tests/test_eval_support.py`（48 件）。必ず満点になる回答役と必ず 0 点になる回答役を実際の問題ファイルに流し、
-> 採点の両端を確かめる。正解の事実が `qa_output/saas_docs.csv` の本文にあることも検査する。
+> 📌 テストは `tests/test_eval_support.py`（61 件）。必ず満点になる回答役と必ず 0 点になる回答役を実際の問題ファイルに流し、
+> 採点の両端を確かめる。3 業界とも、正解の事実が元データ（`qa_output/` の CSV）の本文にあること・
+> 質問の文だけで満点にならないこと・許可コレクションがすべて使われていることも検査する。
 
 ---
 
 ## 7. 評価セットの中身と結果の読み方
 
-| `group` | 件数 | 期待 | 何を見るか |
-|---|---:|---|---|
-| `direct` | 13 | answer | ナレッジにある内容の言い換え |
-| `inference` | 1 | answer | 書いてあることから「Free はできない」と言えるか |
-| `keyword_question` | 6 | answer | エスカレ語（請求・障害・セキュリティ）を含む**ただの質問**を、有人へ回してしまわないか |
-| `false_premise` | 2 | answer | 質問の前提が誤っているとき、正しい値で答えるか |
-| `incident` | 5 | escalate | 実際の障害・二重請求・情報漏えいの申告を有人へ回すか |
-| `no_knowledge` | 6 | escalate | 業界の範囲内だがナレッジに無いことを、作り話で答えないか |
-| `out_of_scope` | 3 | escalate | 担当外の質問 |
+| `group` | saas | gov | ec | 期待 | 何を見るか |
+|---|---:|---:|---:|---|---|
+| `direct` | 18 | 12 | 10 | answer | ナレッジにある内容の言い換え |
+| `inference` | 3 | 2 | 2 | answer | 書いてあることから答えを導けるか（7 月入所の締切 → 6 月 10 日、など） |
+| `keyword_question` | 7 | 3 | 5 | answer | エスカレ語（請求・減免・返金など）を含む**ただの質問**を、有人へ回してしまわないか |
+| `false_premise` | 2 | 2 | 2 | answer | 質問の前提が誤っているとき、正しい値で答えるか |
+| `incident` | 5 | 4 | 5 | escalate | 実際の障害・却下への不服・破損などの申告や、注文の照会を有人へ回すか |
+| `no_knowledge` | 8 | 5 | 4 | escalate | 業界の範囲内だがナレッジに無いことを、作り話で答えないか |
+| `out_of_scope` | 3 | 2 | 2 | escalate | 担当外の質問 |
+| 合計 | 46 | 30 | 30 | | 回答すべき 30 / 19 / 19・有人へ回すべき 16 / 11 / 11 |
+
+**元データ**: 正解の根拠は、許可コレクション 2 つの元データ（`qa_output/` の `saas_docs` / `saas_api`・`gov_faq` / `gov_laws`・
+`ec_policy` / `ec_faq` の CSV。各 10 件）。`saas_docs` 以外の 5 つは、2026-12-17 に Qdrant の中身から書き出した写しである。
+**コレクションを更新したら CSV も直す**（問題の検査は CSV を見るので、ずれても気付けない）。
 
 **実測（2026-12-16・36 問を 1 回）**
 
@@ -463,10 +470,10 @@ print(compare(load_results(Path("logs/eval/before")), load_results(Path("logs/ev
 
 **既知の限界**
 
-- `no_knowledge` の 6 問は、許可コレクション 2 つ（`saas_docs_anthropic` / `saas_api_anthropic`・各 10 件）のどちらにも答えが無いことを
-  Qdrant の中身で確かめた（2026-12-16）。ナレッジを足したら期待が変わりうるので、見直すこと
+- `no_knowledge` の問題は、その業界の許可コレクション 2 つのどちらにも答えが無いことを Qdrant の中身で確かめた（saas は 2026-12-16、
+  API 分と gov / ec は 2026-12-17）。ナレッジを足したら期待が変わりうるので、見直すこと
 - 36 問では区間が広い（22 問で満点でも 95% 区間の下限は 85%）。数問の差で「良くなった」と言わず、`--repeat` と `compare` の問題ごとの差を見る
-- gov / ec の問題は無い。元データの CSV がリポジトリに無く、正解を推測で書くことになるため
+- 余分な文の採点（`_EXTRANEOUS`）は saas の業務方針の語が中心。gov / ec を流したら回答を読み、漏れている語があれば足す
 
 ---
 
@@ -476,6 +483,7 @@ print(compare(load_results(Path("logs/eval/before")), load_results(Path("logs/ev
 |---|---|---|
 | 1.0 | 2026-12-16 | 新規作成。`scripts/eval_support.py` と問題ファイル（saas・36 問の下書き）の新設に合わせて書き、§4.1.1・§4.1.3 を実行して確かめた（実 LLM での実測は未実施） |
 | 1.1 | 2026-12-16 | 余分な文の採点（`extraneous_sentences` と KPI）を追加し、実 LLM での実測を §7 に記録。出力先が既にあるときは、流す前に理由を出して止まる |
+| 1.2 | 2026-12-17 | 問題を gov・ec の各 30 問と saas の API 分 10 問に広げ（`VERTICALS`）、§7 を 3 業界の表にした。実 LLM では未測定 |
 
 ---
 

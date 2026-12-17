@@ -1,6 +1,6 @@
 # core/support_agent.py - GRACE-Support コアサービス ドキュメント
 
-**Version 1.14** | 最終更新: 2026-12-16
+**Version 1.15** | 最終更新: 2026-12-17
 
 > **本書の位置づけ**: `backend/app/core/support_agent.py`（GRACE-Support のコアパイプライン（`run_support_agent_core`））の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -749,6 +749,7 @@ ConfirmFn     # type alias: Callable[[InterventionRequest], InterventionResponse
 | 1.12 | 2026-10-31 | ④ の強制エスカレ・⑥ のアクションの語を、0-(A) が書き直した回答用の質問文（`query`）ではなく原文（`original_query`）で照合するようにした |
 | 1.13 | 2026-11-11 | ④ と ⑤ の `_answer_gate` に ③ の `has_contradiction` を渡し、矛盾と判定された主張がある回答は `warning=True` にした（`tests/test_contradiction_marks_unconfirmed.py`） |
 | 1.14 | 2026-12-16 | `SupportResult.usage`（LLM のトークン・料金）と、実行ログの `[usage]` 行の追加に追随。§4.3 の一覧に抜けていた 0-(A) の 7 項目も実装に合わせて足した |
+| 1.15 | 2026-12-17 | LLM 代が上限（`config.cost.per_query_limit_usd`・$0.50）に達して途中で止めた実行は、④' の後で必ず有人へ回すようになった（`grace/docs/usage.md` §4.2） |
 
 ---
 

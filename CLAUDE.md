@@ -234,9 +234,10 @@ GRACE_E2E=1 GRACE_E2E_REPEAT=3 uv run --no-sync pytest tests/e2e -m e2e -rs   # 
 
 E2E は「壊れていないか」、評価は「良し悪し」を見る。プロンプト・モデル・しきい値・検索を変えたら、前後で流して比べる。
 詳細は `scripts/docs/eval_support.md`。LLM 代は両エージェントの結果の `usage` と実行ログの `[usage]` 行にも出る（`grace/usage.py`）。
+1 リクエストの上限は `config.cost.per_query_limit_usd`（Support $0.50）/ `per_review_limit_usd`（Review $3.00）。達したら Support は有人へ回し、Review は残りを判定せず打ち切る。
 
 ```bash
-PYTHONPATH=. python3 scripts/eval_support.py --check     # 問題ファイルの検査だけ（課金なし）
+PYTHONPATH=. python3 scripts/eval_support.py --check     # 問題ファイルの検査だけ（課金なし）。業界は --vertical saas / gov / ec
 PYTHONPATH=. python3 scripts/eval_support.py --limit 5   # ⚠️ 課金される。数問で費用を見てから全問を流す
 PYTHONPATH=. python3 scripts/eval_no_info_judge.py       # ⚠️ 課金（数セント）。④' 情報なし判定器だけ。NO_INFO_PROMPT を変えたら先にこれ
 ```

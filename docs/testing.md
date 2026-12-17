@@ -1,6 +1,6 @@
 # backend テストの地図 ドキュメント
 
-**Version 2.27** | 最終更新: 2026-12-16
+**Version 2.28** | 最終更新: 2026-12-17
 
 ---
 
@@ -332,7 +332,7 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | `test_keyword_gates_use_original_text.py` | ④ 強制エスカレ・⑥ アクションの語を、0-(A) が書き直した質問文ではなく原文で照合する（言い換えで語が消える／言い換えにだけ語が入る。3 件） |
 | `test_contradiction_marks_unconfirmed.py` | ④ 回答ゲート: 支持率が `notify_th` 以上でも、③ で矛盾と判定された主張があれば未確認の注記（`warning=True`）を付ける。escalate への倒し方は変えない（5 件） |
 | `test_final_evaluation_recovery.py` | ② の後の最終回答の評価（`LLMSelfEvaluator.evaluate_final`）: JSON の末尾が壊れていても（reason の後ろが `","}`）、2 つのスコアが読めれば使う。範囲外は丸め、スコアが欠ければこれまでどおり失敗（9 件） |
-| `test_eval_support.py` | `scripts/eval_support.py`（評価）の採点・集計・失敗の扱い。満点になる回答役と 0 点になる回答役で採点の両端を確かめ、問題の正解が `qa_output/saas_docs.csv` にあることも見る（48 件・LLM 不使用） |
+| `test_eval_support.py` | `scripts/eval_support.py`（評価）の採点・集計・失敗の扱い。満点になる回答役と 0 点になる回答役で採点の両端を確かめ、問題（saas / gov / ec）の正解が元データ（`qa_output/` の CSV）にあることも見る（61 件・LLM 不使用） |
 | `test_eval_no_info_judge.py` | `scripts/eval_no_info_judge.py`（④' 判定器だけの評価）の採点・ひな型の検査と、判定プロンプトの基準。評価問題の話題が判定例に入っていないことも見る（42 件・LLM 不使用） |
 | `test_no_info_judge.py` / `test_no_info_prediction.py` | ④' 情報なし回答検知 |
 | `test_vertical_scope.py` | 業界プロファイルによる検索スコープ限定 |
@@ -347,7 +347,7 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | テスト | 対象 |
 |---|---|
 | `test_jobs_generic.py` | **ジョブ基盤の汎用化（Support の既存挙動が変わらないことの回帰・18 件）** |
-| `test_usage_tracker.py` | LLM 使用量の計測（`grace/usage.py`）: 単価不明・再試行・失敗・別スレッドの分の記録、並行するジョブの分離、両コアの結果の `usage`（22 件） |
+| `test_usage_tracker.py` | LLM 使用量の計測（`grace/usage.py`）: 単価不明・再試行・失敗・別スレッドの分の記録、並行するジョブの分離、両コアの結果の `usage`、費用の上限（送らずに止める・Support は有人へ・Review は打ち切り）（38 件） |
 | `test_intervention_bridge.py` | HITL 承認の橋渡し（タイムアウト＝実行しない） |
 | `test_dry_run_skips_confirmation.py` | dry-run（副作用なし）では承認を求めない・副作用のあるバックエンドと属性の無いバックエンドは承認を経由する（2026-10-14 に grace_v2_local から移植） |
 | `test_job_logs.py` | ログ転送（スレッド絞り込み・level の参照カウント） |
@@ -459,3 +459,4 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | 2.25 | 2026-12-16 | §2 に `test_usage_tracker.py`（22 件）・`test_eval_support.py`（37 件）、§3 に評価スクリプトを追加 |
 | 2.26 | 2026-12-16 | `test_eval_support.py` が 48 件になった（余分な文の検出） |
 | 2.27 | 2026-12-16 | §2.2 に `test_eval_no_info_judge.py`（42 件）、§3 に判定器だけの評価を追加 |
+| 2.28 | 2026-12-17 | `test_usage_tracker.py` が 38 件（費用の上限）、`test_eval_support.py` が 61 件（gov / ec の問題ファイルの検査）になった。業界ナレッジ 5 コレクションの写しを `qa_output/` に追加 |

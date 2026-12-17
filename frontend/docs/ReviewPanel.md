@@ -1,6 +1,6 @@
 # ReviewPanel.tsx - 文書 → 指摘 パネル ドキュメント
 
-**Version 1.8** | 最終更新: 2026-10-12
+**Version 1.9** | 最終更新: 2026-12-17
 
 ---
 
@@ -594,3 +594,4 @@ class S,V,R,Go,Err,Fail,Stream,I,M,D,Sel default
 | 1.6 | 2026-10-03 | **結果が古いことを表示する。** `ReviewForm` の `onDocumentChange` で入力欄の文書を `draftDocument` に持ち、チェックした文書（`state.document`）と違えば警告（`role="status"`）を出して結果ブロックを薄くする（判定は `state/staleResult.ts`・vitest 6 件）。実測 2026-10-03: 例文ボタンで「OK 例」へ切り替えただけで実行せず、前回（表記漏れLP案）の結果を「OK 例が NG」と読み違えた |
 | 1.7 | 2026-10-10 | テストの所在を `backend/tests/` からリポジトリ直下の `tests/` へ移したのに追随（パス・コマンド・import の表記） |
 | 1.8 | 2026-10-12 | 実装と突き合わせ: §4.1 から 2026-09-23 に `App` へ移した「モデル選択肢・既定モデルの取得」の行を削除。v1.6 で足した `draftDocument`（`useState`）・`onDocumentChange`・`stale` を §3.1・子へ渡す props・コールバックの契約・§3.4・ツリー図へ反映（§6.2 にしか無かった）。§3.3 の「props を取らない」を `model` に訂正。行数 215 → 219。§5.2 に張り直しの注記。テスト件数を 2026-10-12 の `npx vitest run` の実測へ更新（`highlight` 13 → 18。`api/client.test.ts` を追加） |
+| 1.9 | 2026-12-17 | 打ち切りの警告に「費用の上限」を足した（LLM 代の上限でも打ち切るようになったため） |

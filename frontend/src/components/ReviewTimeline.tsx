@@ -26,7 +26,7 @@ function stepBadges(step: ReviewStepState): string[] {
   if (step.id === 'detect' && step.status === 'done') {
     if (typeof data.llm_calls === 'number') badges.push(`判定 ${data.llm_calls} 回`);
     if (typeof data.detected_raw === 'number') badges.push(`検出 ${data.detected_raw} 件`);
-    if (data.truncated === true) badges.push('⚠️ 呼び出し上限で打ち切り');
+    if (data.truncated === true) badges.push('⚠️ 判定を途中で打ち切り');
   }
   if (step.id === 'suppress' && step.status === 'done') {
     if (typeof data.suppressed === 'number') badges.push(`抑止 ${data.suppressed} 件`);

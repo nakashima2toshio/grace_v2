@@ -1,6 +1,6 @@
 # README_grace.md - grace/ ディレクトリ概要
 
-**Version 2.2** | 最終更新: 2026-12-16
+**Version 2.3** | 最終更新: 2026-12-17
 
 `grace/` パッケージの入口となる文書。ディレクトリの役割・設計の考え方・モジュール索引・使い方・公開 API をまとめる。
 文書を新しく書く／直す前に、まずここを見る。
@@ -205,14 +205,14 @@ class START,P1,P2,P3,P4,P5,MEM,DONE default
 | `intervention.py` | [`intervention.md`](./intervention.md) | E | 1651 | 1.11 | A・制御。HITL の振り分け・動的しきい値・確認フロー |
 | `replan.py` | [`replan.md`](./replan.md) | E | 1220 | 2.6 | A・制御。リプランの要否・戦略・新計画 |
 | `memory.py` | [`memory.md`](./memory.md) | E | 641 | 1.4 | A・学習。実行実績の JSONL と優先コレクション |
-| `config.py` | [`config.md`](./config.md) | E | 1090 | 1.20 | B。設定の一元管理 |
+| `config.py` | [`config.md`](./config.md) | E | 1092 | 1.21 | B。設定の一元管理 |
 | `schemas.py` | [`schemas.md`](./schemas.md) | E | 1381 | 2.5 | B。計画・結果・ReAct 観測の型 |
-| `llm_compat.py` | [`llm_compat.md`](./llm_compat.md) | E | 998 | 1.13 | B。genai 形式 → Anthropic `messages.create` の変換 |
-| `usage.py` | [`usage.md`](./usage.md) | E | 432 | 1.0 | B。LLM のトークン・料金・所要時間の記録と集計 |
+| `llm_compat.py` | [`llm_compat.md`](./llm_compat.md) | E | 999 | 1.14 | B。genai 形式 → Anthropic `messages.create` の変換 |
+| `usage.py` | [`usage.md`](./usage.md) | E | 500 | 1.1 | B。LLM のトークン・料金・所要時間の記録と集計、1 リクエストの費用の上限 |
 | （処理フロー） | [`grace_process_flow.md`](./grace_process_flow.md) | A | 452 | 4.3 | 1 クエリの処理の流れ・分岐・Support / Review での使われ方 |
 | （データフロー） | [`grace_data_flow.md`](./grace_data_flow.md) | A | 322 | 4.4 | 外部 API に渡るデータ・プロンプトの所在・実行メモリと較正ファイル |
 
-> 行数・Ver は `wc -l` と各文書の Version ヘッダーの実測値（2026-10-30。`llm_compat.md` と `usage.md` は 2026-12-16）。
+> 行数・Ver は `wc -l` と各文書の Version ヘッダーの実測値（2026-10-30。`config.md`・`llm_compat.md`・`usage.md` は 2026-12-17）。
 
 **A / B の線引きの根拠**（`grace/*.py` の import を AST で解析。2026-10-10 実測）:
 
@@ -512,3 +512,4 @@ PY
 | 2.0 | 2026-10-10 | **`README.md` を `README_grace.md` へ改称し、ディレクトリ概要に作り直した**（`a_cross_doc_md_format.md` §1.2 の構成）。(1) 旧 `grace.md`（設計思想・ReAct → Reflection → GRACE の経緯・5 段階の定義）を「概要 > 設計の考え方」へ統合し、`grace.md` を削除した。(2) 旧 `grace_core.md` の概要・モジュール役割サマリー・エクスポート・最小実行サンプルを §1・§2・§3 へ統合した（同書は `grace_process_flow.md` へ改称）。(3) 旧 §1 の解決済みの問題一覧・§2 の文書一覧・§3 の実装追随状況・§5 の残タスク・§6 の落とし穴は、§1 モジュール一覧と §5.1 保守の約束に要点を残して整理した。旧 §4 の検証スクリプトは、書式・Mermaid を `a_cross_doc_md_format.md` §10 に任せ、公開シンボルの網羅とリンク・アンカーの 2 本を §5.1 に残した（`backend/docs/docs_audit.md` が参照している）。(4) GRACE-Support / GRACE-Review のステップ × モジュール対応表は `grace_process_flow.md` §2.3 へ移した。(5) §2 使い方に Review 型（部品を直接呼ぶ）と学習する部品の準備の例を新設し、スタブで実行して出力を確かめた |
 | 2.1 | 2026-10-30 | §1 の索引の行数・Ver を実測し直した。GRACE-Support の ① を `Planner.create_plan_for_topic`（0-(A) の観点ごとの計画）、② を `execute(plan, allow_react=False)` にしたのに追随（責務の対応表・データフロー・5 段階の表） |
 | 2.2 | 2026-12-16 | `usage.py`（LLM 使用量の計測）の新設に追随。責務・構成図・索引・依存表に足した |
+| 2.3 | 2026-12-17 | `usage.py` の費用の上限に追随（索引の行数・Ver） |
