@@ -7,7 +7,7 @@ YAMLファイルと環境変数からの設定読み込み
 import logging
 import os
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 
 import yaml
 from pydantic import BaseModel, Field, PrivateAttr
@@ -55,6 +55,10 @@ logger = logging.getLogger(__name__)
 # 設定モデル定義
 # =============================================================================
 
+# 思考の深さ（API の `output_config.effort`）
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
+
+
 class LLMConfig(BaseModel):
     """LLM設定（本プロジェクトは Anthropic を使用）"""
     provider: str = "anthropic"
@@ -82,6 +86,12 @@ class LLMConfig(BaseModel):
     heavy_model: str = ""
     # 論理層で拡張思考に使うトークン予算（0=無効）。有効化すると温度指定は無視される。
     heavy_thinking_budget_tokens: int = 0
+    # 思考の深さ（effort）を用途ごとに決める。**思考を無効化できないモデル**
+    # （config.py::ModelConfig.ALWAYS_THINKING_MODELS。既定モデルを含む）でだけ効く。
+    # 上げると思考ぶんの出力トークン（＝費用と待ち時間）が増えるので、評価で比べてから上げる。
+    reasoning_effort: Effort = "low"       # 回答生成（ReasoningTool）
+    groundedness_effort: Effort = "low"    # 根拠検証（GroundednessVerifier。Support / Review 共用）
+    detect_effort: Effort = "low"          # Review ③ Detect（違反の判定と指摘文）
     temperature: float = 0.7
     max_tokens: int = 4096
     timeout: int = 30
@@ -565,6 +575,13 @@ def heavy_thinking_budget(config: Any) -> int:
         return max(0, int(getattr(llm, "heavy_thinking_budget_tokens", 0) or 0))
     except (TypeError, ValueError):
         return 0
+
+
+def llm_effort(config: Any, name: str) -> Optional[str]:
+    """`config.llm.<name>` の effort。設定が無ければ None（`llm_compat` の既定 low になる）。"""
+    value = getattr(getattr(config, "llm", None), name, None)
+    # テストの MagicMock は何を聞いても属性を返すので、文字列であることを確かめる
+    return value if isinstance(value, str) and value else None
 
 
 # =============================================================================

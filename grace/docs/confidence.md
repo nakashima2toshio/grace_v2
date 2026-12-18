@@ -1,6 +1,6 @@
 # confidence.py - 信頼度計算システム ドキュメント
 
-**Version 2.14** | 最終更新: 2026-12-09
+**Version 2.15** | 最終更新: 2026-12-18
 
 ---
 
@@ -1874,8 +1874,8 @@ class ConfidenceThresholds(BaseModel):
 ### 5.5 プロンプト全文
 
 `grace/confidence.py` の定数をそのまま書き出した（2026-10-10。`{...}` は実行時に埋め込まれる）。いずれも `llm_compat.py` 経由で
-Anthropic に送られ、JSON を求めるもの（`FINAL_EVAL_PROMPT` / `PROMPT` / `evaluate_with_factors`）には JSON のシステム指示と
-応答スキーマの JSON Schema が付く。
+Anthropic に送られ、`FINAL_EVAL_PROMPT` と `PROMPT` は応答スキーマを Structured Outputs で渡し、スキーマの無い
+`evaluate_with_factors` には JSON のシステム指示が付く（[`llm_compat.md`](./llm_compat.md) §5.5）。
 
 **`LLMSelfEvaluator.FINAL_EVAL_PROMPT`**（最終評価。自己評価と網羅度を 1 回で取る）:
 
@@ -2088,6 +2088,7 @@ __all__ = [
 | 2.12 | 2026-10-10 | §4.1 使用例を処理パターン 4 通り（ヒューリスティックの採点と介入レベル・LLM の採点・最終回答の評価と根拠検証・集約と一致度）に書き直し、LLM と Embedding をスタブにして実行して出力を確かめた。旧 4.1.2 は未定義の `step_scores` を使っていて動かなかった。旧 `confidence_calibration.md` の使用例は `grace_process_flow.md` §2.2 のブレンドの式へ移した |
 | 2.13 | 2026-10-30 | `ConfidenceFactors.search_score_is_similarity` を追記。`llm_calculate` の検索スコアによる上書きは類似度（rag_search）のときだけになったのに追随し、§4.1.2 の例に引数を足して、LLM をスタブにして両方の出力を確かめた |
 | 2.14 | 2026-12-09 | `evaluate_final` が末尾の壊れた JSON（reason の後ろが `","}` で終わる）から `self_eval_score` / `coverage_score` を拾うようにした（`_recover_final_evaluation`）。拾えないときも応答の先頭 300 字をログに残す。IPO の Process と使用例を追記し、使用例は LLM をスタブにして出力を確かめた |
+| 2.15 | 2026-12-18 | 根拠検証が `llm.groundedness_effort` を渡すようになったことと、§5.5 の送り方の説明を Structured Outputs に合わせた |
 
 ---
 

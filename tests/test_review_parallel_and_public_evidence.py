@@ -77,7 +77,11 @@ class TestParallelJudging:
         )
 
     def test_detect_calls_overlap(self, review_stub, monkeypatch):
-        """2 件以上の detect が同時に走ること（直列なら Barrier が解けず失敗）。"""
+        """2 件目以降の detect が同時に走ること（直列なら Barrier が解けず失敗）。
+
+        先頭の 1 件は、共通の指示文のキャッシュを作るために単独で先に送る
+        （`test_structured_cache_effort.py`）。
+        """
         monkeypatch.setenv("GRACE_REVIEW_WORKERS", "4")
         barrier = threading.Barrier(2, timeout=5)
         lock = threading.Lock()
@@ -87,7 +91,7 @@ class TestParallelJudging:
             with lock:
                 waiting[0] += 1
                 mine = waiting[0]
-            if mine <= 2:  # 先頭 2 件だけ待ち合わせる（直列だとタイムアウトする）
+            if mine in (2, 3):  # 2・3 件目だけ待ち合わせる（直列だとタイムアウトする）
                 barrier.wait()
             return self._always_violates(text, rule, evidence)
 

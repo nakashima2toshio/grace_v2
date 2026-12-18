@@ -1,6 +1,6 @@
 # grace_data_flow.md - grace/ データフロー
 
-**Version 4.5** | 最終更新: 2026-12-17
+**Version 4.6** | 最終更新: 2026-12-18
 
 GRACE を 1 クエリ動かしたときに、**どんなデータがどこからどこへ渡り、どこに残るか**をまとめる。
 外部 API（Anthropic・Gemini Embedding・Qdrant・Web）に渡るもの、プロンプトの所在、
@@ -166,7 +166,10 @@ class Q,PLAN,VEC,HITS,PROMPT,ANS,EVAL,RES,JL,CJ default
 | genai 側（`config` のキー） | Anthropic 側 | 変換の規則 |
 |---|---|---|
 | `contents` | `messages=[{"role": "user", "content": ...}]` | 文字列でなければ `str()` |
-| `response_mime_type="application/json"` / `response_schema` | `system` | 「厳密な JSON ジェネレーター」の指示と、`response_schema` の JSON Schema を付ける。返答は `_strip_to_json` でコードフェンスや前後の文を落とす |
+| `response_schema`（Pydantic モデル） | `output_config.format` | Structured Outputs。全項目を必須にしたスキーマを渡し、形式は API が守らせる |
+| `response_mime_type="application/json"` だけ | `system` | 「厳密な JSON ジェネレーター」の指示を付ける。返答は `_strip_to_json` でコードフェンスや前後の文を落とす |
+| `cache_prefix` | `content` の 1 ブロック目＋`cache_control` | 本文の共通の先頭部分を分けて、API 側でキャッシュさせる（Review ③ Detect） |
+| `effort` | `output_config.effort` | 思考を無効化できないモデルだけ。無指定は `low` |
 | `max_output_tokens` | `max_tokens` | 未指定は 2048 |
 | `thinking_budget_tokens` | `thinking` | 指定があるときだけ思考を有効にする（`adaptive` か `enabled`＋`budget_tokens`。モデル世代による）。無いときは `{"type": "disabled"}`。思考を無効化できないモデル（既定の `claude-sonnet-5-5`）は `thinking` を送らず `output_config={"effort": "low"}`、`max_tokens` を 4096 以上にする |
 | `temperature` | `temperature` | 思考が無効で、かつ温度を受け付けるモデルのときだけ送る |
@@ -321,3 +324,4 @@ extract_keywords("Python の歴史を教えて")
 | 4.3 | 2026-10-15 | §3.3 実行メモリを実装に追随: キーワード抽出をひらがな区切りに変えたこと（例と格納行を新しい値に）、照合は `query` から抽出し直すこと、重なり 0 件は全体集計へ倒さず `[]` になること。`best_collection` の戻り値は rag_search を「絞る」のではなく「先頭に置く」（他のコレクションも検索される）と是正 |
 | 4.4 | 2026-10-30 | §2 に `PlanStep.web_query` / `required` と `ExecutionResult.web_searches` を足し、§3.4 から削除した複雑度推定のプロンプト（`COMPLEXITY_ESTIMATION_PROMPT`）の行を外した。計画生成のプロンプトを使う場面（§3.2 の注記・§3.4）をリプラン・`force_llm_plan` に直し、§3.2 に 0-(A) の呼び出しと観点ごとの発行を書き足した |
 | 4.5 | 2026-12-17 | RAG 検索の横断（`used_collections`）に追随 |
+| 4.6 | 2026-12-18 | §3 の変換表を Structured Outputs・プロンプトキャッシュ・effort に合わせた |

@@ -1,6 +1,6 @@
 # core/review_gates.py - 文書レビューの判定・抑止ロジック ドキュメント
 
-**Version 1.8** | 最終更新: 2026-12-17
+**Version 1.9** | 最終更新: 2026-12-18
 
 > **本書の位置づけ**: `backend/app/core/review_gates.py`（Review の判定ロジック（二段判定・抑止・救済・重大度））の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -488,7 +488,7 @@ def create_violation_detector(
 | 項目 | 内容 |
 |------|------|
 | **Input** | `text: str`（セグメント本文）, `rule: RuleItem`, `evidence: str`（規程本文） |
-| **Process** | 1. ルールの条文・判定基準・根拠をプロンプトへ埋め込む<br>2. 構造化出力で `DetectVerdict` を得る<br>3. 例外・パース失敗は `None` |
+| **Process** | 1. ルールの条文・判定基準・根拠をプロンプトへ埋め込む<br>2. Structured Outputs で `DetectVerdict` を得る。ルールや文書によらない指示文（先頭部分）は `cache_prefix` で API 側にキャッシュさせ、思考の深さは `llm.detect_effort`<br>3. 例外・パース失敗は `None` |
 | **Output** | `Optional[DetectVerdict]`: `None` は**判定失敗**（呼び出し側は指摘を残す） |
 
 **戻り値例**:
@@ -906,6 +906,7 @@ from backend.app.core.review_gates import (
 | 1.6 | 2026-10-12 | backend/docs/ の横断文書の廃止（2026-10-12）に追随し、参照先を backend/app/docs/README_app.md・backend/app/api/docs/README_api.md・backend/app/core/docs/core_process_flow.md などへ付け替えた |
 | 1.7 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
 | 1.8 | 2026-12-17 | `_mask_excludes` が金額の末尾の「0円」も伏せるようにしたのに追随（keihyo-08 が「4,980円」に誤って当たっていた） |
+| 1.9 | 2026-12-18 | ③ Detect の共通の指示文をプロンプトキャッシュの対象にし、`detect_effort` を渡すようにした（送る文面は変えていない） |
 
 ---
 

@@ -1,6 +1,6 @@
 # README_backend_app.md - backend/app/ ディレクトリ概要
 
-**Version 1.5** | 最終更新: 2026-10-14
+**Version 1.6** | 最終更新: 2026-12-18
 
 `backend/app/` の入口となる文書。FastAPI の起動口（`main.py`）と、API の入出力の型（`schemas.py`）を置く。
 ルーター（`api/`）とパイプライン本体・ジョブ基盤（`core/`）は**別のディレクトリ**で、それぞれの `docs/` に README がある。
@@ -279,9 +279,12 @@ def detect_model(config) -> str:  # config.llm.model → 無ければ ModelConfi
 - **Haiku 5.5** は `ALWAYS_THINKING_MODELS` に入れない（effort high 以下なら `{"type": "disabled"}` を受け付ける）。thinking を省略すると
   思考が既定で ON になり `max_tokens` を食うので、`{"type": "disabled"}` を明示する。同じ文章でトークン数が約 30% 増える。
 - Haiku 4.5・Sonnet 4.6 はどの表にも載らず、従来どおり `{"type": "disabled"}` ＋ `temperature` で送る。
-- **effort は現在すべて `low` 固定**で、呼び出しごとの調整は**未実装・要評価**。JSON を返す数ステップの推論（Groundedness・③ Detect）は
-  `low` だと事前に思考せず精度が落ちうるため、適応型思考にしてプロンプト末尾へ `Think the problem through before you answer.` を足すか
-  effort を上げる案がある。Sonnet 5.5 には最も低い思考設定 `{"type": "between_tools"}` もあるが、使っていない。
+- **effort は用途ごとに設定できる**（2026-12-18〜。`grace/config.py::LLMConfig` の `reasoning_effort` / `groundedness_effort` / `detect_effort`）。
+  既定は 3 つとも `low`。回答生成と根拠検証を `medium` にして 5 問を比べたところ、正解数は同じで費用だけ約 7% 増えた。
+  ただし `low` でも 5 / 5 正解の問題なので、難しい問題で差が出るかは分かっていない。
+  Sonnet 5.5 には最も低い思考設定 `{"type": "between_tools"}` もあるが、使っていない。
+- JSON は **Structured Outputs**（`output_config.format`）で受け取る。Review ③ Detect の共通の指示文は**プロンプトキャッシュ**を使う
+  （`grace/docs/llm_compat.md` §5.5・§5.6）。
 - `grace/llm_compat.py` は `stop_reason` の `refusal` を `LLMRefusalError`、JSON 応答の `max_tokens` 打ち切りを（1 回再試行のうえ）
   `LLMTruncatedError` にする。
 
@@ -348,3 +351,4 @@ PYTHONPATH=. .venv/bin/python -m pytest tests/test_api.py tests/test_model_selec
 | 1.3 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
 | 1.4 | 2026-10-14 | 直下 config.yml（読み手ゼロ）の削除に追随し、モデル名の解決経路を 4 本とした |
 | 1.5 | 2026-10-14 | 既定モデル名を config.py::ModelConfig（DEFAULT_MODEL / LIGHT_MODEL）の 1 か所にまとめたのに追随 |
+| 1.6 | 2026-12-18 | §4.3.3 を用途別の effort・Structured Outputs・プロンプトキャッシュに合わせた |

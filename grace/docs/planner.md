@@ -1,6 +1,6 @@
 # planner.py - GRACE 計画生成エージェント ドキュメント
 
-**Version 3.19** | 最終更新: 2026-10-30
+**Version 3.20** | 最終更新: 2026-12-18
 
 ---
 
@@ -1201,7 +1201,7 @@ IMPORTANT: Ensure the output is a valid, complete JSON object. Do not truncate t
 ```
 
 送るときは `response_mime_type="application/json"`・`response_schema=ExecutionPlan` を付けるので、`llm_compat.py` が
-JSON のシステム指示と `ExecutionPlan` の JSON Schema を足す（[`llm_compat.md`](./llm_compat.md) §5）。
+`ExecutionPlan` のスキーマを Structured Outputs（`output_config.format`）として送る（[`llm_compat.md`](./llm_compat.md) §5）。
 
 ---
 
@@ -1250,6 +1250,7 @@ __all__ = [
 | 3.17 | 2026-10-15 | `_get_available_collections()` を `RAGSearchTool.search_candidates()` 経由にし、LLM 計画のプロンプトに除外対象・次元違いのコレクションを出さないようにした（Qdrant に繋がらないときは `search_priority` ではなく `[]`）。`_create_fallback_plan()` が wikipedia 系を先頭に固定するのをやめた（除外リストを素通りしていた）。`_stamp_llm_plan()` を新設し、LLM 計画（`_finalize_plan`・`refine_plan`）の `created_at` の補完と `timeout_seconds` の設定値への統一を入れた。`_finalize_plan` の概要に残っていた「検証エラーは警告のみ」を実装（`repair_plan_dependencies` で除去）に是正。§2.2・§2.3・付録の依存関係から `qdrant-client` / `services.qdrant_service` を外し `grace.tools` を追加。使用例は Qdrant をスタブにして実行し、出力を確かめた |
 | 3.18 | 2026-10-22 | `is_ambiguous_query()` が「その件」等を見つけただけで曖昧と判定していたのを、最初に出てくる位置より前に具体的な手がかりが無いときに限った（複数行の入力で 1 行目に対象を書いても ask_user 計画になり、RAG が呼ばれなかった）。手がかりの判定を `_has_concrete_clue()` に切り出した。§4.3 の使用例は実行して出力を確かめた |
 | 3.19 | 2026-10-30 | 0-(A) 質問の整理につないだ変更を反映。`create_plan_for_topic()`（観点ごとの `rag_search`・`required` の `web_search`・依存の無い `reasoning`）を追加。`create_plan()` はリプラン用にし、補足（`context_hints`）か `force_llm_plan` があれば LLM 計画、無ければルールベース計画。`_ensure_internal_search()` / `_rag_search_enabled()` を追記。削除した `is_ambiguous_query` / `_create_clarification_plan`（10-22）と `estimate_complexity` / `estimate_complexity_with_llm` / `_should_use_llm_plan` / `_LLM_PLAN_MARKERS` / `_COMPLEXITY_FACTORS` / `COMPLEXITY_ESTIMATION_PROMPT`・設定 3 項目（10-29）の記述を外し、計画生成プロンプトの全文を実装に合わせた。§4.1 を 4 パターンに組み直し、4.1.1・4.1.4 はそのまま、4.1.3 は LLM をスタブにして実行し出力を確かめた |
+| 3.20 | 2026-12-18 | §5 の送り方の説明を Structured Outputs に合わせた |
 
 ---
 

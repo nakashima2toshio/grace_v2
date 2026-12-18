@@ -1,6 +1,6 @@
 # llm_compat.py - GRACE LLM 互換クライアント ドキュメント
 
-**Version 1.14** | 最終更新: 2026-12-17
+**Version 1.15** | 最終更新: 2026-12-18
 
 ---
 
@@ -39,7 +39,8 @@ Embedding（`client.models.embed_content`）は Gemini（`gemini-embedding-001`�
 
 - genai 互換インターフェース（`.models.generate_content`）を保ったまま Anthropic Claude へ橋渡しする
 - `types.GenerateContentConfig` から temperature / max_output_tokens / response_mime_type / response_schema を抽出し Anthropic API パラメータへ変換する
-- JSON 出力要求時にシステム指示・スキーマヒントを付与し、応答から純粋な JSON 本体を抽出する
+- JSON 出力を Structured Outputs（スキーマあり）かシステム指示（スキーマなし）で求める
+- 共通の指示文のプロンプトキャッシュと、思考の深さ（effort）を送る
 - genai 互換のレスポンスオブジェクト（`.text` / `.parsed` / `.usage_metadata`）を構築する
 - config のプロバイダー設定に応じて Gemini クライアントと Anthropic 互換クライアントを切り替えるファクトリを提供する
 
@@ -49,9 +50,10 @@ Embedding（`client.models.embed_content`）は Gemini（`gemini-embedding-001`�
 |---|------|--------------|------|
 | 1 | genai 互換インターフェースの提供 | `llm_compat.py` | `AnthropicGenaiClient` / `_AnthropicModels` が `.models.generate_content` を実装 |
 | 2 | 設定変換（config → Anthropic パラメータ） | `llm_compat.py` | `_extract_config()` が必要キーを抽出 |
-| 3 | JSON 出力の補助 | `llm_compat.py` | `_schema_hint()` / `_strip_to_json()` がスキーマ提示と JSON 抽出を担当 |
-| 4 | genai 互換レスポンスの構築 | `llm_compat.py` | `_GenaiCompatResponse` / `_UsageMetadata` |
-| 5 | プロバイダー切り替えファクトリ | `llm_compat.py` | `create_chat_client()` が Gemini / Anthropic を分岐 |
+| 3 | JSON 出力 | `llm_compat.py` | `_output_schema()`（Structured Outputs）/ `_strip_to_json()`（スキーマ無しのときの抽出） |
+| 4 | キャッシュと effort | `llm_compat.py` | `_user_content()` / `config` の `cache_prefix`・`effort`（§5.6・§5.7） |
+| 5 | genai 互換レスポンスの構築 | `llm_compat.py` | `_GenaiCompatResponse` / `_UsageMetadata` |
+| 6 | プロバイダー切り替えファクトリ | `llm_compat.py` | `create_chat_client()` が Gemini / Anthropic を分岐 |
 
 ### 主要機能一覧
 
@@ -68,7 +70,8 @@ Embedding（`client.models.embed_content`）は Gemini（`gemini-embedding-001`�
 | `LLMRefusalError` / `LLMTruncatedError` | 拒否（`stop_reason=="refusal"`）／JSON 応答の `max_tokens` 打ち切りを表す例外 |
 | `create_chat_client()` | config に応じて Gemini / Anthropic 互換クライアントを返すファクトリ |
 | `_extract_config()` | GenerateContentConfig から設定を抽出 |
-| `_schema_hint()` | response_schema から JSON Schema ヒントを生成 |
+| `_strict_schema()` / `_output_schema()` | Pydantic モデルを Structured Outputs のスキーマへ変換（全項目を必須にする） |
+| `_user_content()` | 共通の先頭部分をキャッシュ対象のブロックに分ける |
 | `_strip_to_json()` | Markdown フェンス等を除去し JSON 本体を抽出 |
 | `_stop_category()` | 拒否応答の `stop_details.category` を取り出す（`LLMRefusalError` に載せる） |
 
@@ -151,7 +154,8 @@ flowchart TB
 
     subgraph HELPER["内部ヘルパー"]
         EXC["_extract_config()"]
-        SH["_schema_hint()"]
+        SH["_output_schema() / _strict_schema()"]
+        UC["_user_content()"]
         STJ["_strip_to_json()"]
     end
 
@@ -167,12 +171,13 @@ flowchart TB
     AMODELS --> GEN
     GEN --> EXC
     GEN --> SH
+    GEN --> UC
     GEN --> STJ
     GEN --> RESP
     RESP --> USAGE
 classDef default fill:#000,stroke:#fff,color:#fff
 classDef subgraphStyle fill:#1a1a1a,stroke:#fff,color:#fff
-class GEMP,DEFM,CCC,ACLIENT,ENSURE,AMODELS,GEN,EXC,SH,STJ,RESP,USAGE default
+class GEMP,DEFM,CCC,ACLIENT,ENSURE,AMODELS,GEN,EXC,SH,UC,STJ,RESP,USAGE default
 style CONST fill:#1a1a1a,stroke:#fff,color:#fff
 style FACTORY fill:#1a1a1a,stroke:#fff,color:#fff
 style CLIENTCLS fill:#1a1a1a,stroke:#fff,color:#fff
@@ -184,9 +189,9 @@ style RESPONSE fill:#1a1a1a,stroke:#fff,color:#fff
 
 | ライブラリ | バージョン | 用途 |
 |-----------|-----------|------|
-| `anthropic` | - | Anthropic Claude API クライアント（遅延 import） |
+| `anthropic` | 0.96 以上 | Anthropic Claude API クライアントと `transform_schema`（遅延 import） |
 | `google-genai` | - | Gemini プロバイダー利用時のクライアント（遅延 import） |
-| `json`（標準） | - | JSON Schema 生成・JSON 本体抽出 |
+| `functools`（標準） | - | 変換したスキーマの使い回し（`lru_cache`） |
 | `logging`（標準） | - | ロガー取得 |
 
 ### 2.3 内部依存モジュール
@@ -251,7 +256,9 @@ style RESPONSE fill:#1a1a1a,stroke:#fff,color:#fff
 |-------|------|
 | `_extract_config(config)` | GenerateContentConfig から設定キーを抽出 |
 | `_thinking_budget(requested, max_tokens)` | **拡張思考の budget を正規化**（0 / None / 不正値は無効。有効時は API 下限まで引き上げ） |
-| `_schema_hint(response_schema)` | response_schema から JSON Schema ヒント文字列を生成 |
+| `_strict_schema(node)` | 全項目を必須にし、`default` / `title` を落とす |
+| `_output_schema(model_class)` | Pydantic モデルを Structured Outputs のスキーマへ変換 |
+| `_user_content(prompt, cache_prefix)` | 共通の先頭部分をキャッシュ対象のブロックに分ける |
 | `_strip_to_json(text)` | Markdown フェンス・散文を除去し JSON 本体を抽出 |
 | `_stop_category(message)` | 応答の `stop_details.category` を返す（無い・文字列でなければ `None`） |
 
@@ -267,7 +274,7 @@ grace の LLM 呼び出しは、すべて genai 形式の `client.models.generat
 | 処理パターン | 呼び方 | 向いている場面 | 例 |
 |---|---|---|---|
 | テキストを生成する | `create_chat_client(config).models.generate_content(model=..., contents=...)` | 回答・要約などの自由文 | 4.1.1 |
-| JSON で受け取る | `config={"response_mime_type": "application/json", "response_schema": Model}` | 計画・評価・根拠検証などの構造化出力 | 4.1.2 |
+| JSON で受け取る | `config={"response_schema": Model}` | 計画・評価・根拠検証などの構造化出力 | 4.1.2 |
 | 拒否・打ち切りを扱う | `LLMRefusalError` / `LLMTruncatedError` を捕まえる | 「本文が空の成功」「途中で切れた JSON」を見逃さない | 4.1.3 |
 | プロバイダを切り替える | `config.llm.provider` を `anthropic` / `gemini` にする | 既定は Anthropic。未知の名前は `ValueError` | 4.1.4 |
 
@@ -299,7 +306,7 @@ print(response.usage_metadata.prompt_token_count, response.usage_metadata.candid
 # 10 5
 ```
 
-> ⚠️ **思考を無効にできないモデル（既定の `claude-sonnet-5-5`）には `temperature` を送らない**。代わりに `output_config={"effort": "low"}` を付け、
+> ⚠️ **思考を無効にできないモデル（既定の `claude-sonnet-5-5`）には `temperature` を送らない**。代わりに `output_config={"effort": "low"}`（既定。§5.7）を付け、
 > `max_tokens` を 4096 以上に広げる（思考が本文の取り分を食わないように）。どのモデルがどの送り方かは `config.py::ModelConfig` の 3 つの表で決まる（§5.3）。
 
 #### 4.1.2 JSON で受け取る（構造化出力）
@@ -320,12 +327,11 @@ client = create_chat_client(get_config())
 response = client.models.generate_content(
     contents="次の回答が質問に答えているかを 0〜1 で採点してください。質問: … 回答: …",
     config={
-        "response_mime_type": "application/json",   # → JSON だけを返すシステム指示を付ける
-        "response_schema": Score,                    # → その JSON Schema もシステム指示に入れる
+        "response_schema": Score,   # → Structured Outputs。形式は API が守らせる
         "max_output_tokens": 512,
     },
 )
-parsed = Score.model_validate_json(response.text)   # コードフェンスや前後の文は除去済み
+parsed = Score.model_validate_json(response.text)   # 0〜1 の範囲はここで検証する
 print(parsed.score, parsed.reason)
 ```
 
@@ -546,7 +552,7 @@ def generate_content(
 | 項目 | 内容 |
 |------|------|
 | **Input** | `model: Optional[str] = None`, `contents: Any = None`, `config: Any = None`, `**_kwargs` |
-| **Process** | 1. `_extract_config(config)` で設定抽出、model 未指定なら既定モデル<br>2. contents を文字列化<br>3. response_mime_type=="application/json" または response_schema 有で JSON 要求と判定し system 指示・スキーマヒントを付与<br>4. max_tokens（未指定時 2048）・temperature を組み立て `messages.create` を呼ぶ<br>5. content の text ブロックを連結<br>6. JSON 要求時は `_strip_to_json` で JSON 本体を抽出<br>7. usage から `_UsageMetadata` を構築<br>**停止理由（v1.7）**: `stop_reason=="refusal"` → `LLMRefusalError`（カテゴリ付き）。`"max_tokens"` かつ JSON 要求 → `max_tokens` を倍（モデル上限まで）にして 1 回だけ再試行し、なお打ち切られたら `LLMTruncatedError`（本文が有効な JSON に見えても失敗扱い）。自由文の `max_tokens` は警告ログのみで本文を返す |
+| **Process** | 1. `_extract_config(config)` で設定抽出、model 未指定なら既定モデル<br>2. contents を文字列化<br>3. `response_schema` が Pydantic モデルなら `output_config.format`、`response_mime_type` だけなら system 指示を付ける（§5.5）<br>4. `cache_prefix` があれば `_user_content` で本文を分け、max_tokens（未指定時 2048）・temperature・effort を組み立て `messages.create` を呼ぶ<br>5. content の text ブロックを連結<br>6. スキーマ無しの JSON 要求だけ `_strip_to_json` で JSON 本体を抽出<br>7. usage から `_UsageMetadata` を構築<br>**停止理由（v1.7）**: `stop_reason=="refusal"` → `LLMRefusalError`（カテゴリ付き）。`"max_tokens"` かつ JSON 要求 → `max_tokens` を倍（モデル上限まで）にして 1 回だけ再試行し、なお打ち切られたら `LLMTruncatedError`（本文が有効な JSON に見えても失敗扱い）。自由文の `max_tokens` は警告ログのみで本文を返す |
 | **Output** | `_GenaiCompatResponse`: `.text` / `.parsed`(None) / `.usage_metadata` |
 
 **戻り値例**:
@@ -690,7 +696,7 @@ print(response.text)
 
 #### `_extract_config`
 
-**概要**: `types.GenerateContentConfig` から temperature / max_output_tokens / response_mime_type / response_schema を辞書に取り出す。
+**概要**: `types.GenerateContentConfig` から temperature / max_output_tokens / response_mime_type / response_schema / thinking_budget_tokens / effort / cache_prefix を辞書に取り出す。
 
 ```python
 def _extract_config(config: Any) -> dict[str, Any]
@@ -703,7 +709,7 @@ def _extract_config(config: Any) -> dict[str, Any]
 | 項目 | 内容 |
 |------|------|
 | **Input** | `config: Any` |
-| **Process** | 1. config が None なら空辞書を返す<br>2. 4 つのキーを `getattr(config, key, None)` で抽出 |
+| **Process** | 1. config が None なら空辞書を返す<br>2. 7 つのキーを、dict なら `get`、それ以外は `getattr(config, key, None)` で抽出 |
 | **Output** | `dict[str, Any]`: 抽出した設定 |
 
 **戻り値例**:
@@ -712,7 +718,10 @@ def _extract_config(config: Any) -> dict[str, Any]
     "temperature": 0.0,
     "max_output_tokens": 1024,
     "response_mime_type": "application/json",
-    "response_schema": None
+    "response_schema": None,
+    "thinking_budget_tokens": None,
+    "effort": "low",
+    "cache_prefix": None
 }
 ```
 
@@ -722,34 +731,92 @@ cfg = _extract_config(config)
 max_tokens = cfg.get("max_output_tokens") or 2048
 ```
 
-#### `_schema_hint`
+#### `_strict_schema`
 
-**概要**: response_schema が Pydantic モデルクラスの場合、その JSON Schema を文字列化して返す。
+**概要**: JSON Schema の全項目を必須にし、既定値（`default`）と `title` を落とす。
 
 ```python
-def _schema_hint(response_schema: Any) -> str
+def _strict_schema(node: Any) -> Any
 ```
 
 | パラメータ | 型 | デフォルト | 説明 |
 |------------|------|-----------|------|
-| `response_schema` | Any | - | Pydantic モデルクラス等（None 可） |
+| `node` | Any | - | `model_json_schema()` の戻り（再帰で各部分にも適用） |
 
 | 項目 | 内容 |
 |------|------|
-| **Input** | `response_schema: Any` |
-| **Process** | 1. None なら空文字列<br>2. `model_json_schema` が callable なら `json.dumps(...)`<br>3. 失敗時・非対応時は空文字列 |
-| **Output** | `str`: JSON Schema 文字列、または空文字列 |
+| **Input** | `node: Any` |
+| **Process** | 1. list / dict を再帰でたどる<br>2. `default` と `title` を落とす（`properties` / `$defs` の直下は項目名・型名なので落とさない）<br>3. `properties` があれば `required` に全項目を入れる |
+| **Output** | `Any`: 変換後のスキーマ（元は変えない） |
 
-**戻り値例**:
-```python
-'{"properties": {"answer": {"type": "string"}}, "required": ["answer"], "type": "object"}'
-```
+> ⚠️ **省略可のまま渡さない理由。** `DetectVerdict.violates` の既定は False なので、モデルが項目を省くと**違反が「違反なし」になる**。
+> 全項目が必須なら、出力の順番もスキーマどおりに固定される（API は必須の項目を先に出す）。
 
 ```python
 # 使用例
-hint = _schema_hint(MyPydanticModel)
-if hint:
-    system_parts.append(f"出力は次の JSON Schema に厳密に従ってください:\n{hint}")
+from backend.app.core.review_gates import DetectVerdict
+from grace.llm_compat import _strict_schema
+
+print(_strict_schema(DetectVerdict.model_json_schema())["required"])
+# ['violates', 'message', 'suggestion', 'excerpt']
+```
+
+#### `_output_schema`
+
+**概要**: Pydantic モデルを Structured Outputs（`output_config.format`）のスキーマへ変換する。結果は型ごとに使い回す（`lru_cache`）。
+
+```python
+@lru_cache(maxsize=None)
+def _output_schema(model_class: Any) -> dict[str, Any]
+```
+
+| パラメータ | 型 | デフォルト | 説明 |
+|------------|------|-----------|------|
+| `model_class` | Any | - | Pydantic モデルクラス |
+
+| 項目 | 内容 |
+|------|------|
+| **Input** | `model_class: Any` |
+| **Process** | 1. `model_json_schema()` を `_strict_schema` に通す<br>2. anthropic SDK の `transform_schema` で API が受け付ける形にする（`minimum` / `maxLength` 等は説明文へ移る） |
+| **Output** | `dict[str, Any]`: `additionalProperties: false` のスキーマ |
+
+> 📝 範囲や長さの制約は**強制されない**（説明文になるだけ）。検証は従来どおり呼び出し側の `model_validate_json` が行う。
+
+```python
+# 使用例
+from backend.app.core.review_gates import DetectVerdict
+from grace.llm_compat import _output_schema
+
+schema = _output_schema(DetectVerdict)
+print(schema["additionalProperties"], list(schema["properties"]))
+# False ['violates', 'message', 'suggestion', 'excerpt']
+```
+
+#### `_user_content`
+
+**概要**: user メッセージの `content` を作る。`cache_prefix` があれば、そこまでをプロンプトキャッシュの対象にする。
+
+```python
+def _user_content(prompt: str, cache_prefix: Any) -> Any
+```
+
+| パラメータ | 型 | デフォルト | 説明 |
+|------------|------|-----------|------|
+| `prompt` | str | - | 送る本文の全体 |
+| `cache_prefix` | Any | - | 呼び出しをまたいで変わらない先頭部分（無ければ None） |
+
+| 項目 | 内容 |
+|------|------|
+| **Input** | `prompt: str`, `cache_prefix: Any` |
+| **Process** | 1. `cache_prefix` が空なら `prompt` をそのまま返す<br>2. `prompt` の先頭と一致しない・残りが空なら、警告を出してそのまま返す<br>3. 先頭（`cache_control` つき）と残りの 2 ブロックに分ける。**本文は 1 文字も変わらない** |
+| **Output** | `str` または `list[dict]` |
+
+```python
+# 使用例
+from grace.llm_compat import _user_content
+
+print(_user_content("共通の指示。質問A", "共通の指示。"))
+# [{'type': 'text', 'text': '共通の指示。', 'cache_control': {'type': 'ephemeral'}}, {'type': 'text', 'text': '質問A'}]
 ```
 
 #### `_strip_to_json`
@@ -882,7 +949,7 @@ _ALWAYS_THINKING_MIN_TOKENS = 4096
 | `_ALWAYS_THINKING_MIN_TOKENS` | `4096` | 思考を無効化できないモデル（`config.py::ModelConfig.ALWAYS_THINKING_MODELS`）で確保する `max_tokens` の下限 |
 
 これらのモデルは `{"type": "disabled"}` を送ると 400 になるため、`generate_content` は「思考なし」の代わりに
-`output_config={"effort": "low"}` を送り、`max_tokens = max(要求値, _ALWAYS_THINKING_MIN_TOKENS)` に広げます。
+`output_config.effort`（既定 `low`。§5.7）を送り、`max_tokens = max(要求値, _ALWAYS_THINKING_MIN_TOKENS)` に広げます（`low` 以外は下限を 2 倍）。
 
 > ⚠️ **なぜ下限が要るか。** これらのモデルでは `max_tokens` が「思考 + 本文」の**合計**上限になる。
 > `max_output_tokens: 10` のような短い呼び出し（YES / NO 判定など）をそのまま渡すと、
@@ -896,20 +963,42 @@ _ALWAYS_THINKING_MIN_TOKENS = 4096
 | `ANTHROPIC_BASE_URL` | Anthropic ベース URL（任意） |
 
 
-### 5.5 JSON を求めるときのシステム指示
+### 5.5 JSON を求めるときの送り方
 
-`generate_content` の `config` に `response_mime_type="application/json"` か `response_schema` があると、次のシステム指示を付ける
-（`_AnthropicModels.generate_content`。2026-10-10 に最終評価の呼び出しで実際に送られた文面）。`response_schema` が Pydantic モデルなら、
-2 段落目にその JSON Schema（`model_json_schema()` を JSON にした 1 行）が入る。
+| `config` | 送り方 | 返答 |
+|---|---|---|
+| `response_schema` に Pydantic モデル | Structured Outputs（`output_config.format`）。形式は API が守らせる。文章での指示は付けない | JSON そのものなので、そのまま返す |
+| `response_mime_type="application/json"` だけ（`evaluate_with_factors`） | 下のシステム指示を付ける | `_strip_to_json` でコードフェンスや前後の文を落とす |
 
 ```text
 あなたは厳密な JSON ジェネレーターです。出力は有効な JSON オブジェクト 1 個のみとし、Markdown のコードブロックや説明文を一切含めないでください。
-
-出力は次の JSON Schema に厳密に従ってください:
-{response_schema の JSON Schema}
 ```
 
-返答は `_strip_to_json` で Markdown のコードフェンスや前後の文を落としてから返す（呼び出し側が `model_validate_json` / `json.loads` するため）。
+- 対象は 6 つの型: `ExecutionPlan` / `AgentThought` / `GroundednessResponse` / `FinalEvaluationResult` / `RefinedQuestion` / `DetectVerdict`。
+  2026-12-18 に実 API が 6 つとも受け付けることを確かめた（`scripts/eval_batch.sh` が評価の前に毎回確かめる）。
+- スキーマを文章で渡していたときより、入力が 1 回あたり約 240 トークン増える（Review 189 回の実測の平均）。
+- 拒否（`refusal`）と `max_tokens` の打ち切りでは、Structured Outputs でも形式は保証されない。どちらも例外にする（§4.1.3）。
+
+### 5.6 プロンプトキャッシュ（`cache_prefix`）
+
+`config["cache_prefix"]` に「呼び出しをまたいで変わらない先頭部分」を渡すと、そこまでを API 側に保存して使い回す。
+
+| 項目 | 値 |
+|---|---|
+| 使っている所 | Review ③ Detect の指示文（[`review_gates.md`](../../backend/app/core/docs/review_gates.md)） |
+| 保存される時間 | 5 分（使うたびに延びる） |
+| 最小の長さ | 512 トークン（Sonnet 5.5 / Haiku 5.5）。短いとエラーにならずに効かない |
+| 料金 | 書き込み 1.25 倍、読み取り 0.05 倍（Sonnet 5.5。`config.py::ModelConfig` の `CACHE_*`） |
+| 効いたかの確認 | 結果の `usage.cache_read_tokens`（0 なら効いていない） |
+
+> ⚠️ 1 文字でも違えば効かず、エラーにもならない。`cache_prefix` に日付・ルール・文書ごとの値を入れないこと。
+> 保存は 1 件目の応答が始まってから使えるので、並列に送る側は先頭の 1 件だけ先に送る（Review は `_detect_after_warmup`）。
+
+### 5.7 思考の深さ（`effort`）
+
+思考を無効化できないモデルにだけ送る。`config["effort"]` が無ければ `_DEFAULT_EFFORT`（`"low"`）。用途ごとの値は
+`grace/config.py::LLMConfig` の `reasoning_effort` / `groundedness_effort` / `detect_effort` で決める（[`config.md`](./config.md) §5）。
+`low` 以外のときは思考が増えるので、`max_tokens` の下限を 2 倍（8192）にする。
 
 ---
 
@@ -950,6 +1039,7 @@ from .llm_compat import create_chat_client
 | 1.12 | 2026-10-14 | 既定モデル名を config.py::ModelConfig（DEFAULT_MODEL / LIGHT_MODEL）の 1 か所にまとめたのに追随 |
 | 1.13 | 2026-12-16 | LLM の使用量の記録（`grace/usage.py`）に追随。`_AnthropicModels._create` を追加し、`AnthropicGenaiClient` / `_AnthropicModels` に `usage_tracker` を足した |
 | 1.14 | 2026-12-17 | `_create` が送信の直前に LLM 代の上限を確かめるようになったのに追随 |
+| 1.15 | 2026-12-18 | Structured Outputs（`_output_schema` / `_strict_schema`。`_schema_hint` は削除）・プロンプトキャッシュ（`_user_content`・`cache_prefix`）・用途別の effort に追随。§5.5 を書き直し、§5.6・§5.7 を追加 |
 
 ---
 
@@ -969,7 +1059,7 @@ flowchart LR
     end
 
     subgraph STDLIB["標準ライブラリ"]
-        JSONLIB["json"]
+        JSONLIB["functools"]
         LOGLIB["logging"]
     end
 

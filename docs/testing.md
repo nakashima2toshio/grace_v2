@@ -1,6 +1,6 @@
 # backend テストの地図 ドキュメント
 
-**Version 2.29** | 最終更新: 2026-12-17
+**Version 2.30** | 最終更新: 2026-12-18
 
 ---
 
@@ -349,6 +349,7 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 |---|---|
 | `test_jobs_generic.py` | **ジョブ基盤の汎用化（Support の既存挙動が変わらないことの回帰・18 件）** |
 | `test_usage_tracker.py` | LLM 使用量の計測（`grace/usage.py`）: 単価不明・再試行・失敗・別スレッドの分の記録、並行するジョブの分離、両コアの結果の `usage`、費用の上限（送らずに止める・Support は有人へ・Review は打ち切り）（38 件） |
+| `test_structured_cache_effort.py` | `grace/llm_compat.py` の送り方: 応答スキーマ 6 種は全項目が必須（省略されて「違反なし」にならない）、キャッシュする指示文が全ルールで同じ、Review ③ の先頭 1 件だけ先に送る、effort の既定と上書き |
 | `test_intervention_bridge.py` | HITL 承認の橋渡し（タイムアウト＝実行しない） |
 | `test_dry_run_skips_confirmation.py` | dry-run（副作用なし）では承認を求めない・副作用のあるバックエンドと属性の無いバックエンドは承認を経由する（2026-10-14 に grace_v2_local から移植） |
 | `test_job_logs.py` | ログ転送（スレッド絞り込み・level の参照カウント） |
@@ -462,3 +463,4 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | 2.27 | 2026-12-16 | §2.2 に `test_eval_no_info_judge.py`（42 件）、§3 に判定器だけの評価を追加 |
 | 2.28 | 2026-12-17 | `test_usage_tracker.py` が 38 件（費用の上限）、`test_eval_support.py` が 61 件（gov / ec の問題ファイルの検査）になった。業界ナレッジ 5 コレクションの写しを `qa_output/` に追加 |
 | 2.29 | 2026-12-17 | §2.2 に `test_eval_review.py`（55 件）、§3 に Review の評価を追加。`test_review_ground_sources.py` の文書に「初回無料」を足した（金額の「0円」の誤った一致に頼っていた） |
+| 2.30 | 2026-12-18 | §2.2 に `test_structured_cache_effort.py`（30 件）を追加。`test_review_parallel_and_public_evidence.py` の同時実行の確認を 2 件目以降に変えた |

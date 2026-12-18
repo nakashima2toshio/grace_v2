@@ -49,6 +49,11 @@ llm:
   heavy_model: ""
   # 論理層の拡張思考トークン予算（0=無効）。heavy_model 未設定時は無視される。
   heavy_thinking_budget_tokens: 0
+  # 思考の深さ（low / medium / high / xhigh / max）。思考を無効化できないモデル
+  # （config.py::ModelConfig.ALWAYS_THINKING_MODELS）でだけ効く。上げると費用と待ち時間が増える。
+  reasoning_effort: "low"      # 回答生成
+  groundedness_effort: "low"   # 根拠検証（Support / Review 共用）
+  detect_effort: "low"         # Review ③ Detect
   temperature: 0.7
   max_tokens: 4096
   timeout: 30

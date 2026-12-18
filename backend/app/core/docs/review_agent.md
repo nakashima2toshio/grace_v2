@@ -1,6 +1,6 @@
 # core/review_agent.py - GRACE-Review コアパイプライン ドキュメント
 
-**Version 1.13** | 最終更新: 2026-12-17
+**Version 1.14** | 最終更新: 2026-12-18
 
 > **本書の位置づけ**: `backend/app/core/review_agent.py`（GRACE-Review のコアパイプライン（`run_review_agent_core`））の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -809,7 +809,12 @@ REVIEW_STEP_IDS = (
 | 定数・関数 | 既定 | 環境変数 | 不正値・範囲外のとき |
 |---|---|---|---|
 | `DEFAULT_JUDGE_WORKERS` / `_judge_workers()` | `4` | `GRACE_REVIEW_WORKERS` | 数値でない・空 → 既定の `4`。0 以下 → `1`（完全に直列） |
+| `CACHE_WARMUP_TIMEOUT` | `10.0` 秒 | — | 定数（環境変数では変えられない）。下の説明を参照 |
 | `DEFAULT_WEB_TIMEOUT` / `_web_timeout()` | `5.0` 秒 | `GRACE_REVIEW_WEB_TIMEOUT` | 数値でない・空・0 以下 → 既定の `5.0`（無制限にしない） |
+
+> 💡 **③ Detect は先頭の 1 件だけ先に送る**（`_detect_after_warmup`）。共通の指示文のキャッシュは 1 件目の応答が始まってから使えるので、
+> 同時に送ると並列数ぶんだけ割高な書き込みになる。残りは 1 件目の応答か `CACHE_WARMUP_TIMEOUT` の早いほうまで待つ。
+> 2026-12-18 の実測で、1 本あたりの費用は $0.043 → $0.019、時間は 6.0 秒 → 5.9 秒（[`eval_review.md`](../../../../scripts/docs/eval_review.md) §7）。
 
 ```python
 import os
@@ -935,6 +940,7 @@ else:
 | 1.11 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
 | 1.12 | 2026-12-16 | `ReviewResult.usage`（LLM のトークン・料金）と、実行ログの `[usage]` 行の追加に追随 |
 | 1.13 | 2026-12-17 | LLM 代の上限（`per_review_limit_usd`）で残りの判定をやめ、`truncated` にするようになったのに追随 |
+| 1.14 | 2026-12-18 | ③ Detect の先頭の 1 件だけを先に送り、残りがプロンプトキャッシュを使えるようにした（§5.4・`CACHE_WARMUP_TIMEOUT`） |
 
 ---
 
