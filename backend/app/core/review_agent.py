@@ -34,6 +34,7 @@ from __future__ import annotations
 import copy
 import os
 import re
+import threading
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -104,6 +105,11 @@ RETRIEVE_LIMIT = 5           # ② の判定単位あたり取得件数
 # ③ Detect + ④ Ground を並列に走らせるワーカー数（環境変数 GRACE_REVIEW_WORKERS で上書き）。
 # 1 にすると従来どおり完全に直列。上げすぎると API のレート制限に当たる。
 DEFAULT_JUDGE_WORKERS = 4
+
+# ③ Detect の 1 件目の応答を、残りの判定が待つ時間の上限（秒）。
+# 共通の指示文のキャッシュは**1 件目の応答が始まってから**使えるようになる。同時に送ると
+# 並列数ぶんだけ作り直しになり、割高な書き込み料金がかかる。遅いときは待たずに進める。
+CACHE_WARMUP_TIMEOUT = 10.0
 
 # ⑥ Web 裏取りの待ち時間の上限（秒。環境変数 GRACE_REVIEW_WEB_TIMEOUT で上書き）。
 # 裏取りは判定を変えない補助なので、遅い検索のために全体を待たせない。
@@ -662,6 +668,18 @@ def run_review_agent_core(
     truncated = seg_truncated
 
     document_context = _document_context(document, document_title)
+    cache_ready = threading.Event()   # 最初の ③ Detect が終わったら立つ（CACHE_WARMUP_TIMEOUT）
+
+    def _detect_after_warmup(job: "_Job", evidence: str, context: str):
+        """③ Detect。先頭の 1 件だけ先に送り、残りは共通の指示文のキャッシュができてから送る。"""
+        first = job is jobs[0]
+        if not first:
+            cache_ready.wait(CACHE_WARMUP_TIMEOUT)
+        try:
+            return detect(job.target.text, job.rule, evidence, context=context)
+        finally:
+            if first:
+                cache_ready.set()
 
     def _judge(job: "_Job") -> "_Judged":
         """③ Detect + ④ Ground の LLM 呼び出し部分（**共有状態に触らない**）。
@@ -686,7 +704,7 @@ def run_review_agent_core(
         # 段落単位の判定には文書全体の文脈（題名・冒頭）を添える。文書全体で判定する
         # ルールは本文そのものが文書全体なので要らない（`_document_context`）。
         context = "" if target.kind == "document" else document_context
-        verdict = detect(target.text, rule, evidence, context=context)
+        verdict = _detect_after_warmup(job, evidence, context)
         verdict, fact_note = _apply_missing_fact(rule, document, verdict)
         if verdict is None and usage.limited:   # 並列の他の判定が、この直前に上限へ達した
             return _Judged(job, None, None, None, skipped=True)

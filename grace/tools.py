@@ -27,6 +27,7 @@ from .config import (
     GraceConfig,
     get_config,
     heavy_thinking_budget,
+    llm_effort,
     resolve_heavy_model,
 )
 from .llm_compat import create_chat_client
@@ -880,6 +881,7 @@ class ReasoningTool(BaseTool):
                     "max_output_tokens": self.config.llm.max_tokens,
                     # M-1: 論理層の拡張思考（heavy_model 設定時のみ有効。既定 0=無効）
                     "thinking_budget_tokens": heavy_thinking_budget(self.config),
+                    "effort": llm_effort(self.config, "reasoning_effort"),
                 }
             )
 

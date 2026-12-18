@@ -23,9 +23,9 @@ Embedding（`client.models.embed_content`）は Gemini を継続利用するた�
 
 from __future__ import annotations
 
-import json
 import logging
 import time
+from functools import lru_cache
 from typing import Any, Optional
 
 from config import ModelConfig
@@ -53,6 +53,9 @@ _MIN_THINKING_BUDGET = 1024
 # `max_output_tokens: 10` のような短い呼び出しをそのまま渡すと思考だけで使い切り、
 # 本文が空になる。
 _ALWAYS_THINKING_MIN_TOKENS = 4096
+
+# 思考を無効化できないモデルの既定の effort。呼び出し側が `config["effort"]` で上書きできる。
+_DEFAULT_EFFORT = "low"
 
 
 class LLMRefusalError(RuntimeError):
@@ -127,7 +130,7 @@ def _extract_config(config: Any) -> dict[str, Any]:
         return {}
     out: dict[str, Any] = {}
     for key in ("temperature", "max_output_tokens", "response_mime_type",
-                "response_schema", "thinking_budget_tokens"):
+                "response_schema", "thinking_budget_tokens", "effort", "cache_prefix"):
         if isinstance(config, dict):
             out[key] = config.get(key)
         else:
@@ -135,18 +138,59 @@ def _extract_config(config: Any) -> dict[str, Any]:
     return out
 
 
-def _schema_hint(response_schema: Any) -> str:
-    """response_schema から JSON スキーマのヒント文字列を生成する。"""
-    if response_schema is None:
-        return ""
-    # Pydantic モデルクラスの場合は JSON Schema を埋め込む
-    model_json_schema = getattr(response_schema, "model_json_schema", None)
-    if callable(model_json_schema):
-        try:
-            return json.dumps(model_json_schema(), ensure_ascii=False)
-        except Exception:  # pragma: no cover - スキーマ生成失敗は無視
-            return ""
-    return ""
+def _strict_schema(node: Any) -> Any:
+    """JSON Schema の全項目を必須にし、既定値（`default`）と `title` を落とす。
+
+    ⚠️ **省略可のまま渡すと、省略された項目が既定値で埋まる。** `DetectVerdict.violates` の
+    既定は False なので、モデルが省くと違反が「違反なし」になり、誰も気付けない。
+    全項目が必須なら出力の順番もスキーマどおりに固定される（必須の項目が先に出る仕様のため）。
+    """
+    if isinstance(node, list):
+        return [_strict_schema(v) for v in node]
+    if not isinstance(node, dict):
+        return node
+    out: dict[str, Any] = {}
+    for key, value in node.items():
+        if key in ("default", "title"):
+            continue
+        if key in ("properties", "$defs"):
+            # この下のキーは項目名・型名。`title` という名前の項目を落とさないよう分けて扱う
+            out[key] = {name: _strict_schema(child) for name, child in value.items()}
+        else:
+            out[key] = _strict_schema(value)
+    if "properties" in out:
+        out["required"] = list(out["properties"])
+    return out
+
+
+@lru_cache(maxsize=None)
+def _output_schema(model_class: Any) -> dict[str, Any]:
+    """Pydantic モデルを Structured Outputs（`output_config.format`）のスキーマへ変換する。
+
+    API が受け付けない制約（`minimum` / `maxLength` 等）は SDK の `transform_schema` が説明文へ移す。
+    強制はされないので、範囲の検証は従来どおり呼び出し側の `model_validate_json` が行う。
+    """
+    from anthropic import transform_schema
+
+    return transform_schema(_strict_schema(model_class.model_json_schema()))
+
+
+def _user_content(prompt: str, cache_prefix: Any) -> Any:
+    """user メッセージの content。`cache_prefix` があれば、そこまでをキャッシュ対象にする。
+
+    本文は変えず、共通の先頭部分とそれ以降の 2 ブロックに分けるだけである。
+    先頭が 1 文字でも違えば効かないので、一致しないときは分けずに送る。
+    """
+    if not isinstance(cache_prefix, str) or not cache_prefix:
+        return prompt
+    rest = prompt[len(cache_prefix):]
+    if not prompt.startswith(cache_prefix) or not rest:
+        logger.warning("cache_prefix がプロンプトの先頭と一致しないため、キャッシュを使いません")
+        return prompt
+    return [
+        {"type": "text", "text": cache_prefix, "cache_control": {"type": "ephemeral"}},
+        {"type": "text", "text": rest},
+    ]
 
 
 def _strip_to_json(text: str) -> str:
@@ -215,21 +259,20 @@ class _AnthropicModels:
         # contents は GRACE 本体では常に str。念のため文字列化する。
         prompt = contents if isinstance(contents, str) else str(contents)
 
-        # JSON 出力が要求されている場合（mime or schema）はシステム指示を付与
-        want_json = bool(cfg.get("response_mime_type") == "application/json"
-                         or cfg.get("response_schema") is not None)
+        # JSON 出力の要求は 2 通り。
+        #   - response_schema（Pydantic モデル）あり: Structured Outputs。形式は API が守らせる
+        #   - response_mime_type だけ            : スキーマが無いので、文章で頼んで JSON を取り出す
+        schema_class = cfg.get("response_schema")
+        structured = callable(getattr(schema_class, "model_json_schema", None))
+        want_json = structured or cfg.get("response_mime_type") == "application/json"
 
-        system_parts: list[str] = []
-        if want_json:
-            system_parts.append(
+        system_prompt = None
+        if want_json and not structured:
+            system_prompt = (
                 "あなたは厳密な JSON ジェネレーターです。"
                 "出力は有効な JSON オブジェクト 1 個のみとし、"
                 "Markdown のコードブロックや説明文を一切含めないでください。"
             )
-            hint = _schema_hint(cfg.get("response_schema"))
-            if hint:
-                system_parts.append(f"出力は次の JSON Schema に厳密に従ってください:\n{hint}")
-        system_prompt = "\n\n".join(system_parts) if system_parts else None
 
         # Anthropic は max_tokens 必須。genai の max_output_tokens を流用し、
         # 未指定時は十分な既定値を確保する。
@@ -239,10 +282,17 @@ class _AnthropicModels:
         kwargs: dict[str, Any] = {
             "model": model_name,
             "max_tokens": max_tokens,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": [
+                {"role": "user", "content": _user_content(prompt, cfg.get("cache_prefix"))}
+            ],
         }
         if system_prompt:
             kwargs["system"] = system_prompt
+        output_config: dict[str, Any] = {}
+        if structured:
+            output_config["format"] = {
+                "type": "json_schema", "schema": _output_schema(schema_class),
+            }
 
         # --- 拡張思考（extended thinking）の明示制御 ---------------------------
         # 一部のモデル（ADAPTIVE_THINKING_MODELS）は thinking が **既定で有効**で、
@@ -257,7 +307,7 @@ class _AnthropicModels:
         #   - どの表にも無いモデル          : enabled + budget_tokens / disabled。temperature 可
         #   - ADAPTIVE_THINKING_MODELS      : adaptive / disabled。temperature は 400
         #   - ALWAYS_THINKING_MODELS        : 思考は無効化できない（disabled も 400）。
-        #                                     thinking を省略し、effort=low で思考を抑える
+        #                                     thinking を省略し、effort（既定 low）で思考を抑える
         budget = _thinking_budget(cfg.get("thinking_budget_tokens"), max_tokens)
         if budget:
             if ModelConfig.uses_adaptive_thinking(model_name):
@@ -269,12 +319,17 @@ class _AnthropicModels:
             kwargs["max_tokens"] = max(max_tokens, budget + _MIN_TEXT_TOKENS)
         elif ModelConfig.thinking_always_on(model_name):
             # 「思考なし」の代わりに最小の effort で走らせ、本文の取り分を確保する。
-            kwargs["output_config"] = {"effort": "low"}
-            kwargs["max_tokens"] = max(max_tokens, _ALWAYS_THINKING_MIN_TOKENS)
+            # effort を上げた呼び出しは思考が増えるので、下限も倍にする。
+            effort = cfg.get("effort") or _DEFAULT_EFFORT
+            output_config["effort"] = effort
+            floor = _ALWAYS_THINKING_MIN_TOKENS * (1 if effort == _DEFAULT_EFFORT else 2)
+            kwargs["max_tokens"] = max(max_tokens, floor)
         else:
             kwargs["thinking"] = {"type": "disabled"}
             if temperature is not None and ModelConfig.supports_temperature(model_name):
                 kwargs["temperature"] = float(temperature)
+        if output_config:
+            kwargs["output_config"] = output_config
 
         message = self._create(kwargs)
 
@@ -317,10 +372,10 @@ class _AnthropicModels:
                 text_parts.append(block_text)
         text = "".join(text_parts)
 
-        # JSON モード時は呼び出し側が response.text を直接 model_validate_json /
-        # json.loads するため、Markdown コードフェンスや前後の散文を除去して
-        # 純粋な JSON 本体のみを返す。
-        if want_json and text:
+        # スキーマ無しの JSON は、呼び出し側が response.text を直接 json.loads するので、
+        # Markdown コードフェンスや前後の散文を除去して JSON 本体だけを返す。
+        # （Structured Outputs の応答は JSON そのものなので触らない）
+        if want_json and not structured and text:
             text = _strip_to_json(text)
 
         usage = getattr(message, "usage", None)

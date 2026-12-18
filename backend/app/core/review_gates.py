@@ -218,6 +218,7 @@ def create_violation_detector(
     判定できない場合（API エラー・スキーマ不一致）は None を返し、呼び出し側が
     安全側（指摘として残し `review_required`）に倒す。
     """
+    from grace.config import llm_effort
     from grace.llm_compat import create_chat_client
 
     client = create_chat_client(config)
@@ -235,7 +236,9 @@ def create_violation_detector(
             "読み取るためだけに使うこと。ここにだけ書かれている内容を指摘しないこと。\n"
             f"{context}\n\n"
         ) if context else ""
-        prompt = (
+        # ルール・文書によらず同じ部分。API 側でキャッシュさせる（`cache_prefix`）ので、
+        # ⚠️ ここにルールや文書ごとに変わる値を入れないこと（入れると毎回作り直しになる）。
+        instructions = (
             "あなたは広告表示のコンプライアンス担当です。"
             "次の【対象テキスト】が【ルール】に抵触するかを判定してください。\n\n"
             "判定の原則:\n"
@@ -283,6 +286,9 @@ def create_violation_detector(
             "- ⚠️ **法令が定める既定値どおりの表示を法令違反として指摘しないこと。**"
             "【規程】が定める社内基準と法定の既定値は別物である。\n"
             f"{addendum}\n\n"
+        )
+        prompt = (
+            f"{instructions}"
             f"# ルール\n{rule.title}（{rule.law} {rule.article}）\n\n"
             f"# 判定基準\n{rule.description}\n\n"
             f"# 規程\n{evidence}\n\n"
@@ -298,6 +304,8 @@ def create_violation_detector(
                     "response_schema": DetectVerdict,
                     "temperature": 0.0,
                     "max_output_tokens": 512,
+                    "cache_prefix": instructions,
+                    "effort": llm_effort(config, "detect_effort"),
                 },
             )
             if not response or not response.text:

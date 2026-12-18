@@ -18,7 +18,13 @@ from pydantic import BaseModel, Field, ValidationError
 
 from helper.helper_embedding import separate_contents
 
-from .config import GraceConfig, get_config, heavy_thinking_budget, resolve_heavy_model
+from .config import (
+    GraceConfig,
+    get_config,
+    heavy_thinking_budget,
+    llm_effort,
+    resolve_heavy_model,
+)
 from .llm_compat import create_chat_client
 
 logger = logging.getLogger(__name__)
@@ -1129,6 +1135,7 @@ reason は 1 文・80 字以内で簡潔に書いてください。
                     "max_output_tokens": 1024,
                     # M-1: 論理層の拡張思考（heavy_model 設定時のみ有効。既定 0=無効）
                     "thinking_budget_tokens": heavy_thinking_budget(self.config),
+                    "effort": llm_effort(self.config, "groundedness_effort"),
                 },
             )
             if not response or not response.text:
