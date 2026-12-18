@@ -1,6 +1,6 @@
 # tools.py - ツール定義モジュール ドキュメント
 
-**Version 3.15** | 最終更新: 2026-12-17
+**Version 3.16** | 最終更新: 2026-12-18
 
 ---
 
@@ -1687,6 +1687,7 @@ result = registry.execute("reasoning", query="...", sources=[...])
 | `llm.provider` | `"anthropic"` | LLM プロバイダー |
 | `llm.model` | `"claude-sonnet-5-5"` | ReasoningTool が使用するモデル |
 | `llm.temperature` | `0.7` | 生成温度 |
+| `llm.reasoning_effort` | `"low"` | 回答生成の思考の深さ（思考を無効化できないモデルだけ） |
 | `llm.max_tokens` | `4096` | 最大出力トークン |
 | `qdrant.url` | `"http://localhost:6333"` | Qdrant 接続先 |
 | `qdrant.search_priority` | `["wikipedia_ja", "livedoor", "cc_news", "japanese_text"]` | コレクション探索の優先順位 |
@@ -1880,6 +1881,7 @@ __all__ = [
 | 3.13 | 2026-11-03 | `search_candidates()` が、名指し（`collection`）のうち**いま検索できないもの**（Qdrant に無い・次元違い・空）を外すようにした（`_drop_unsearchable_named`）。実行メモリが、消えたコレクション（実測: `saas_docs_anthropic`）を推し続け、毎回 `RAGツールエラー`（ERROR）を出して Mac の E2E `test_saas_outage_is_escalated_by_keyword` が落ちていた。`restrict_to_collection` の指定は外さない。`tests/test_missing_collection_not_searched.py`。使用例の出力を現在の `excluded_collections`（livedoor だけ）で実行した値に直し、消えたコレクションを名指しする例を足した |
 | 3.14 | 2026-12-16 | §5.4 の構成ルールに 8（不要な断りを書かない）を追加。実測で、回答に「業務方針では…が求められています」「【参照情報】が添付されておらず」が漏れていた |
 | 3.15 | 2026-12-17 | `RAGSearchTool.execute` が一次ヒットで検索をやめず、全コレクションを検索してスコア順に混ぜるようにした（`docs/performance_levers.md` の P-03b）。`confidence_factors` に `used_collections` を追加 |
+| 3.16 | 2026-12-18 | `ReasoningTool` が `llm.reasoning_effort` を渡すようになったのに追随 |
 
 ---
 

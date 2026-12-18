@@ -1,6 +1,6 @@
 # start_planner.md - 画面の入力から planner が計画を作るまでの呼び出し階層
 
-**Version 1.2** | 最終更新: 2026-10-30
+**Version 1.3** | 最終更新: 2026-12-18
 
 ---
 
@@ -259,7 +259,7 @@ class CORE,A,REP,CP,B,C,FB,ENS default
 | フォールバック | `_create_fallback_plan` | 呼ばない | 使わない | `best_collection` | 【B】と同じ形（complexity 0.5） |
 
 - 【A】【B】とフォールバックの `rag_search` には `fallback="web_search"` が付く。どの経路でも、ステップの `timeout_seconds` は `planner.step_timeout_seconds`（既定 30）になる。
-- 【C】の LLM 呼び出しは `grace/llm_compat.py::AnthropicGenaiClient` を通る。`response_schema=ExecutionPlan` は、JSON スキーマのヒントとしてシステム指示に入る（API のネイティブな構造化出力ではない）。
+- 【C】の LLM 呼び出しは `grace/llm_compat.py::AnthropicGenaiClient` を通る。`response_schema=ExecutionPlan` は Structured Outputs（`output_config.format`）として送る。
 - 【A】の計画は `executor.execute(plan, allow_react=False)` で実行する（観点ごとに決めた検索文を ReAct に決め直させない）。
 
 ---
@@ -395,3 +395,4 @@ uv run --no-sync python -m tests.usage.usage_planner
 | 1.0 | 2026-10-17 | 初版作成。`./run_dev.sh` の画面入力から `Planner.create_plan` が計画を作り、画面へ戻るまでの呼び出し階層を、master `57050f0` のコードを追ってまとめた |
 | 1.1 | 2026-10-22 | 曖昧クエリの判定（`is_ambiguous_query`）が「あの件」等の手前に対象があれば曖昧としなくなったのに追随 |
 | 1.2 | 2026-10-30 | 0-(A) を `question_refiner.refine_question`（LLM で話題 → 観点に整理）に、① を `create_plan_for_topic`（観点ごとの計画）にしたのに追随して §2・§3・§4・§5・§6・§7 を書き直した（曖昧判定・複雑度の推定・`_LLM_PLAN_MARKERS` による振り分けは削除済み）。`tests/usage/usage_planner.py` を新しい経路に書き換え、実行した出力を §7.2 に載せた |
+| 1.3 | 2026-12-18 | 【C】の応答形式を Structured Outputs に合わせた |

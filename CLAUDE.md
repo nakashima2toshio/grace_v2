@@ -240,7 +240,7 @@ E2E は「壊れていないか」、評価は「良し悪し」を見る。プ�
 PYTHONPATH=. python3 scripts/eval_support.py --check     # 問題ファイルの検査だけ（課金なし）。業界は --vertical saas / gov / ec
 PYTHONPATH=. python3 scripts/eval_support.py --limit 5   # ⚠️ 課金される。数問で費用を見てから全問を流す
 PYTHONPATH=. python3 scripts/eval_no_info_judge.py       # ⚠️ 課金（数セント）。④' 情報なし判定器だけ。NO_INFO_PROMPT を変えたら先にこれ
-PYTHONPATH=. python3 scripts/eval_review.py --check      # GRACE-Review の評価（広告文 22 本）。--check は課金なし、全本は約 $1（scripts/docs/eval_review.md）
+PYTHONPATH=. python3 scripts/eval_review.py --check      # GRACE-Review の評価（広告文 22 本）。--check は課金なし、全本は約 $0.4（scripts/docs/eval_review.md）
 ```
 
 > `pyproject.toml` に `pythonpath` 指定は無い。CI は素の `pytest` を使うので
@@ -359,7 +359,7 @@ PYTHONPATH=. python3 scripts/eval_review.py --check      # GRACE-Review の評�
 > ⚠️ **Sonnet 5.5 は `stop_reason` も見る。** `grace/llm_compat.py` は `refusal` を
 > `LLMRefusalError`、JSON 応答の `max_tokens` 打ち切りを 1 回再試行のうち
 > `LLMTruncatedError` にする（以前は握りつぶされ、「本文が空の成功」や「途中で切れた JSON」に
-> なっていた）。effort は現在すべて `low` 固定で、呼び出しごとの調整は**未実装・要評価**
+> なっていた）。effort は用途ごとに `LLMConfig` の `reasoning_effort` / `groundedness_effort` / `detect_effort` で決める（既定は `low`。2026-12-18〜）
 > （`backend/app/docs/README_backend_app.md` §4.3.3）。
 
 ### 3.3 調査済み・触らなくてよい残置コード

@@ -1,6 +1,6 @@
 # README_scripts.md - scripts/ ディレクトリ概要
 
-**Version 1.6** | 最終更新: 2026-12-17
+**Version 1.7** | 最終更新: 2026-12-18
 
 `scripts/` の入口となる文書。アプリの実行時には使わない**運用・計測ツール**（テストではない）を置くディレクトリで、
 各スクリプトの引数・戻り値は各モジュールの文書（IPO）に置き、ここには書かない。
@@ -131,8 +131,8 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | `export_ruleset_to_csv.py`（154 行） | [`export_ruleset_to_csv.md`](export_ruleset_to_csv.md) | E | 371 | 1.0 | `RuleSet` の条文情報 → Qdrant 登録用 CSV（読み取りのみ。Qdrant に触れない） |
 | `measure_rag_threshold.py`（518 行） | [`measure_rag_threshold.md`](measure_rag_threshold.md) | E | 465 | 1.0 | RAG のしきい値を実測で決める（LLM を呼ばない。Qdrant に書き込まない） |
 | `qdrant_snapshot.py`（378 行） | [`qdrant_snapshot.md`](qdrant_snapshot.md) | E | 450 | 1.1 | E2E 用の実データを Qdrant スナップショットで書き出す・復元する |
-| `eval_support.py`（556 行） | [`eval_support.md`](eval_support.md) | E | 531 | 1.4 | GRACE-Support の評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
-| `eval_review.py`（375 行） | [`eval_review.md`](eval_review.md) | E | 397 | 1.0 | GRACE-Review の評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`。`eval_batch.sh`（29 行）でまとめて流す） |
+| `eval_support.py`（556 行） | [`eval_support.md`](eval_support.md) | E | 547 | 1.5 | GRACE-Support の評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
+| `eval_review.py`（375 行） | [`eval_review.md`](eval_review.md) | E | 411 | 1.1 | GRACE-Review の評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`。`eval_batch.sh`（85 行）でまとめて流す） |
 | `eval_no_info_judge.py`（298 行） | [`eval_no_info_judge.md`](eval_no_info_judge.md) | E | 398 | 1.0 | ④' 情報なし判定器だけの評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
 
 > 行数は文書の行数（実測）。`__init__.py` は無い（名前空間パッケージ。§3）。処理フロー・データフローは 1 スクリプトで閉じるので別文書にしていない（§4）。
@@ -252,3 +252,4 @@ uv run --no-sync pytest tests/test_export_ruleset_to_csv.py tests/test_measure_r
 | 1.4 | 2026-12-16 | `eval_no_info_judge.py`（情報なし判定器だけの評価）の新設に追随 |
 | 1.5 | 2026-12-17 | `eval_support.py` の問題を gov / ec と saas の API 分に広げたのに追随 |
 | 1.6 | 2026-12-17 | `eval_review.py`（GRACE-Review の評価）・`eval_cases/review_ec_ad.json`・`eval_batch.sh` の新設に追随 |
+| 1.7 | 2026-12-18 | `eval_batch.sh` が Qdrant と応答スキーマを先に確かめ、Review 22 本・Support 10 問・effort の比較 5 問を流すようになったのに追随 |

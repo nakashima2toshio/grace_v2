@@ -1,6 +1,6 @@
 # config.py - GRACE 設定管理 ドキュメント
 
-**Version 1.21** | 最終更新: 2026-12-17
+**Version 1.22** | 最終更新: 2026-12-18
 
 > 📌 **`config.GeminiConfig` の LLM モデル一覧は後方互換である。**
 > `config.py::GeminiConfig` の docstring にあるとおり、`GeminiConfig` は
@@ -247,6 +247,7 @@ style LOGGING fill:#1a1a1a,stroke:#fff,color:#fff
 |-------|------|
 | `resolve_heavy_model(config)` | 論理層に使うモデル名を返す（未設定なら `llm.model`） |
 | `heavy_thinking_budget(config)` | 論理層の拡張思考トークン予算を返す（`heavy_model` 未設定なら 0） |
+| `llm_effort(config, name)` | `config.llm.<name>` の effort を返す（無ければ None） |
 
 ---
 
@@ -775,6 +776,33 @@ def heavy_thinking_budget(config: Any) -> int
 "thinking_budget_tokens": heavy_thinking_budget(self.config),
 ```
 
+#### `llm_effort`
+
+**概要**: 用途ごとの effort を返す。設定が無い・文字列でないときは None（`llm_compat` の既定 `low` になる）。
+
+```python
+def llm_effort(config: Any, name: str) -> Optional[str]
+```
+
+| パラメータ | 型 | デフォルト | 説明 |
+|------------|------|-----------|------|
+| `config` | Any | - | 設定（`llm` を持たなくてもよい） |
+| `name` | str | - | `LLMConfig` の項目名（例: `"detect_effort"`） |
+
+| 項目 | 内容 |
+|------|------|
+| **Input** | `config.llm.<name>` |
+| **Process** | 値が空でない文字列ならそのまま、そうでなければ None |
+| **Output** | `Optional[str]` |
+
+```python
+# 使用例
+from grace.config import GraceConfig, llm_effort
+
+print(llm_effort(GraceConfig(), "detect_effort"), llm_effort(None, "detect_effort"))
+# low None
+```
+
 ---
 
 ## 5. 設定・定数
@@ -795,6 +823,13 @@ LLM（本プロジェクトは Anthropic Claude を使用）の設定。
 | `light_model` | str | `"claude-haiku-5-5"` | **軽量モデル**。二値判定（RAG 適合性・意図分類等）に使う |
 | `heavy_model` | str | `""` | **論理層モデル**（M-1）。計画生成・claim 分解・支持判定に使う。空なら `model` と同じ |
 | `heavy_thinking_budget_tokens` | int | `0` | 論理層の**拡張思考**トークン予算。0=無効 |
+| `reasoning_effort` | Effort | `"low"` | 回答生成（`ReasoningTool`）の思考の深さ |
+| `groundedness_effort` | Effort | `"low"` | 根拠検証（`GroundednessVerifier`。Support / Review 共用）の思考の深さ |
+| `detect_effort` | Effort | `"low"` | Review ③ Detect の思考の深さ |
+
+> 💡 **effort**（`Effort` = `low` / `medium` / `high` / `xhigh` / `max`）は、思考を無効化できないモデル（既定モデルを含む）でだけ効く。
+> 上げると費用と待ち時間が増える。2026-12-18 に回答生成と根拠検証を `medium` にして 5 問を比べたところ、どちらも 5 / 5 正解で
+> 費用だけ約 7% 増えたので `low` のままにした。試すときは `GRACE_LLM_REASONING_EFFORT=medium` のように環境変数で渡す。
 
 > 📝 **注意**: 既定 LLM は `claude-sonnet-5-5`。軽量用途では `claude-haiku-5-5` を環境変数 `GRACE_LLM_MODEL` で指定できます。APIキーは `ANTHROPIC_API_KEY`。
 
@@ -1051,6 +1086,7 @@ __all__ = [
 | 1.19 | 2026-10-15 | `ConfigLoader.DEFAULT_CONFIG_PATH` をリポジトリ直下からの絶対パスにした（作業ディレクトリに関係なく yml を読む）。`qdrant.excluded_collections` は運用で yml を書き換える値として、`tests/test_config_file_and_memory.py` のクラス既定値との一致検査から外した（`OPERATIONAL_KEYS`）。§1.2・§4（`ConfigLoader`）・§5 を追随 |
 | 1.20 | 2026-10-30 | `PlannerConfig` の `llm_plan_complexity_threshold`（と未記載の `complexity_temperature` / `complexity_max_output_tokens`）を削除したのに追随。§5.14 に抜けていた 3 キーを足した |
 | 1.21 | 2026-12-17 | §5.8 `CostConfig` に `per_review_limit_usd` を追加し、`per_query_limit_usd` が実際に効くようになったこと・残りの 3 項目は未使用であることを書いた |
+| 1.22 | 2026-12-18 | `LLMConfig` に用途別の effort（`reasoning_effort` / `groundedness_effort` / `detect_effort`）と `llm_effort()` を追加 |
 
 ---
 
