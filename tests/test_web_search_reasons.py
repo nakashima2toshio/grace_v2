@@ -40,7 +40,7 @@ class TestExecutorRecordsWhyItSearchedTheWeb:
     def test_社内検索のスコア不足(self, monkeypatch):
         executor, _tools = _executor(monkeypatch, rag_score=0.3)
 
-        result = executor.execute(_plan(_rag(1, S1, W1), _reasoning(2)), allow_react=False)
+        result = executor.execute(_plan(_rag(1, S1, W1), _reasoning(2)))
 
         [(query, reason)] = _reasons(result)
         assert query == W1
@@ -50,7 +50,7 @@ class TestExecutorRecordsWhyItSearchedTheWeb:
         executor, _tools = _executor(monkeypatch, rag_score=0.8)
         executor._evaluate_rag_relevance = lambda **_kw: False
 
-        result = executor.execute(_plan(_rag(1, S1, W1), _reasoning(2)), allow_react=False)
+        result = executor.execute(_plan(_rag(1, S1, W1), _reasoning(2)))
 
         [(query, reason)] = _reasons(result)
         assert query == W1
@@ -61,7 +61,7 @@ class TestExecutorRecordsWhyItSearchedTheWeb:
         executor, _tools = _executor(monkeypatch, rag_score=0.8)
 
         result = executor.execute(
-            _plan(_rag(1, S2, W2), _web(2, W2, required=True), _reasoning(3)), allow_react=False)
+            _plan(_rag(1, S2, W2), _web(2, W2, required=True), _reasoning(3)))
 
         [(query, reason)] = _reasons(result)
         assert query == W2
@@ -70,7 +70,7 @@ class TestExecutorRecordsWhyItSearchedTheWeb:
     def test_社内検索が失敗(self, monkeypatch):
         executor, _tools = _executor(monkeypatch, rag_raises=RuntimeError("Qdrant down"))
 
-        result = executor.execute(_plan(_rag(1, S1, W1), _reasoning(2)), allow_react=False)
+        result = executor.execute(_plan(_rag(1, S1, W1), _reasoning(2)))
 
         [(query, reason)] = _reasons(result)
         assert query == W1
@@ -79,7 +79,7 @@ class TestExecutorRecordsWhyItSearchedTheWeb:
     def test_Web検索しなければ空(self, monkeypatch):
         executor, _tools = _executor(monkeypatch, rag_score=0.8)
 
-        result = executor.execute(_plan(_rag(1, S1, W1), _reasoning(2)), allow_react=False)
+        result = executor.execute(_plan(_rag(1, S1, W1), _reasoning(2)))
 
         assert result.web_searches == []
 

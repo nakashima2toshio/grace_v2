@@ -1,6 +1,6 @@
 # planner.py - GRACE 計画生成エージェント ドキュメント
 
-**Version 3.20** | 最終更新: 2026-12-18
+**Version 3.21** | 最終更新: 2026-12-19
 
 ---
 
@@ -127,7 +127,7 @@ style EXTERNAL fill:#1a1a1a,stroke:#fff,color:#fff
 1. `support_agent` の 0-(A) が `refine_question()` で問い合わせを話題・観点に整理し、採用した話題（`Topic`）を渡す
 2. 観点ごとに `rag_search` を置く（`query` = `search_query`、`web_query` = `web_query`、`fallback` = `web_search`、`collection` = `_prioritized_collection(search_query)`）
 3. `wants_latest_web` が真の観点には `web_search` を置く（`query` = `web_query`、`required=True`）
-4. 最後に `reasoning` を置く（依存なし。`original_query` = `answer_question`）。複雑度は 0.5 固定で、executor は ReAct へ回さない（`execute(plan, allow_react=False)`）
+4. 最後に `reasoning` を置く（依存なし。`original_query` = `answer_question`）。複雑度は 0.5 固定
 
 **リプラン（`create_plan`）**
 
@@ -453,8 +453,8 @@ def create_plan_for_topic(self, topic) -> ExecutionPlan
 > ⚠️ **`reasoning` に依存を付けない。** `Executor._check_dependencies` は失敗した依存があるとそのステップを実行しないので、依存を付けると
 > 観点の 1 つ（例: Web 検索）が失敗しただけで回答が作られなくなる。`reasoning` は成功した全ステップの結果を読む（`Executor._prepare_tool_kwargs`）。
 >
-> ⚠️ **複雑度は 0.5 固定で、ReAct へは回さない**（`support_agent` が `executor.execute(plan, allow_react=False)` で呼ぶ）。
-> ReAct は次の検索語を LLM に決め直させるため、整理した検索文が使われなくなる。
+> 📝 **`executor.react_enabled` が真なら、ここで決めた検索文は「検索の案」として Claude に見せるだけになる**（既定は偽で、計画どおりに検索する）。
+> どちらでも、`required=True` の Web 検索は必ず行う（[`executor.md`](./executor.md) の `_missing_searches`）。
 
 使用例は 4.1.1。
 
@@ -1251,6 +1251,7 @@ __all__ = [
 | 3.18 | 2026-10-22 | `is_ambiguous_query()` が「その件」等を見つけただけで曖昧と判定していたのを、最初に出てくる位置より前に具体的な手がかりが無いときに限った（複数行の入力で 1 行目に対象を書いても ask_user 計画になり、RAG が呼ばれなかった）。手がかりの判定を `_has_concrete_clue()` に切り出した。§4.3 の使用例は実行して出力を確かめた |
 | 3.19 | 2026-10-30 | 0-(A) 質問の整理につないだ変更を反映。`create_plan_for_topic()`（観点ごとの `rag_search`・`required` の `web_search`・依存の無い `reasoning`）を追加。`create_plan()` はリプラン用にし、補足（`context_hints`）か `force_llm_plan` があれば LLM 計画、無ければルールベース計画。`_ensure_internal_search()` / `_rag_search_enabled()` を追記。削除した `is_ambiguous_query` / `_create_clarification_plan`（10-22）と `estimate_complexity` / `estimate_complexity_with_llm` / `_should_use_llm_plan` / `_LLM_PLAN_MARKERS` / `_COMPLEXITY_FACTORS` / `COMPLEXITY_ESTIMATION_PROMPT`・設定 3 項目（10-29）の記述を外し、計画生成プロンプトの全文を実装に合わせた。§4.1 を 4 パターンに組み直し、4.1.1・4.1.4 はそのまま、4.1.3 は LLM をスタブにして実行し出力を確かめた |
 | 3.20 | 2026-12-18 | §5 の送り方の説明を Structured Outputs に合わせた |
+| 3.21 | 2026-12-19 | ReAct の切り替えが設定 `executor.react_enabled` だけになったのに追随（引数 `allow_react` は削除） |
 
 ---
 

@@ -1,6 +1,6 @@
 # core/support_agent.py - GRACE-Support コアサービス ドキュメント
 
-**Version 1.15** | 最終更新: 2026-12-17
+**Version 1.16** | 最終更新: 2026-12-19
 
 > **本書の位置づけ**: `backend/app/core/support_agent.py`（GRACE-Support のコアパイプライン（`run_support_agent_core`））の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -133,7 +133,7 @@ style EXTERNAL fill:#1a1a1a,stroke:#fff,color:#fff
 
 1. 呼び出し側（Web ワーカー）が `run_support_agent_core(query, emit=..., confirm=...)` を実行
 2. 0-(A) で `refine_question(query, config, profile)` が話題・観点に整理し（範囲内の話題が 2 つ以上なら利用者に選ばせる）、
-   ①Plan で `planner.create_plan_for_topic(adopted_topic)`（観点ごとに社内検索）、②Execute で `executor.execute(plan, allow_react=False)`（内部RAG＋動的Web。Web 検索の理由は `result.web_searches`）
+   ①Plan で `planner.create_plan_for_topic(adopted_topic)`（観点ごとに社内検索）、②Execute で `executor.execute(plan)`（内部RAG＋動的Web。`executor.react_enabled` が真なら検索は Claude が決め、行った検索を `[react]` で実行ログに出す。Web 検索の理由は `result.web_searches`）
 3. ③Groundedness で内部回答を検証、④回答ゲートで answer/escalate を判定（＋強制エスカレ＋救済）
 4. escalate かつ Web 有効時は⑤で観点ごとの `web_query` で裏取り（重複時は再検証のみ）、④'で「情報なし回答」を検知
 5. ⑥で本人確認 → HITL CONFIRM → アクション実行、最後に `result` イベントと `SupportResult` を返す
@@ -525,7 +525,7 @@ def run_support_agent_core(
 | 項目 | 内容 |
 |------|------|
 | **Input** | `query`, `verbose`, `use_web`, `do_action`, `dry_run`, `vertical`, `identity`, `emit`, `confirm` |
-| **Process** | 1. `ANTHROPIC_API_KEY` チェック（未設定なら error イベント→None）<br>2. **`config = copy.deepcopy(get_config())`（P-08・リクエスト単位の設定分離）**、planner/executor/verifier/handler を生成、意図分類・情報なし判定をメモ化配線<br>3. 0-(A) `refine_question()` で話題・観点に整理（失敗したら元の文のまま）→ 担当範囲で分ける → 範囲内の話題が 2 つ以上なら HITL で選択（拒否・タイムアウトは元の文のまま 1 問）<br>4. S1 業界プロファイル適用（検索スコープ・方針・Web優先ドメインを config へ注入。§4.4.1）<br>5. ①Plan（`create_plan_for_topic(adopted_topic)`）→ ②Execute（`allow_react=False`。Web 検索とその理由を `web_searches` で受け取る）<br>6. ③Groundedness（**出典本文を渡す**・P-01） → ④回答ゲート＋強制エスカレ（エスカレ語は**原文**で照合）＋④救済<br>7. ⑤Web フォールバック（escalate かつ非強制時。採用した話題の観点ごとの `web_query` で検索。重複時は再検証のみ）<br>8. ④'情報なし回答検知（Webのみ出典は強制判定）<br>9. ⑥アクションの決定（アクション語は**原文**で照合）→本人確認→HITL CONFIRM→アクション実行<br>10. KPI メタ付与→`result` イベント発行 |
+| **Process** | 1. `ANTHROPIC_API_KEY` チェック（未設定なら error イベント→None）<br>2. **`config = copy.deepcopy(get_config())`（P-08・リクエスト単位の設定分離）**、planner/executor/verifier/handler を生成、意図分類・情報なし判定をメモ化配線<br>3. 0-(A) `refine_question()` で話題・観点に整理（失敗したら元の文のまま）→ 担当範囲で分ける → 範囲内の話題が 2 つ以上なら HITL で選択（拒否・タイムアウトは元の文のまま 1 問）<br>4. S1 業界プロファイル適用（検索スコープ・方針・Web優先ドメインを config へ注入。§4.4.1）<br>5. ①Plan（`create_plan_for_topic(adopted_topic)`）→ ②Execute（Web 検索とその理由を `web_searches` で受け取る）<br>6. ③Groundedness（**出典本文を渡す**・P-01） → ④回答ゲート＋強制エスカレ（エスカレ語は**原文**で照合）＋④救済<br>7. ⑤Web フォールバック（escalate かつ非強制時。採用した話題の観点ごとの `web_query` で検索。重複時は再検証のみ）<br>8. ④'情報なし回答検知（Webのみ出典は強制判定）<br>9. ⑥アクションの決定（アクション語は**原文**で照合）→本人確認→HITL CONFIRM→アクション実行<br>10. KPI メタ付与→`result` イベント発行 |
 | **Output** | `Optional[SupportResult]`: 成功時は結果、APIキー未設定時は `None` |
 
 **戻り値例**:
@@ -750,6 +750,7 @@ ConfirmFn     # type alias: Callable[[InterventionRequest], InterventionResponse
 | 1.13 | 2026-11-11 | ④ と ⑤ の `_answer_gate` に ③ の `has_contradiction` を渡し、矛盾と判定された主張がある回答は `warning=True` にした（`tests/test_contradiction_marks_unconfirmed.py`） |
 | 1.14 | 2026-12-16 | `SupportResult.usage`（LLM のトークン・料金）と、実行ログの `[usage]` 行の追加に追随。§4.3 の一覧に抜けていた 0-(A) の 7 項目も実装に合わせて足した |
 | 1.15 | 2026-12-17 | LLM 代が上限（`config.cost.per_query_limit_usd`・$0.50）に達して途中で止めた実行は、④' の後で必ず有人へ回すようになった（`grace/docs/usage.md` §4.2） |
+| 1.16 | 2026-12-19 | ② の `execute(plan)` から引数 `allow_react` を外し、`executor.react_enabled` が真のとき、行った検索を実行ログに出すようにしたのに追随 |
 
 ---
 

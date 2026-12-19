@@ -6,7 +6,7 @@
 #
 # 出力: logs/eval/batch_<日時>/（review/・support_*/・effort_*/・各ログ・summary.txt）
 # 上限: 合計 $1.5（Review $1.0・Support と effort は業界ごとに $0.11 / $0.13。--max-cost で止まる）
-# 先に、応答スキーマ 6 種を 1 回ずつ小さな文で送る。API が受け付けなければ、そこで止める。
+# 先に、応答スキーマ 5 種を 1 回ずつ小さな文で送る。API が受け付けなければ、そこで止める。
 set -u
 cd "$(dirname "$0")/.."
 export PYTHONPATH=.
@@ -43,12 +43,12 @@ from config import ModelConfig
 from grace.config import GraceConfig
 from grace.confidence import FinalEvaluationResult, GroundednessResponse
 from grace.llm_compat import create_chat_client
-from grace.schemas import AgentThought, ExecutionPlan
+from grace.schemas import ExecutionPlan
 
 client = create_chat_client(GraceConfig())
 light = {RefinedQuestion, FinalEvaluationResult}
 failed = 0
-for schema in (ExecutionPlan, AgentThought, GroundednessResponse, FinalEvaluationResult,
+for schema in (ExecutionPlan, GroundednessResponse, FinalEvaluationResult,
                RefinedQuestion, DetectVerdict):
     model = ModelConfig.LIGHT_MODEL if schema in light else ModelConfig.DEFAULT_MODEL
     try:

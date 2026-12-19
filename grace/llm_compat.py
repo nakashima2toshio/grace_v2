@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Optional
 
@@ -117,6 +118,46 @@ class _GenaiCompatResponse:
         self.text = text
         self.parsed = None
         self.usage_metadata = usage or _UsageMetadata()
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """Claude が求めたツールの呼び出し 1 件。"""
+
+    id: str
+    name: str
+    input: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolTurn:
+    """ツールを渡した呼び出し 1 回分の応答（`_AnthropicModels.generate_tool_turn`）。
+
+    `content` は応答の content をそのまま持つ。次の呼び出しで会話へ戻すときは、思考ブロックも
+    含めて**一切変えずに** `{"role": "assistant", "content": turn.content}` として足すこと。
+    """
+
+    content: Any
+    tool_calls: list[ToolCall]
+    text: str
+
+
+def tool_result(call: ToolCall, content: str, *, is_error: bool = False) -> dict[str, Any]:
+    """ツールの実行結果を、会話へ戻す `tool_result` ブロックにする。
+
+    1 回の応答で複数のツールを求められたら、**全件分を 1 つの user メッセージに**まとめて返す。
+    失敗・拒否した呼び出しも省かず、`is_error=True` と理由を返す（Claude が別の手を選べる）。
+    """
+    block: dict[str, Any] = {"type": "tool_result", "tool_use_id": call.id, "content": content}
+    if is_error:
+        block["is_error"] = True
+    return block
+
+
+def _text_of(message: Any) -> str:
+    """応答の text ブロックを連結する（思考・ツール呼び出しのブロックは含めない）。"""
+    texts = (getattr(block, "text", None) for block in getattr(message, "content", None) or [])
+    return "".join(t for t in texts if t)
 
 
 def _extract_config(config: Any) -> dict[str, Any]:
@@ -213,8 +254,50 @@ def _strip_to_json(text: str) -> str:
     return s
 
 
+def _apply_thinking(kwargs: dict[str, Any], cfg: dict[str, Any]) -> None:
+    """思考・effort・temperature を、モデルの世代に合わせて `kwargs` に足す。
+
+    一部のモデル（ADAPTIVE_THINKING_MODELS）は thinking が **既定で有効**で、
+    その場合 max_tokens は「思考 + 本文」の合計上限になり、temperature は
+    指定できない。GRACE の呼び出しサイトには
+    `max_output_tokens: 10`（複雑度推定・意図分類・情報なし判定）や
+    `temperature: 0.0`（groundedness / JSON 生成）が多数あるため、
+    既定を暗黙に任せるとモデル差し替えの瞬間に「本文が空」「API エラー」で
+    壊れる。ここで **常に明示** し、呼び出し側が budget を渡したときだけ有効化する。
+
+    送り方はモデル世代で 3 通りに分かれる（config.py::ModelConfig）:
+      - どの表にも無いモデル          : enabled + budget_tokens / disabled。temperature 可
+      - ADAPTIVE_THINKING_MODELS      : adaptive / disabled。temperature は 400
+      - ALWAYS_THINKING_MODELS        : 思考は無効化できない（disabled も 400）。
+                                        thinking を省略し、effort（既定 low）で思考を抑える
+    """
+    model_name = kwargs["model"]
+    max_tokens = kwargs["max_tokens"]
+    budget = _thinking_budget(cfg.get("thinking_budget_tokens"), max_tokens)
+    if budget:
+        if ModelConfig.uses_adaptive_thinking(model_name):
+            # budget_tokens を受け付けない世代。思考量は adaptive に任せる。
+            kwargs["thinking"] = {"type": "adaptive"}
+        else:
+            kwargs["thinking"] = {"type": "enabled", "budget_tokens": budget}
+        # 思考中は温度指定不可。呼び出し側の temperature は無視する。
+        kwargs["max_tokens"] = max(max_tokens, budget + _MIN_TEXT_TOKENS)
+    elif ModelConfig.thinking_always_on(model_name):
+        # 「思考なし」の代わりに最小の effort で走らせ、本文の取り分を確保する。
+        # effort を上げた呼び出しは思考が増えるので、下限も倍にする。
+        effort = cfg.get("effort") or _DEFAULT_EFFORT
+        kwargs["output_config"] = {**kwargs.get("output_config", {}), "effort": effort}
+        floor = _ALWAYS_THINKING_MIN_TOKENS * (1 if effort == _DEFAULT_EFFORT else 2)
+        kwargs["max_tokens"] = max(max_tokens, floor)
+    else:
+        kwargs["thinking"] = {"type": "disabled"}
+        temperature = cfg.get("temperature")
+        if temperature is not None and ModelConfig.supports_temperature(model_name):
+            kwargs["temperature"] = float(temperature)
+
+
 class _AnthropicModels:
-    """genai の `client.models` 互換ラッパー（generate_content のみ）。"""
+    """genai の `client.models` 互換ラッパー（`generate_content`）と、ツール用の `generate_tool_turn`。"""
 
     def __init__(
         self, client_getter: Any, default_model: str, usage_tracker: Optional[UsageTracker] = None,
@@ -245,6 +328,90 @@ class _AnthropicModels:
             step=step,
         )
         return message
+
+    def _send(self, kwargs: dict[str, Any], must_complete: Optional[str] = None) -> Any:
+        """1 回送り、停止理由を確かめる。
+
+        `stop_reason` を見ないと、拒否は「本文が空の成功」、上限到達は「途中で切れた JSON」
+        として下流へ流れ、原因が分からないまま失敗する。
+
+        `must_complete` は途中で切れると使えない応答の呼び名（JSON・ツール呼び出し）。
+        指定があれば、打ち切られたとき上限を倍にして 1 回だけ再試行し、それでも切れたら
+        例外にする（有効な JSON に見えても失敗扱い）。思考が `max_tokens` を食い切った
+        可能性が高いため。
+        """
+        message = self._create(kwargs)
+        self._raise_if_refused(message)
+        if getattr(message, "stop_reason", None) != "max_tokens":
+            return message
+        if must_complete is None:
+            # 自由文の回答は途中まででも使えるので返すが、切れたことは残す
+            logger.warning(
+                "応答が max_tokens=%s で打ち切られました（model=%s）",
+                kwargs["max_tokens"], kwargs["model"],
+            )
+            return message
+        limit = ModelConfig.get_model_limits(kwargs["model"])["max_output"]
+        widened = min(int(kwargs["max_tokens"]) * 2, limit)
+        if widened > int(kwargs["max_tokens"]):
+            logger.warning(
+                "%sが max_tokens=%s で打ち切られたため %s へ広げて再試行します（model=%s）",
+                must_complete, kwargs["max_tokens"], widened, kwargs["model"],
+            )
+            kwargs["max_tokens"] = widened
+            message = self._create(kwargs)
+            self._raise_if_refused(message)
+        if getattr(message, "stop_reason", None) == "max_tokens":
+            raise LLMTruncatedError(
+                f"{must_complete}が max_tokens={kwargs['max_tokens']} で打ち切られました"
+                f"（model={kwargs['model']}）"
+            )
+        return message
+
+    @staticmethod
+    def _raise_if_refused(message: Any) -> None:
+        if getattr(message, "stop_reason", None) == "refusal":
+            raise LLMRefusalError(_stop_category(message))
+
+    def generate_tool_turn(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        system: str,
+        model: Optional[str] = None,
+        config: Any = None,
+    ) -> ToolTurn:
+        """ツールを渡して 1 回呼び、Claude が求めたツール呼び出しを返す（ツールは実行しない）。
+
+        ループは呼び出し側が回す: 応答（`ToolTurn.content`）と実行結果（`tool_result`）を
+        `messages` の**末尾に足して**もう一度呼び、`tool_calls` が空になったら終わり。
+
+        - `messages` の過去の分は書き換えない。思考ブロックは、それを生んだ会話の中でだけ有効
+        - ツールを使うかは Claude が決める（`tool_choice` は送らない＝ auto）。思考を無効化
+          できないモデルは、強制（any / tool）を 400 で断る
+        - 会話は毎回はじめから送るので、末尾までをプロンプトキャッシュの対象にする
+        """
+        cfg = _extract_config(config)
+        kwargs: dict[str, Any] = {
+            "model": model or self._default_model,
+            "max_tokens": int(cfg.get("max_output_tokens") or 2048),
+            "system": system,
+            "tools": tools,
+            "messages": messages,
+            "cache_control": {"type": "ephemeral"},
+        }
+        _apply_thinking(kwargs, cfg)
+        message = self._send(kwargs, must_complete="ツール呼び出しの応答")
+        content = message.content
+        return ToolTurn(
+            content=content,
+            tool_calls=[
+                ToolCall(id=block.id, name=block.name, input=dict(block.input or {}))
+                for block in content if getattr(block, "type", None) == "tool_use"
+            ],
+            text=_text_of(message),
+        )
 
     def generate_content(
         self,
@@ -277,7 +444,6 @@ class _AnthropicModels:
         # Anthropic は max_tokens 必須。genai の max_output_tokens を流用し、
         # 未指定時は十分な既定値を確保する。
         max_tokens = int(cfg.get("max_output_tokens") or 2048)
-        temperature = cfg.get("temperature")
 
         kwargs: dict[str, Any] = {
             "model": model_name,
@@ -288,89 +454,15 @@ class _AnthropicModels:
         }
         if system_prompt:
             kwargs["system"] = system_prompt
-        output_config: dict[str, Any] = {}
         if structured:
-            output_config["format"] = {
-                "type": "json_schema", "schema": _output_schema(schema_class),
+            kwargs["output_config"] = {
+                "format": {"type": "json_schema", "schema": _output_schema(schema_class)},
             }
 
-        # --- 拡張思考（extended thinking）の明示制御 ---------------------------
-        # 一部のモデル（ADAPTIVE_THINKING_MODELS）は thinking が **既定で有効**で、
-        # その場合 max_tokens は「思考 + 本文」の合計上限になり、temperature は
-        # 指定できない。GRACE の呼び出しサイトには
-        # `max_output_tokens: 10`（複雑度推定・意図分類・情報なし判定）や
-        # `temperature: 0.0`（groundedness / JSON 生成）が多数あるため、
-        # 既定を暗黙に任せるとモデル差し替えの瞬間に「本文が空」「API エラー」で
-        # 壊れる。ここで **常に明示** し、呼び出し側が budget を渡したときだけ有効化する。
-        #
-        # 送り方はモデル世代で 3 通りに分かれる（config.py::ModelConfig）:
-        #   - どの表にも無いモデル          : enabled + budget_tokens / disabled。temperature 可
-        #   - ADAPTIVE_THINKING_MODELS      : adaptive / disabled。temperature は 400
-        #   - ALWAYS_THINKING_MODELS        : 思考は無効化できない（disabled も 400）。
-        #                                     thinking を省略し、effort（既定 low）で思考を抑える
-        budget = _thinking_budget(cfg.get("thinking_budget_tokens"), max_tokens)
-        if budget:
-            if ModelConfig.uses_adaptive_thinking(model_name):
-                # budget_tokens を受け付けない世代。思考量は adaptive に任せる。
-                kwargs["thinking"] = {"type": "adaptive"}
-            else:
-                kwargs["thinking"] = {"type": "enabled", "budget_tokens": budget}
-            # 思考中は温度指定不可。呼び出し側の temperature は無視する。
-            kwargs["max_tokens"] = max(max_tokens, budget + _MIN_TEXT_TOKENS)
-        elif ModelConfig.thinking_always_on(model_name):
-            # 「思考なし」の代わりに最小の effort で走らせ、本文の取り分を確保する。
-            # effort を上げた呼び出しは思考が増えるので、下限も倍にする。
-            effort = cfg.get("effort") or _DEFAULT_EFFORT
-            output_config["effort"] = effort
-            floor = _ALWAYS_THINKING_MIN_TOKENS * (1 if effort == _DEFAULT_EFFORT else 2)
-            kwargs["max_tokens"] = max(max_tokens, floor)
-        else:
-            kwargs["thinking"] = {"type": "disabled"}
-            if temperature is not None and ModelConfig.supports_temperature(model_name):
-                kwargs["temperature"] = float(temperature)
-        if output_config:
-            kwargs["output_config"] = output_config
+        _apply_thinking(kwargs, cfg)
 
-        message = self._create(kwargs)
-
-        # --- 停止理由の確認 -----------------------------------------------------
-        # `stop_reason` を見ないと、拒否は「本文が空の成功」、上限到達は
-        # 「途中で切れた JSON」として下流へ流れ、原因が分からないまま失敗する。
-        stop_reason = getattr(message, "stop_reason", None)
-        if stop_reason == "refusal":
-            raise LLMRefusalError(_stop_category(message))
-        if stop_reason == "max_tokens" and want_json:
-            # 思考が `max_tokens` を食い切った可能性が高い。上限を倍にして 1 回だけ
-            # 再試行する（それでも打ち切られたら、有効な JSON に見えても失敗扱い）。
-            limit = ModelConfig.get_model_limits(model_name)["max_output"]
-            widened = min(int(kwargs["max_tokens"]) * 2, limit)
-            if widened > int(kwargs["max_tokens"]):
-                logger.warning(
-                    "JSON 応答が max_tokens=%s で打ち切られたため %s へ広げて再試行します（model=%s）",
-                    kwargs["max_tokens"], widened, model_name,
-                )
-                kwargs["max_tokens"] = widened
-                message = self._create(kwargs)
-                stop_reason = getattr(message, "stop_reason", None)
-                if stop_reason == "refusal":
-                    raise LLMRefusalError(_stop_category(message))
-            if stop_reason == "max_tokens":
-                raise LLMTruncatedError(
-                    f"JSON 応答が max_tokens={kwargs['max_tokens']} で打ち切られました（model={model_name}）"
-                )
-        elif stop_reason == "max_tokens":
-            # 自由文の回答は途中まででも使えるので返すが、切れたことは残す
-            logger.warning(
-                "応答が max_tokens=%s で打ち切られました（model=%s）", kwargs["max_tokens"], model_name
-            )
-
-        # text ブロックを連結
-        text_parts: list[str] = []
-        for block in getattr(message, "content", []) or []:
-            block_text = getattr(block, "text", None)
-            if block_text:
-                text_parts.append(block_text)
-        text = "".join(text_parts)
+        message = self._send(kwargs, must_complete="JSON 応答" if want_json else None)
+        text = _text_of(message)
 
         # スキーマ無しの JSON は、呼び出し側が response.text を直接 json.loads するので、
         # Markdown コードフェンスや前後の散文を除去して JSON 本体だけを返す。
@@ -389,7 +481,7 @@ class _AnthropicModels:
 class AnthropicGenaiClient:
     """genai.Client 互換の Anthropic クライアント。
 
-    `.models.generate_content(...)` のみをサポートする。
+    `.models.generate_content(...)` と、genai には無い `.models.generate_tool_turn(...)` を持つ。
     """
 
     def __init__(

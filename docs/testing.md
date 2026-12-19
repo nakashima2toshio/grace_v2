@@ -1,6 +1,6 @@
 # backend テストの地図 ドキュメント
 
-**Version 2.30** | 最終更新: 2026-12-18
+**Version 2.31** | 最終更新: 2026-12-19
 
 ---
 
@@ -327,12 +327,13 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | `test_support_agent_core.py` | パイプライン 0-(A)〜⑥ の配線（14 件） |
 | `test_question_refiner.py` | 0-(A) `question_refiner.py`: プロンプト（試す問い合わせを例に入れない・実 LLM で見つかった書き足しを防ぐ規則）・出力の検査（前置き・主・書き写し）・`restrict_web_query`・失敗時は元の文（46 件） |
 | `test_refine_pipeline.py` / `test_question_scope_and_deferred.py` | 0-(A) を 1 周に通したとき（話題の選択・拒否とタイムアウトは元の文・選択肢に無い値・保留と範囲外の区別・観点ごとの ⑤ Web 検索）と、`split_by_scope` / `deferred_main_questions`（15 件＋40 件） |
-| `test_plan_for_topic.py` / `test_plan_always_searches.py` | ① 観点ごとの計画（`create_plan_for_topic`）と、計画に必ず社内検索が入ること。最新情報を求めた観点の Web 検索は社内検索が十分でも飛ばさない・ESCALATE の検索ステップで回答を捨てない・ReAct へ回さない（13 件＋13 件） |
+| `test_plan_for_topic.py` / `test_plan_always_searches.py` | ① 観点ごとの計画（`create_plan_for_topic`）と、計画に必ず社内検索が入ること。最新情報を求めた観点の Web 検索は社内検索が十分でも飛ばさない・ESCALATE の検索ステップで回答を捨てない（11 件＋13 件） |
+| `test_react_tool_use.py` | ReAct ループ（Claude のツール呼び出し）: ツールを強制しない・会話は末尾に足すだけで思考ブロックを変えずに戻す・求められた全件に結果を返す・同じ検索や上限を超えた検索を断る・Web OFF なら渡さない・社内検索と利用者が求めた Web 検索は必ず行う・既定では使わない（20 件・LLM 不使用） |
 | `test_web_search_reasons.py` / `test_web_rank_score_override.py` / `test_reasoning_web_and_duplicate_sources.py` | executor が Web 検索した理由を記録し画面に出す・リプランの代替で失敗を残す（9 件）／Web の順位スコアで LLM の確信度を上書きしない（3 件）／reasoning のプロンプトで Web のスコアを「信頼度」と書かない・同じ参照情報を重複させない（5 件） |
 | `test_keyword_gates_use_original_text.py` | ④ 強制エスカレ・⑥ アクションの語を、0-(A) が書き直した質問文ではなく原文で照合する（言い換えで語が消える／言い換えにだけ語が入る。3 件） |
 | `test_contradiction_marks_unconfirmed.py` | ④ 回答ゲート: 支持率が `notify_th` 以上でも、③ で矛盾と判定された主張があれば未確認の注記（`warning=True`）を付ける。escalate への倒し方は変えない（5 件） |
 | `test_final_evaluation_recovery.py` | ② の後の最終回答の評価（`LLMSelfEvaluator.evaluate_final`）: JSON の末尾が壊れていても（reason の後ろが `","}`）、2 つのスコアが読めれば使う。範囲外は丸め、スコアが欠ければこれまでどおり失敗（9 件） |
-| `test_eval_support.py` | `scripts/eval_support.py`（評価）の採点・集計・失敗の扱い。満点になる回答役と 0 点になる回答役で採点の両端を確かめ、問題（saas / gov / ec）の正解が元データ（`qa_output/` の CSV）にあることも見る（61 件・LLM 不使用） |
+| `test_eval_support.py` | `scripts/eval_support.py`（評価）の採点・集計・失敗の扱い。満点になる回答役と 0 点になる回答役で採点の両端を確かめ、問題（saas / gov / ec）の正解が元データ（`qa_output/` の CSV）にあることも見る。2 件以上のナレッジが要る 10 問（`multi_hop_*.csv`）も同じ（64 件・LLM 不使用） |
 | `test_eval_review.py` | `scripts/eval_review.py`（GRACE-Review の評価）の採点・集計・失敗の扱い。全部当てる・何も出さない・余計に出す検査役で採点の両端を確かめ、問題が解けるか（検出語が文書にあるか）と、金額の末尾の「0円」を無料表示と数えないことも見る（55 件・LLM 不使用） |
 | `test_eval_no_info_judge.py` | `scripts/eval_no_info_judge.py`（④' 判定器だけの評価）の採点・ひな型の検査と、判定プロンプトの基準。評価問題の話題が判定例に入っていないことも見る（42 件・LLM 不使用） |
 | `test_no_info_judge.py` / `test_no_info_prediction.py` | ④' 情報なし回答検知 |
@@ -349,7 +350,7 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 |---|---|
 | `test_jobs_generic.py` | **ジョブ基盤の汎用化（Support の既存挙動が変わらないことの回帰・18 件）** |
 | `test_usage_tracker.py` | LLM 使用量の計測（`grace/usage.py`）: 単価不明・再試行・失敗・別スレッドの分の記録、並行するジョブの分離、両コアの結果の `usage`、費用の上限（送らずに止める・Support は有人へ・Review は打ち切り）（38 件） |
-| `test_structured_cache_effort.py` | `grace/llm_compat.py` の送り方: 応答スキーマ 6 種は全項目が必須（省略されて「違反なし」にならない）、キャッシュする指示文が全ルールで同じ、Review ③ の先頭 1 件だけ先に送る、effort の既定と上書き |
+| `test_structured_cache_effort.py` | `grace/llm_compat.py` の送り方: 応答スキーマ 5 種は全項目が必須（省略されて「違反なし」にならない）、キャッシュする指示文が全ルールで同じ、Review ③ の先頭 1 件だけ先に送る、effort の既定と上書き |
 | `test_intervention_bridge.py` | HITL 承認の橋渡し（タイムアウト＝実行しない） |
 | `test_dry_run_skips_confirmation.py` | dry-run（副作用なし）では承認を求めない・副作用のあるバックエンドと属性の無いバックエンドは承認を経由する（2026-10-14 に grace_v2_local から移植） |
 | `test_job_logs.py` | ログ転送（スレッド絞り込み・level の参照カウント） |
@@ -464,3 +465,4 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | 2.28 | 2026-12-17 | `test_usage_tracker.py` が 38 件（費用の上限）、`test_eval_support.py` が 61 件（gov / ec の問題ファイルの検査）になった。業界ナレッジ 5 コレクションの写しを `qa_output/` に追加 |
 | 2.29 | 2026-12-17 | §2.2 に `test_eval_review.py`（55 件）、§3 に Review の評価を追加。`test_review_ground_sources.py` の文書に「初回無料」を足した（金額の「0円」の誤った一致に頼っていた） |
 | 2.30 | 2026-12-18 | §2.2 に `test_structured_cache_effort.py`（30 件）を追加。`test_review_parallel_and_public_evidence.py` の同時実行の確認を 2 件目以降に変えた |
+| 2.31 | 2026-12-19 | §2.2 に `test_react_tool_use.py`（20 件）を追加。`test_plan_for_topic.py` は 11 件、`test_eval_support.py` は 64 件、`test_structured_cache_effort.py` は 28 件になった |

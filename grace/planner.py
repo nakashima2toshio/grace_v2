@@ -166,8 +166,8 @@ class Planner:
 
         ⚠️ 以前は、質問文を文字列で見て（複雑度の加点表・「最新ニュース」などの語）LLM に
         計画を作らせるかを決め、どの検索にも同じ質問文を使っていた。いまは 0-(A) の LLM が
-        観点と検索文を決める。複雑度は 0.5 固定で、ReAct へは回さない
-        （`Executor.execute(plan, allow_react=False)`）。
+        観点と検索文を決める。複雑度は 0.5 固定。ReAct（`executor.react_enabled`）では、この計画の
+        検索は「検索の案」として使われる（`Executor.execute_react_generator`）。
         """
         step_timeout = self.config.planner.step_timeout_seconds
         rag_enabled = self._rag_search_enabled()

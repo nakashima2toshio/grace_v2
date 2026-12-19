@@ -1,6 +1,6 @@
 # grace_data_flow.md - grace/ データフロー
 
-**Version 4.6** | 最終更新: 2026-12-18
+**Version 4.7** | 最終更新: 2026-12-19
 
 GRACE を 1 クエリ動かしたときに、**どんなデータがどこからどこへ渡り、どこに残るか**をまとめる。
 外部 API（Anthropic・Gemini Embedding・Qdrant・Web）に渡るもの、プロンプトの所在、
@@ -273,7 +273,7 @@ extract_keywords("Python の歴史を教えて")
 | 網羅度（単独） | `confidence.py::QueryCoverageCalculator.COVERAGE_PROMPT` | `QueryCoverageCalculator.calculate()` | [`confidence.md`](./confidence.md) |
 | 根拠検証 | `confidence.py::GroundednessVerifier.PROMPT` | 根拠検証（`verify`） | [`confidence.md`](./confidence.md) |
 | RAG の適合性 | `executor.py::Executor._evaluate_rag_relevance` | RAG のスコアが十分なときの判定 | [`executor.md`](./executor.md) |
-| ReAct の次の 1 手 | `executor.py::Executor.REACT_PROMPT` | ReAct ループ（`_decide_next_action`） | [`executor.md`](./executor.md) |
+| ReAct の検索の進め方 | `executor.py::Executor.REACT_SYSTEM` ＋ `tools.py::SEARCH_TOOL_DEFINITIONS` | ReAct ループ（`_run_tool_loop`） | [`executor.md`](./executor.md) / [`tools.md`](./tools.md) |
 | JSON を求めるときのシステム指示 | `llm_compat.py::_AnthropicModels.generate_content` | JSON を求める全呼び出し | [`llm_compat.md`](./llm_compat.md) |
 
 ---
@@ -325,3 +325,4 @@ extract_keywords("Python の歴史を教えて")
 | 4.4 | 2026-10-30 | §2 に `PlanStep.web_query` / `required` と `ExecutionResult.web_searches` を足し、§3.4 から削除した複雑度推定のプロンプト（`COMPLEXITY_ESTIMATION_PROMPT`）の行を外した。計画生成のプロンプトを使う場面（§3.2 の注記・§3.4）をリプラン・`force_llm_plan` に直し、§3.2 に 0-(A) の呼び出しと観点ごとの発行を書き足した |
 | 4.5 | 2026-12-17 | RAG 検索の横断（`used_collections`）に追随 |
 | 4.6 | 2026-12-18 | §3 の変換表を Structured Outputs・プロンプトキャッシュ・effort に合わせた |
+| 4.7 | 2026-12-19 | §3.4 の ReAct の行を、システム指示とツールの定義に直した |

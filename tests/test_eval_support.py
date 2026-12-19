@@ -97,6 +97,34 @@ class TestCaseFiles:
                 and not any(k in c.question for k in keywords)] == []
 
 
+class TestMultiHopFiles:
+    """2 件以上のナレッジを組み合わせないと答えられない問題（`multi_hop_<業界>.csv`・ReAct の比較用）。
+
+    `source` は根拠にする質問文を `|` で並べる。
+    """
+
+    # 本文の数から計算する答え（本文には無い）。550 + 880 + 330 / 1 ポイント = 1 円 / 3000 ÷ 200 / 月 1 万円 × 2 か月
+    DERIVED = {"1760円", "500円", "15回", "20000円|2万円"}
+
+    def _all(self):
+        return [(v, c) for v in ev.VERTICALS
+                for c in ev.load_cases(ev.CASES_DIR / f"multi_hop_{v}.csv")]
+
+    def test_ten_unique_questions_with_two_sources_each(self):
+        cases = [c for _, c in self._all()]
+        assert len({c.id for c in cases}) == len(cases) == 10
+        assert all(len(set(c.source.split("|"))) >= 2 for c in cases)
+
+    def test_facts_exist_in_the_knowledge_or_are_derived(self):
+        for vertical, case in self._all():
+            knowledge = _knowledge(vertical)
+            body = "\n".join(knowledge[s] for s in case.source.split("|"))   # 無い質問文は KeyError
+            assert set(ev.missing_facts(case, body)) <= self.DERIVED, case.id
+
+    def test_facts_are_not_given_away_by_the_question(self):
+        assert [c.id for _, c in self._all() if not ev.missing_facts(c, c.question)] == []
+
+
 class TestCaseFile:
 
     @pytest.mark.parametrize("row, message", [

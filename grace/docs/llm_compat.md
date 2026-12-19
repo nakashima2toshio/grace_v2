@@ -1,6 +1,6 @@
 # llm_compat.py - GRACE LLM 互換クライアント ドキュメント
 
-**Version 1.15** | 最終更新: 2026-12-18
+**Version 1.16** | 最終更新: 2026-12-19
 
 ---
 
@@ -33,7 +33,7 @@ response = client.models.generate_content(
 text = response.text
 ```
 
-Embedding（`client.models.embed_content`）は Gemini（`gemini-embedding-001`・3072次元）を継続利用するため、本アダプターは LLM テキスト生成（generate_content）のみを対象とします。
+Embedding（`client.models.embed_content`）は Gemini（`gemini-embedding-001`・3072次元）を継続利用するため、本アダプターは LLM の呼び出し（`generate_content` と、ツールを渡す `generate_tool_turn`）だけを対象とします。
 
 ### 主な責務
 
@@ -41,6 +41,7 @@ Embedding（`client.models.embed_content`）は Gemini（`gemini-embedding-001`�
 - `types.GenerateContentConfig` から temperature / max_output_tokens / response_mime_type / response_schema を抽出し Anthropic API パラメータへ変換する
 - JSON 出力を Structured Outputs（スキーマあり）かシステム指示（スキーマなし）で求める
 - 共通の指示文のプロンプトキャッシュと、思考の深さ（effort）を送る
+- ツールを渡して呼び、Claude が求めたツール呼び出しを受け取る（Tool Use）
 - genai 互換のレスポンスオブジェクト（`.text` / `.parsed` / `.usage_metadata`）を構築する
 - config のプロバイダー設定に応じて Gemini クライアントと Anthropic 互換クライアントを切り替えるファクトリを提供する
 
@@ -52,8 +53,9 @@ Embedding（`client.models.embed_content`）は Gemini（`gemini-embedding-001`�
 | 2 | 設定変換（config → Anthropic パラメータ） | `llm_compat.py` | `_extract_config()` が必要キーを抽出 |
 | 3 | JSON 出力 | `llm_compat.py` | `_output_schema()`（Structured Outputs）/ `_strip_to_json()`（スキーマ無しのときの抽出） |
 | 4 | キャッシュと effort | `llm_compat.py` | `_user_content()` / `config` の `cache_prefix`・`effort`（§5.6・§5.7） |
-| 5 | genai 互換レスポンスの構築 | `llm_compat.py` | `_GenaiCompatResponse` / `_UsageMetadata` |
-| 6 | プロバイダー切り替えファクトリ | `llm_compat.py` | `create_chat_client()` が Gemini / Anthropic を分岐 |
+| 5 | Tool Use | `llm_compat.py` | `generate_tool_turn()` / `ToolTurn` / `ToolCall` / `tool_result()` |
+| 6 | genai 互換レスポンスの構築 | `llm_compat.py` | `_GenaiCompatResponse` / `_UsageMetadata` |
+| 7 | プロバイダー切り替えファクトリ | `llm_compat.py` | `create_chat_client()` が Gemini / Anthropic を分岐 |
 
 ### 主要機能一覧
 
@@ -62,9 +64,13 @@ Embedding（`client.models.embed_content`）は Gemini（`gemini-embedding-001`�
 | `AnthropicGenaiClient` | genai.Client 互換の Anthropic クライアント |
 | `AnthropicGenaiClient.__init__()` | コンストラクタ（既定モデル・APIキー指定、クライアントは遅延生成） |
 | `AnthropicGenaiClient._ensure_client()` | anthropic SDK を遅延 import し Anthropic クライアントを生成 |
-| `_AnthropicModels` | `client.models` 互換ラッパー（generate_content のみ） |
+| `_AnthropicModels` | `client.models` 互換ラッパー（`generate_content` と `generate_tool_turn`） |
 | `_AnthropicModels.generate_content()` | genai 互換シグネチャで Anthropic `messages.create` を呼ぶ |
+| `_AnthropicModels.generate_tool_turn()` | ツールを渡して 1 回呼び、求められたツール呼び出しを返す（実行はしない） |
+| `_AnthropicModels._send()` | 拒否と打ち切りを確かめながら送る（JSON とツール呼び出しは 1 回だけ再試行） |
 | `_AnthropicModels._create()` | API を 1 回呼び、使用量を記録する |
+| `ToolCall` / `ToolTurn` | 求められたツール呼び出し 1 件／1 回の応答 |
+| `tool_result()` | ツールの実行結果を、Claude に返すブロックにする |
 | `_GenaiCompatResponse` | genai レスポンス互換オブジェクト（`.text` / `.parsed` / `.usage_metadata`） |
 | `_UsageMetadata` | genai usage_metadata 互換オブジェクト |
 | `LLMRefusalError` / `LLMTruncatedError` | 拒否（`stop_reason=="refusal"`）／JSON 応答の `max_tokens` 打ち切りを表す例外 |
@@ -222,6 +228,15 @@ style RESPONSE fill:#1a1a1a,stroke:#fff,color:#fff
 |---------|------|
 | `__init__(client_getter, default_model)` | クライアント遅延取得 callable と既定モデルを保持 |
 | `generate_content(model=None, contents=None, config=None, **_kwargs)` | genai 互換シグネチャで Anthropic を呼ぶ |
+| `generate_tool_turn(*, messages, tools, system, model=None, config=None)` | ツールを渡して 1 回呼ぶ |
+| `_send(kwargs, must_complete=None)` | 拒否・打ち切りの確認と再試行 |
+
+#### ToolCall / ToolTurn（データクラス）
+
+| クラス | 項目 |
+|---------|------|
+| `ToolCall` | `id` / `name` / `input`（dict） |
+| `ToolTurn` | `content`（応答のブロックそのまま。次の呼び出しで変えずに戻す）/ `tool_calls`（空なら終わり）/ `text` |
 
 #### _GenaiCompatResponse
 
@@ -260,6 +275,10 @@ style RESPONSE fill:#1a1a1a,stroke:#fff,color:#fff
 | `_output_schema(model_class)` | Pydantic モデルを Structured Outputs のスキーマへ変換 |
 | `_user_content(prompt, cache_prefix)` | 共通の先頭部分をキャッシュ対象のブロックに分ける |
 | `_strip_to_json(text)` | Markdown フェンス・散文を除去し JSON 本体を抽出 |
+| `_apply_thinking(kwargs, cfg)` | 思考・effort・temperature を、モデルの世代に合わせて付ける |
+| `_text_of(message)` | 応答の text ブロックを連結する |
+| `_raise_if_refused(message)` | 拒否なら `LLMRefusalError` |
+| `tool_result(call, content, *, is_error=False)` | ツールの実行結果のブロックを作る（公開。`generate_tool_turn` と組で使う） |
 | `_stop_category(message)` | 応答の `stop_details.category` を返す（無い・文字列でなければ `None`） |
 
 ---
@@ -269,7 +288,7 @@ style RESPONSE fill:#1a1a1a,stroke:#fff,color:#fff
 ### 4.1 使用例
 
 grace の LLM 呼び出しは、すべて genai 形式の `client.models.generate_content(model=..., contents=..., config=...)` で書く。
-`create_chat_client()` が返すクライアントが、それを Anthropic の `messages.create(...)` に変換する。使い方は次の 4 通り。
+`create_chat_client()` が返すクライアントが、それを Anthropic の `messages.create(...)` に変換する。ツールを渡すときだけ `generate_tool_turn(...)` を使う。使い方は次の 5 通り。
 
 | 処理パターン | 呼び方 | 向いている場面 | 例 |
 |---|---|---|---|
@@ -277,9 +296,10 @@ grace の LLM 呼び出しは、すべて genai 形式の `client.models.generat
 | JSON で受け取る | `config={"response_schema": Model}` | 計画・評価・根拠検証などの構造化出力 | 4.1.2 |
 | 拒否・打ち切りを扱う | `LLMRefusalError` / `LLMTruncatedError` を捕まえる | 「本文が空の成功」「途中で切れた JSON」を見逃さない | 4.1.3 |
 | プロバイダを切り替える | `config.llm.provider` を `anthropic` / `gemini` にする | 既定は Anthropic。未知の名前は `ValueError` | 4.1.4 |
+| ツールを使わせる | `client.models.generate_tool_turn(messages=..., tools=..., system=...)` を、`tool_calls` が空になるまで繰り返す | ReAct（Claude が検索を決める） | 4.1.5 |
 
-> 📝 4 本とも、Anthropic の SDK クライアントをスタブ（受け取った引数を記録し、固定の応答を返す）に差し替えて**そのまま実行し**、
-> 出力を確かめてある（2026-10-10）。4.1.3 は、スタブに `stop_reason="refusal"` / `"max_tokens"` を返させて例外になることも確かめた。
+> 📝 5 本とも、Anthropic の SDK クライアントをスタブ（受け取った引数を記録し、固定の応答を返す）に差し替えて**そのまま実行し**、
+> 出力を確かめてある（2026-10-10。4.1.5 は 2026-12-19）。4.1.3 は、スタブに `stop_reason="refusal"` / `"max_tokens"` を返させて例外になることも確かめた。
 > 応答の文面とトークン数は例示。
 
 #### 4.1.1 基本的なワークフロー（テキストを生成する）
@@ -402,6 +422,37 @@ print(client.models._default_model)
 
 > ⚠️ **未知のプロバイダ名は `ValueError`**（2026-09-26 まで黙って Anthropic にしていたので、`grace_config.yml` の打ち間違いに気付けなかった）。
 > `gemini` / `google` を指定すると `google.genai.Client()` を返すが、**本リポジトリの LLM 用途は Anthropic だけ**で、Gemini は Embedding にだけ使う（CLAUDE.md §3）。
+
+#### 4.1.5 ツールを使わせる（Tool Use）
+
+```python
+from grace.llm_compat import create_chat_client, tool_result
+from grace.tools import SEARCH_TOOL_DEFINITIONS
+
+client = create_chat_client()
+messages = [{"role": "user", "content": "返品は何日以内ですか？"}]
+while True:   # 実際の呼び出し側（executor）は回数に上限を付ける
+    turn = client.models.generate_tool_turn(
+        messages=messages,
+        tools=[SEARCH_TOOL_DEFINITIONS["rag_search"]],
+        system="検索で根拠を集めてください。",
+    )
+    if not turn.tool_calls:
+        break
+    results = []
+    for call in turn.tool_calls:
+        print(call.name, call.input)
+        results.append(tool_result(call, "返品は商品到着後 14 日以内です。"))   # 本当はここで検索する
+    messages.append({"role": "assistant", "content": turn.content})   # 変えずに戻す
+    messages.append({"role": "user", "content": results})
+print(turn.text, len(messages))
+```
+
+```
+# 出力例（検索文は LLM による）:
+# rag_search {'query': '返品できる期間は何日ですか'}
+# 調査終了 3
+```
 
 ---
 
@@ -527,6 +578,33 @@ def _create(self, kwargs: dict[str, Any]) -> Any
 # 使用例（generate_content の内部）
 message = self._create(kwargs)
 ```
+
+#### メソッド: `generate_tool_turn`
+
+**概要**: ツールの定義を渡して 1 回呼び、Claude が求めたツール呼び出しを返す。**ツールの実行とループは呼び出し側が行う**（使用例は 4.1.5）。
+
+```python
+def generate_tool_turn(
+    self, *,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+    system: str,
+    model: Optional[str] = None,
+    config: Any = None,
+) -> ToolTurn
+```
+
+| 項目 | 内容 |
+|------|------|
+| **Input** | 会話の全体・ツールの定義（`grace/tools.py::SEARCH_TOOL_DEFINITIONS`）・システム指示・設定（`max_output_tokens` / `effort` など） |
+| **Process** | 最上位に `cache_control` を付けて会話の末尾までをキャッシュの対象にし、`_send` で送る。途中で切れた応答は上限を倍にして 1 回だけ再試行する |
+| **Output** | `ToolTurn`。`tool_calls` が空なら、Claude はもうツールを求めていない |
+
+| 守ること | 理由 |
+|---|---|
+| `messages` は末尾に足すだけ。`turn.content` は変えずに戻す | 思考ブロックは、それを生んだ会話の中でだけ有効。変えるとキャッシュも効かない |
+| 求められた全件に `tool_result` を返し、1 つの user メッセージにまとめる | 1 件でも欠けると API が 400 を返す。実行しなかった分は `is_error=True` で理由を返す |
+| `tool_choice` は送らない（auto） | 思考を無効化できないモデルは、強制（any / tool）を 400 で断る |
 
 #### メソッド: `generate_content`
 
@@ -974,8 +1052,8 @@ _ALWAYS_THINKING_MIN_TOKENS = 4096
 あなたは厳密な JSON ジェネレーターです。出力は有効な JSON オブジェクト 1 個のみとし、Markdown のコードブロックや説明文を一切含めないでください。
 ```
 
-- 対象は 6 つの型: `ExecutionPlan` / `AgentThought` / `GroundednessResponse` / `FinalEvaluationResult` / `RefinedQuestion` / `DetectVerdict`。
-  2026-12-18 に実 API が 6 つとも受け付けることを確かめた（`scripts/eval_batch.sh` が評価の前に毎回確かめる）。
+- 対象は 5 つの型: `ExecutionPlan` / `GroundednessResponse` / `FinalEvaluationResult` / `RefinedQuestion` / `DetectVerdict`。
+  2026-12-18 に実 API が 5 つとも受け付けることを確かめた（`scripts/eval_batch.sh` が評価の前に毎回確かめる）。
 - スキーマを文章で渡していたときより、入力が 1 回あたり約 240 トークン増える（Review 189 回の実測の平均）。
 - 拒否（`refusal`）と `max_tokens` の打ち切りでは、Structured Outputs でも形式は保証されない。どちらも例外にする（§4.1.3）。
 
@@ -997,7 +1075,7 @@ _ALWAYS_THINKING_MIN_TOKENS = 4096
 ### 5.7 思考の深さ（`effort`）
 
 思考を無効化できないモデルにだけ送る。`config["effort"]` が無ければ `_DEFAULT_EFFORT`（`"low"`）。用途ごとの値は
-`grace/config.py::LLMConfig` の `reasoning_effort` / `groundedness_effort` / `detect_effort` で決める（[`config.md`](./config.md) §5）。
+`grace/config.py::LLMConfig` の `reasoning_effort` / `groundedness_effort` / `detect_effort` / `react_effort` で決める（[`config.md`](./config.md) §5）。
 `low` 以外のときは思考が増えるので、`max_tokens` の下限を 2 倍（8192）にする。
 
 ---
@@ -1040,6 +1118,7 @@ from .llm_compat import create_chat_client
 | 1.13 | 2026-12-16 | LLM の使用量の記録（`grace/usage.py`）に追随。`_AnthropicModels._create` を追加し、`AnthropicGenaiClient` / `_AnthropicModels` に `usage_tracker` を足した |
 | 1.14 | 2026-12-17 | `_create` が送信の直前に LLM 代の上限を確かめるようになったのに追随 |
 | 1.15 | 2026-12-18 | Structured Outputs（`_output_schema` / `_strict_schema`。`_schema_hint` は削除）・プロンプトキャッシュ（`_user_content`・`cache_prefix`）・用途別の effort に追随。§5.5 を書き直し、§5.6・§5.7 を追加 |
+| 1.16 | 2026-12-19 | ツールを渡す呼び出し `generate_tool_turn()`（`ToolTurn` / `ToolCall` / `tool_result()`）と、送信の共通処理 `_send` / `_apply_thinking` を追加（§4.1.5・§4.3）。構造化出力の対象から `AgentThought` を外した |
 
 ---
 

@@ -16,7 +16,7 @@ executor が Web 検索へ入る経路は 1 つではないので、全部を塞
 | planner が計画した `web_search` ステップ | SKIPPED にする |
 | 並列プリフェッチ | バッチに入れない |
 | ステップ失敗時の `fallback="web_search"` | 実行しない |
-| ReAct で LLM が `web_search` を選ぶ | 実行せず「無効」と観測させる。プロンプトの選択肢からも外す |
+| ReAct で LLM が `web_search` を選ぶ | ツールとして渡さない。求められても実行しない（`test_react_tool_use.py`） |
 
 LLM・Qdrant・API キーには依存しない（ツールとスコアラをスタブに差し替える）。
 """
@@ -29,7 +29,7 @@ import pytest
 import yaml
 
 from grace.executor import Executor
-from grace.schemas import AgentThought, ExecutionPlan, PlanStep
+from grace.schemas import ExecutionPlan, PlanStep
 from grace.tools import ToolResult
 
 
@@ -177,38 +177,6 @@ def test_failed_rag_does_not_fall_back_to_web_when_disabled(make_executor):
                       _step(2, "reasoning", depends_on=[1])]))
 
     assert tools["web_search"].calls == 0
-
-
-def test_react_does_not_run_web_search_when_disabled(make_executor):
-    ex, tools = make_executor(_CountingTool(_rag(0.9)), web_disabled=True)
-    thoughts = iter([
-        AgentThought(reasoning="Web で調べる", next_action="web_search", query="障害"),
-        AgentThought(reasoning="回答する", next_action="reasoning", is_final=True),
-        AgentThought(reasoning="終わり", next_action="finish"),
-    ])
-    seen_scratchpads = []
-
-    def decide(_plan, scratchpad, _queue):
-        seen_scratchpads.append(scratchpad.as_prompt())
-        return next(thoughts)
-
-    ex._decide_next_action = decide
-
-    ex.execute(_plan([_step(1, "rag_search"), _step(2, "reasoning", depends_on=[1])],
-                     complexity=0.95))
-
-    assert tools["web_search"].calls == 0
-    # 選んだ web_search が「無効」として観測に残り、次の判断で LLM に伝わる
-    assert any("Web 検索は無効" in s for s in seen_scratchpads[1:])
-
-
-def test_react_prompt_hides_web_search_when_disabled(make_executor):
-    allowed, _ = make_executor(_CountingTool(_rag(0.9)), web_disabled=False)
-    disabled, _ = make_executor(_CountingTool(_rag(0.9)), web_disabled=True)
-
-    assert "- web_search" in allowed._react_prompt_template()
-    assert "- web_search" not in disabled._react_prompt_template()
-    assert "- rag_search" in disabled._react_prompt_template()
 
 
 # ----------------------------------------------------------------------

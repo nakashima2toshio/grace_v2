@@ -1,6 +1,6 @@
 # README_backend_core.md - backend/app/core/ ディレクトリ概要
 
-**Version 1.7** | 最終更新: 2026-12-18
+**Version 1.8** | 最終更新: 2026-12-19
 
 `backend/app/core/` の入口となる文書。2 つのエージェント（GRACE-Support / GRACE-Review）のパイプライン本体と、
 データ準備を含む 3 系統が共有するジョブ基盤を置く。各モジュールの引数・戻り値は各モジュールの文書（IPO）に置き、ここには書かない。
@@ -134,7 +134,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 
 | モジュール | 文書 | 種別 | 行数 | Ver | 概要 |
 |---|---|---|---:|---|---|
-| `support_agent.py`（972 行） | [`support_agent.md`](support_agent.md) | E | 801 | 1.15 | GRACE-Support の 1 周（`run_support_agent_core`） |
+| `support_agent.py`（976 行） | [`support_agent.md`](support_agent.md) | E | 802 | 1.16 | GRACE-Support の 1 周（`run_support_agent_core`） |
 | `gates.py`（874 行） | [`gates.md`](gates.md) | E | 1055 | 1.15 | Support の判定（回答ゲート・救済・担当範囲・保留した質問・情報なし・出典） |
 | `question_refiner.py`（391 行） | [`question_refiner.md`](question_refiner.md) | E | 461 | 1.0 | 0-(A) 質問の整理（LLM で話題 → 観点。社内検索の文・Web 検索の語） |
 | `verticals.py`（269 行） | [`verticals.md`](verticals.md) | E | 630 | 1.10 | 業界プロファイル（gov / saas / ec） |
@@ -146,7 +146,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | `intervention_bridge.py`（139 行） | [`intervention_bridge.md`](intervention_bridge.md) | E | 507 | 1.6 | HITL の承認待ち（同期 ⇔ 非同期） |
 | `job_logs.py`（193 行） | [`job_logs.md`](job_logs.md) | E | 390 | 1.6 | `logging` → 進捗イベント |
 | `data_jobs.py`（781 行） | [`data_jobs.md`](data_jobs.md) | E | 568 | 1.16 | データ準備の 4 種の runner |
-| —（ディレクトリ全体） | [`core_process_flow.md`](core_process_flow.md) | A | 598 | 1.9 | Support / Review の 1 周・設計判断とジョブ基盤の流れ（2026-10-12 新設。旧 `backend/docs/support_flow.md` / `review_flow.md` / `job_runtime.md`） |
+| —（ディレクトリ全体） | [`core_process_flow.md`](core_process_flow.md) | A | 599 | 1.10 | Support / Review の 1 周・設計判断とジョブ基盤の流れ（2026-10-12 新設。旧 `backend/docs/support_flow.md` / `review_flow.md` / `job_runtime.md`） |
 
 > 行数は文書の行数（実測）。`__init__.py` は空（§3）。1 周の処理フローは [`core_process_flow.md`](core_process_flow.md)（本書 §4 に案内）。
 
@@ -309,3 +309,4 @@ PYTHONPATH=. .venv/bin/python -m pytest tests/test_support_agent_core.py tests/t
 | 1.5 | 2026-10-14 | 既定モデル名を config.py::ModelConfig（DEFAULT_MODEL / LIGHT_MODEL）の 1 か所にまとめたのに追随 |
 | 1.6 | 2026-10-30 | 0-(A) を `question_refiner.py`（新設）へ置き換えたのに追随。索引に `question_refiner.md` を足し、`gates.py` の行の概要と行数を直した。§5.1 の複数質問のテスト（削除）を新しいテストに差し替え、実行して件数を書き直した |
 | 1.7 | 2026-12-18 | Review ③ Detect のプロンプトキャッシュに追随（索引の行数・Ver） |
+| 1.8 | 2026-12-19 | ② の `execute(plan)` の変更に追随（索引の行数・Ver） |

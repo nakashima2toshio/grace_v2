@@ -26,6 +26,7 @@ def make_config_stub(notify=0.7, confirm=0.4, default_timeout=2):
         ),
         qdrant=SimpleNamespace(allowed_collections=[]),
         llm=SimpleNamespace(prompt_addendum=""),
+        executor=SimpleNamespace(react_enabled=False),
         # W-1: 業界プロファイル由来の優先ドメインの注入先
         web_search=SimpleNamespace(preferred_domains=[], preferred_domain_boost=0.15),
         intervention=SimpleNamespace(

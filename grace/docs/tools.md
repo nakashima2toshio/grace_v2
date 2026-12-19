@@ -1,6 +1,6 @@
 # tools.py - ツール定義モジュール ドキュメント
 
-**Version 3.16** | 最終更新: 2026-12-18
+**Version 3.17** | 最終更新: 2026-12-19
 
 ---
 
@@ -307,9 +307,11 @@ style REG fill:#1a1a1a,stroke:#fff,color:#fff
 | `_url_host(url)` | URL からホスト名（小文字・ポート除去）を取り出す。取れなければ空文字 |
 | `_unescape_json_escapes(text)` | 文字列に残った `\uXXXX` 形式のエスケープを実文字へ戻す（`_JSON_ESCAPE_RE` を使用） |
 | `_mask_secret(text, secret)` | ログ・例外メッセージから API キーを伏せる |
+| `_search_tool_definition(name, description, query)` | 検索ツール 1 つの定義（`strict`・入力は `query` だけ）を作る |
 
 | モジュール定数 | 値 |
 |---|---|
+| `SEARCH_TOOL_DEFINITIONS` | Claude に渡す検索ツールの定義（`rag_search` / `web_search`。§5.5） |
 | `_JSON_ESCAPE_RE` | `re.compile(r"\\u([0-9a-fA-F]{4})")` — `_unescape_json_escapes()` が使う |
 
 #### ToolRegistry
@@ -1819,6 +1821,19 @@ A: 住民票の写しは窓口で請求できます
 上記のルールに従い、プロフェッショナルな回答を生成してください。
 ```
 
+### 5.5 Claude に渡す検索ツールの定義（`SEARCH_TOOL_DEFINITIONS`）
+
+ReAct（`Executor.execute_react_generator`）が `tools` としてそのまま API に渡す。名前は計画のアクション名と同じ。
+
+| 名前 | 説明文の要点 |
+|---|---|
+| `rag_search` | 根拠はまずこのツールで探す。1 回の検索で調べる事柄は 1 つ。見つからなければ別の言葉に言い換える |
+| `web_search` | 利用者が最新情報を求めたとき、または社内ナレッジに答えが無いときだけ使う |
+
+- 入力は `query`（文字列）だけ。`strict: True` なので、必ずこの形で届く。
+- **コレクションは選ばせない。** 社内検索は、業界プロファイルが許可した全コレクションを横断する（§5.3）ので、選び間違いが起きない。
+- 定義はツールを使うかどうかの判断材料になる。使い分けを変えたいときは、システム指示（[`executor.md`](./executor.md) §5.3）とあわせて直す。
+
 ---
 
 ## 6. エクスポート
@@ -1882,6 +1897,7 @@ __all__ = [
 | 3.14 | 2026-12-16 | §5.4 の構成ルールに 8（不要な断りを書かない）を追加。実測で、回答に「業務方針では…が求められています」「【参照情報】が添付されておらず」が漏れていた |
 | 3.15 | 2026-12-17 | `RAGSearchTool.execute` が一次ヒットで検索をやめず、全コレクションを検索してスコア順に混ぜるようにした（`docs/performance_levers.md` の P-03b）。`confidence_factors` に `used_collections` を追加 |
 | 3.16 | 2026-12-18 | `ReasoningTool` が `llm.reasoning_effort` を渡すようになったのに追随 |
+| 3.17 | 2026-12-19 | Claude に渡す検索ツールの定義 `SEARCH_TOOL_DEFINITIONS`（§5.5）を追加 |
 
 ---
 

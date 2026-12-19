@@ -85,14 +85,14 @@ class TestAlwaysRefined:
 
         assert pipeline_stub.refine_calls[0][1] is PROFILES["gov"]
 
-    def test_採用した話題を計画に渡し_ReActへは回さない(self, pipeline_stub):
+    def test_採用した話題を計画に渡して実行する(self, pipeline_stub):
         pipeline_stub.topics = [SCREEN_TOPIC]
 
         result = run_support_agent_core(SCREEN_INPUT, confirm=lambda _r: AUTO_PROCEED,
                                         do_action=False)
 
         assert pipeline_stub.planned_topics == [SCREEN_TOPIC]
-        assert pipeline_stub.execute_kwargs == [{"allow_react": False}]
+        assert pipeline_stub.execute_kwargs == [{}]
         # 話題が 1 つなら選択も保留も無い
         assert result.is_multi_question is False
         assert result.adopted_cluster_index is None

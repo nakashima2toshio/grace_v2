@@ -1,6 +1,6 @@
 # core_process_flow.md - GRACE-Support / GRACE-Review とジョブ基盤の処理フロー
 
-**Version 1.9** | 最終更新: 2026-12-17
+**Version 1.10** | 最終更新: 2026-12-19
 
 > 📝 2026-10-12 に `backend/docs/` を廃止したとき、`support_flow.md`（2,215 行）・`review_flow.md`（1,257 行）・
 > `job_runtime.md`（353 行）の**流れと設計判断**だけをここへまとめた。関数のシグネチャ・引数・戻り値は書かない
@@ -127,7 +127,7 @@ class Q,A,B,P,E,C,G,W,N,ACT,R default
 | 0-(A) | `analyze` | `question_refiner.py::refine_question`（毎回 LLM 1 回）→ `gates.py::split_by_scope` / `deferred_main_questions` | 原文 → 話題（回答用の質問文・観点ごとの社内検索の文と Web 検索の語）・保留質問・範囲外質問 | **元の文のまま 1 話題・1 観点**（`original_as_topic`）で 1 周 |
 | 0-(B) | `profile` | `PROFILES.get(vertical)`（`verticals.py`） | `vertical` → 検索スコープ・しきい値・業務方針 | 基本版（`vertical=None`）は skipped |
 | ① | `plan` | `grace.planner.Planner.create_plan_for_topic` | 採用した話題 → `ExecutionPlan`（観点ごとに `rag_search`・最新情報を求めた観点は `web_search`（`required`）・最後に `reasoning`） | — |
-| ② | `execute` | `grace.executor.execute(plan, allow_react=False)` ＋ `gates.py::_collect_citations` | 計画 → 回答・出典（`[社内] …` / `[Web] …`）・Web 検索とその理由（`web_searches`） | RAG スコアが `reasoning_min_rag_score`（0.64）未満の結果は根拠に採らない |
+| ② | `execute` | `grace.executor.execute(plan)` ＋ `gates.py::_collect_citations` | 計画 → 回答・出典（`[社内] …` / `[Web] …`）・Web 検索とその理由（`web_searches`） | RAG スコアが `reasoning_min_rag_score`（0.64）未満の結果は根拠に採らない |
 | ③ | `confidence` | `GroundednessVerifier.verify` | 回答 × 出典本文 → 支持率（supported / contradicted / neutral） | 全 neutral は `decided=0`（母数から除外） |
 | ④ | `gate` | `gates.py::_answer_gate` ＋ `_should_force_escalate` ＋ `_should_rescue_unaffirmed` | 支持率・出典数 → `answer` / `escalate`・`warning` | 未検証・出典 0 は escalate |
 | ⑤ | `web` | `support_agent.py` 内 ＋ `_web_citations` / `_merge_citations` / `_pick_groundedness` | escalate の回答 → Web 回答と統合出典 | 結果なしは `used_web=True` だけ記録 |
@@ -520,7 +520,7 @@ SSE は失敗しても必ず `done`（`status=failed`）で閉じる。
 
 | | Support の `reasoning`（② の最終ステップ） | Review の `detect`（③） |
 |---|---|---|
-| 実装 | `grace/tools.py::ReasoningTool`（grace 側。`support_agent.py` は `executor.execute(plan, allow_react=False)` に丸ごと委譲する） | `review_gates.py::create_violation_detector`（backend 側） |
+| 実装 | `grace/tools.py::ReasoningTool`（grace 側。`support_agent.py` は `executor.execute(plan)` に丸ごと委譲する） | `review_gates.py::create_violation_detector`（backend 側） |
 | 呼び出し回数 | 1 回 | セグメント × 候補ルール（上限 `MAX_LLM_CALLS`。§2.5） |
 | 出力 | 自由文（Markdown） | 構造化（`DetectVerdict`） |
 | temperature / 出力上限 | `llm.temperature`（0.7）/ `llm.max_tokens`（4096） | 0.0 / 512 |
@@ -596,3 +596,4 @@ SSE は失敗しても必ず `done`（`status=failed`）で閉じる。
 | 1.7 | 2026-10-31 | ④ の強制エスカレ・⑥ のアクションの語を、0-(A) が書き直した質問文ではなく原文で照合するようにしたのに追随（§1.3） |
 | 1.8 | 2026-11-11 | ④ に「高信頼だが矛盾あり → 未確認の注記」を足した（§1.3。`tests/test_contradiction_marks_unconfirmed.py`） |
 | 1.9 | 2026-12-17 | §2.5 に LLM 代の上限を追加 |
+| 1.10 | 2026-12-19 | ② の呼び出しを `execute(plan)` に直した（検索を Claude に決めさせるかは設定 `executor.react_enabled`。既定 偽） |

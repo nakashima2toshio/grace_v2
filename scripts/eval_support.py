@@ -540,7 +540,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "conditions": {
             "vertical": args.vertical, "cases_file": path.name, "repeat": args.repeat,
             "model": args.model or config.llm.model, "light_model": config.llm.light_model,
-            "use_web": args.use_web,
+            "use_web": args.use_web, "react_enabled": config.executor.react_enabled,
         },
         **summarize(rows),
     }
