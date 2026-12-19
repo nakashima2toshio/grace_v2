@@ -1,6 +1,6 @@
 # docs 棚卸し（リポジトリ直下 `docs/`）
 
-**Version 3.25** | 最終更新: 2026-10-14
+**Version 3.26** | 最終更新: 2026-12-19
 
 リポジトリ直下 `docs/` の一覧と、**どのディレクトリに何を置くかの境界**をまとめる。
 各領域の棚卸しは backend（[`README_backend_app.md`](../backend/app/docs/README_backend_app.md)・[`README_backend_api.md`](../backend/app/api/docs/README_backend_api.md)・[`README_backend_core.md`](../backend/app/core/docs/README_backend_core.md)） /
@@ -106,6 +106,7 @@ CLAUDE.md §9.1 の表を、判断に使える形へ具体化したもの。
 |---|:--:|---|---|---:|---|
 | `data_prep_install.md` | B | データ準備（チャンク化 → Q/A 生成 → Qdrant 登録）の環境構築。MeCab・Docker（Qdrant / Redis）・Celery の起動とトラブル対応（§5。2026-10-13 に `celery_quick_start.md` を統合）・API キー（2026-10-11 に `qa_qdrant/docs/01_install.md` から移した） | chunking + qa_generation + qa_qdrant | 925 | 2.10 |
 | `testing.md` | B | テストの地図。実行方法（結合テスト・E2E）・どこを触ったらどれを流すか・CI の 4 ゲート（2026-10-12 に `backend/docs/` から移した） | tests + backend + frontend + scripts | 421 | 2.13 |
+| `mcp_server_spec.md` | B | **提案段階**。grace_v2 の検索・回答・広告文の検査を、ほかの AI アプリから使えるようにする MCP サーバーの仕様（案）。実装したら `mcp_server/docs/` へ移して削除する | grace + backend | 326 | 1.0 |
 
 ### 3.2 モジュール IPO（トップレベル `.py`）
 
@@ -256,3 +257,4 @@ EOF
 | 3.23 | 2026-10-13 | 読み物の横断文書 4 本（pipelines・guardrails・reasoning_flow・agent_layers）を統合して削除。performance_levers を種別 C（改善候補）へ移し、§4 の正本表を付け替えた |
 | 3.24 | 2026-10-14 | 索引の改名（frontend/docs/README.md → README_frontend.md、README_api.md → README_backend_api.md、README_core.md → README_backend_core.md）に合わせて参照を付け替えた |
 | 3.25 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
+| 3.26 | 2026-12-19 | `mcp_server_spec.md`（MCP サーバーの仕様案）を追加 |
