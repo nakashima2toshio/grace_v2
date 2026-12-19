@@ -187,7 +187,7 @@ ignore = ["E501"]
 known-first-party = [
   "agent_tools",
   "backend", "celery_config", "celery_tasks", "chunking", "config", "grace",
-  "helper", "main", "models", "qa_generation", "qa_qdrant", "qdrant_client_wrapper",
+  "helper", "main", "mcp_server", "models", "qa_generation", "qa_qdrant", "qdrant_client_wrapper",
   "qdrant_delete_collection", "regex_mecab", "scripts", "services",
   "support_actions", "tests",
 ]

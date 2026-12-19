@@ -1,6 +1,6 @@
 # docs 棚卸し（リポジトリ直下 `docs/`）
 
-**Version 3.27** | 最終更新: 2026-12-19
+**Version 3.28** | 最終更新: 2026-12-19
 
 リポジトリ直下 `docs/` の一覧と、**どのディレクトリに何を置くかの境界**をまとめる。
 各領域の棚卸しは backend（[`README_backend_app.md`](../backend/app/docs/README_backend_app.md)・[`README_backend_api.md`](../backend/app/api/docs/README_backend_api.md)・[`README_backend_core.md`](../backend/app/core/docs/README_backend_core.md)） /
@@ -11,7 +11,8 @@
 [`qa_qdrant/docs/README_qa_qdrant.md`](../qa_qdrant/docs/README_qa_qdrant.md) /
 [`services/docs/README_services.md`](../services/docs/README_services.md) /
 [`helper/docs/README_helper.md`](../helper/docs/README_helper.md) /
-[`scripts/docs/README_scripts.md`](../scripts/docs/README_scripts.md) にある（直下の本書を含め全 10 領域）。
+[`scripts/docs/README_scripts.md`](../scripts/docs/README_scripts.md) /
+[`mcp_server/docs/README_mcp_server.md`](../mcp_server/docs/README_mcp_server.md) にある（直下の本書を含め全 11 領域）。
 
 > ⚠️ **本リポジトリは Anthropic 版。** LLM は `claude-sonnet-5-5`（軽量 `claude-haiku-5-5`）で
 > `ANTHROPIC_API_KEY` が必須、Embedding のみ Gemini `gemini-embedding-001`（3072 次元・`GOOGLE_API_KEY`）。
@@ -55,7 +56,7 @@ CLAUDE.md §9.1 の表を、判断に使える形へ具体化したもの。
 
 | 置き場所 | 置くもの | 判断の目安 |
 |---|---|---|
-| `<package>/docs/<module>.md` | Python モジュールの IPO | **1 ファイル = 1 文書**。`chunking/` `qa_generation/` `qa_qdrant/` `services/` `grace/` `helper/` `scripts/`・`backend/app/` `backend/app/api/` `backend/app/core/` |
+| `<package>/docs/<module>.md` | Python モジュールの IPO | **1 ファイル = 1 文書**。`chunking/` `qa_generation/` `qa_qdrant/` `services/` `grace/` `helper/` `scripts/` `mcp_server/`・`backend/app/` `backend/app/api/` `backend/app/core/` |
 | `backend/app/**/docs/` の `README_<dir>.md` / `core_process_flow.md` | backend 全体の構成（`README_backend_app.md`）・API 契約（`README_backend_api.md`）・Support / Review の流れとジョブ基盤（`core_process_flow.md`）。`backend/docs/` は 2026-10-12 に廃止 | 対象が `backend/app/` に閉じているか |
 | `frontend/docs/` | React コンポーネント 1 件ごと | 対象が `frontend/src/` に閉じているか |
 | **直下 `docs/`** | **2 つ以上の領域にまたがる横断文書**、およびトップレベル `.py` の IPO | 「`backend/` だけ」「`grace/` だけ」で説明しきれないもの |
@@ -105,14 +106,13 @@ CLAUDE.md §9.1 の表を、判断に使える形へ具体化したもの。
 | 文書 | 種別 | 内容 | またがる領域 | 行数 | Ver |
 |---|:--:|---|---|---:|---|
 | `data_prep_install.md` | B | データ準備（チャンク化 → Q/A 生成 → Qdrant 登録）の環境構築。MeCab・Docker（Qdrant / Redis）・Celery の起動とトラブル対応（§5。2026-10-13 に `celery_quick_start.md` を統合）・API キー（2026-10-11 に `qa_qdrant/docs/01_install.md` から移した） | chunking + qa_generation + qa_qdrant | 925 | 2.10 |
-| `testing.md` | B | テストの地図。実行方法（結合テスト・E2E）・どこを触ったらどれを流すか・CI の 4 ゲート（2026-10-12 に `backend/docs/` から移した） | tests + backend + frontend + scripts | 421 | 2.13 |
+| `testing.md` | B | テストの地図。実行方法（結合テスト・E2E）・どこを触ったらどれを流すか・CI の 4 ゲート（2026-10-12 に `backend/docs/` から移した） | tests + backend + frontend + scripts | 470 | 2.32 |
 
 ### 3.2 モジュール IPO（トップレベル `.py`）
 
 | 文書 | 種別 | 対象 | 行数 | Ver |
 |---|:--:|---|---:|---|
 | `qdrant_delete_collection.md` | E | `qdrant_delete_collection.py` — Qdrant のコレクション削除 CLI（2026-10-11 に `qa_qdrant/docs/` から移した） | 344 | 1.2 |
-| `mcp_server_spec.md` | E | **仕様書（許可待ち・未実装）**。`mcp_server/server.py` — 検索・回答・広告文の検査を、ほかの AI アプリから使えるようにする MCP サーバー。実装したら `mcp_server/docs/server.md` へ移す | 1250 | 2.2 |
 
 ### 3.3 TODO・改善候補
 
@@ -259,3 +259,4 @@ EOF
 | 3.25 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
 | 3.26 | 2026-12-19 | `mcp_server_spec.md`（MCP サーバーの仕様案）を追加 |
 | 3.27 | 2026-12-19 | `mcp_server_spec.md` をモジュール IPO の書式（種別 E）で書き直したため §3.1 から §3.2 へ移した |
+| 3.28 | 2026-12-19 | MCP サーバーの実装にあわせて `mcp_server_spec.md` を `mcp_server/docs/server.md` へ移し、`README_mcp_server.md` への参照を足した（全 11 領域） |

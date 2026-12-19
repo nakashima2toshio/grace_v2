@@ -1,0 +1,33 @@
+# MCP サーバー（mcp_server/server.py）専用の環境に入れる部品。
+#
+# 普段の環境とは分ける。理由: `mcp` 2.x は pydantic 2.12 以上が必要だが、
+# pyproject.toml は 2.11.7 に固定しているため。
+#
+# 使い方（リポジトリ直下で）:
+#   python3 -m venv .venv-mcp
+#   .venv-mcp/bin/pip install -r requirements-mcp.txt
+#
+# 画面・CLI だけを使うなら、このファイルは要らない。
+# ⚠️ `mcp` 以外の版は、普段の環境（requirements.txt と、評価に使った実際の版）と揃える。
+#    固定しないと、画面と違う版の anthropic（メジャー版違い）が入り、動きが変わりうる。
+
+mcp>=2.4,<3
+
+# --- 今あるコア関数（grace/・backend/app/core/・agent_tools.py）が使うもの ---
+anthropic==0.96.0
+httpx==0.28.1
+google-genai==1.52.0
+openai==2.8.1
+qdrant-client==1.16.1
+fastembed==0.7.4
+pydantic==2.12.5
+python-dotenv==1.2.1
+PyYAML==6.0.3
+numpy==2.3.5
+pandas==2.3.3
+requests==2.32.5
+tiktoken==0.12.0
+tqdm
+mecab-python3==1.0.12
+unidic-lite==1.0.8   # MeCab の辞書。無いと正規表現に切り替わり、画面と検索の動きが変わる
+ddgs>=9.16.0

@@ -44,3 +44,4 @@ redis
 scikit-learn
 tqdm
 pytest
+mcp>=2.4,<3

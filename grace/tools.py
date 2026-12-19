@@ -584,7 +584,6 @@ class RAGSearchTool(BaseTool):
                 return None
             else:
                 logger.error(f"Failed to get collections dynamically: {e}", exc_info=True)
-                print(f"❌ Failed to get collections dynamically: {e}")
             return [c for c in self.config.qdrant.search_priority if "_768" not in c]
 
     @classmethod
@@ -1302,7 +1301,6 @@ class WebSearchTool(BaseTool):
                     msg = (f"  [web] バックエンド '{backend}' が失敗/0件 → "
                            f"フォールバック '{backends[i + 1]}' で再試行")
                     logger.warning(msg.strip())
-                    print(msg)
             if last_error is not None:
                 raise last_error
 
@@ -1474,7 +1472,6 @@ class WebSearchTool(BaseTool):
                     # 一時障害なのかパラメータの問題なのか切り分けできなかった）。
                     body = _mask_secret(" ".join(resp.text[:300].split()), api_key)
                     logger.error(f"SerpAPI HTTP {resp.status_code} body: {body}")
-                    print(f"  [web] SerpAPI HTTP {resp.status_code}: {body}")
                 if resp.status_code >= 500:
                     resp.raise_for_status()  # 5xx はリトライ対象（下の except へ）
                 resp.raise_for_status()      # 4xx は即時送出（リトライしない）

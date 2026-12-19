@@ -56,6 +56,7 @@
 そのほかの入口: backend 全体の構成とモデル解決は [`backend/app/docs/README_backend_app.md`](backend/app/docs/README_backend_app.md)、
 Support / Review の流れの正本は [`backend/app/core/docs/core_process_flow.md`](backend/app/core/docs/core_process_flow.md)、
 直下 `docs/` の横断文書は [`docs/README.md`](docs/README.md)、運用・計測ツールは [`scripts/docs/README_scripts.md`](scripts/docs/README_scripts.md)、
+Claude Code から使う MCP サーバーは [`mcp_server/docs/README_mcp_server.md`](mcp_server/docs/README_mcp_server.md)、
 開発の指針は [`CLAUDE.md`](CLAUDE.md)。文書の書き方は `.claude/skills/grace-agent-docs/` の仕様に従う。
 
 ---
