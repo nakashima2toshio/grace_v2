@@ -1,6 +1,6 @@
 # backend テストの地図 ドキュメント
 
-**Version 2.31** | 最終更新: 2026-12-19
+**Version 2.32** | 最終更新: 2026-12-19
 
 ---
 
@@ -329,6 +329,7 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | `test_refine_pipeline.py` / `test_question_scope_and_deferred.py` | 0-(A) を 1 周に通したとき（話題の選択・拒否とタイムアウトは元の文・選択肢に無い値・保留と範囲外の区別・観点ごとの ⑤ Web 検索）と、`split_by_scope` / `deferred_main_questions`（15 件＋40 件） |
 | `test_plan_for_topic.py` / `test_plan_always_searches.py` | ① 観点ごとの計画（`create_plan_for_topic`）と、計画に必ず社内検索が入ること。最新情報を求めた観点の Web 検索は社内検索が十分でも飛ばさない・ESCALATE の検索ステップで回答を捨てない（11 件＋13 件） |
 | `test_react_tool_use.py` | ReAct ループ（Claude のツール呼び出し）: ツールを強制しない・会話は末尾に足すだけで思考ブロックを変えずに戻す・求められた全件に結果を返す・同じ検索や上限を超えた検索を断る・Web OFF なら渡さない・社内検索と利用者が求めた Web 検索は必ず行う・既定では使わない（20 件・LLM 不使用） |
+| `test_mcp_server.py` | MCP サーバー: 公開するツールは 3 つで読み取り専用・アクションを実行しない・業界の範囲だけを検索する・Qdrant 停止／鍵なし／未登録／長すぎる入力はコアを呼ばずに止まる・検索や LLM の失敗を「0 件」「有人へ」と取り違えない・費用の合計の上限・子プロセスでの stdio 接続・標準出力へ `print` しない（34 件・LLM 不使用。`mcp` が無い環境では飛ばす。CI では必ず流す） |
 | `test_web_search_reasons.py` / `test_web_rank_score_override.py` / `test_reasoning_web_and_duplicate_sources.py` | executor が Web 検索した理由を記録し画面に出す・リプランの代替で失敗を残す（9 件）／Web の順位スコアで LLM の確信度を上書きしない（3 件）／reasoning のプロンプトで Web のスコアを「信頼度」と書かない・同じ参照情報を重複させない（5 件） |
 | `test_keyword_gates_use_original_text.py` | ④ 強制エスカレ・⑥ アクションの語を、0-(A) が書き直した質問文ではなく原文で照合する（言い換えで語が消える／言い換えにだけ語が入る。3 件） |
 | `test_contradiction_marks_unconfirmed.py` | ④ 回答ゲート: 支持率が `notify_th` 以上でも、③ で矛盾と判定された主張があれば未確認の注記（`warning=True`）を付ける。escalate への倒し方は変えない（5 件） |
@@ -466,3 +467,4 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | 2.29 | 2026-12-17 | §2.2 に `test_eval_review.py`（55 件）、§3 に Review の評価を追加。`test_review_ground_sources.py` の文書に「初回無料」を足した（金額の「0円」の誤った一致に頼っていた） |
 | 2.30 | 2026-12-18 | §2.2 に `test_structured_cache_effort.py`（30 件）を追加。`test_review_parallel_and_public_evidence.py` の同時実行の確認を 2 件目以降に変えた |
 | 2.31 | 2026-12-19 | §2.2 に `test_react_tool_use.py`（20 件）を追加。`test_plan_for_topic.py` は 11 件、`test_eval_support.py` は 64 件、`test_structured_cache_effort.py` は 28 件になった |
+| 2.32 | 2026-12-19 | §2.2 に `test_mcp_server.py`（34 件）を追加 |

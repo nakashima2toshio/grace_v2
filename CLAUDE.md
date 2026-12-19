@@ -54,6 +54,7 @@ Support のつもりで触った変更が Review を壊す。
 | Review コア | `backend/app/core/review_agent.py`、ゲートは `core/review_gates.py`、ルール定義は `core/rulesets.py` |
 | 自律エージェント基盤 | `grace/` — planner / executor / confidence / intervention / replan / tools |
 | ツール・検索 | `agent_tools.py`, `qdrant_client_wrapper.py`（Legacy ReAct 経路専用だった `agent_parallel_search.py` / `agent_cache.py` は 2026-10-10 に削除・§9.4） |
+| MCP サーバー | `mcp_server/server.py`（Claude Code などから検索・回答・検査を呼ぶ入口。**アクションは実行しない**。専用の環境 `.venv-mcp`・`requirements-mcp.txt`。使い方は `mcp_server/docs/server.md` §3） |
 | アクション実行 | `support_actions.py`（`ActionBackend`。**Support / Review 共用**） |
 | データ準備（CLI） | `chunking/`, `qa_generation/`, `qa_qdrant/` |
 | データ準備（Web） | `backend/app/api/data.py` / `api/qdrant.py`、`backend/app/core/data_jobs.py`、`services/data_pipeline_service.py` |
@@ -115,8 +116,8 @@ Retrieve・Ground・誤検知抑止・Action は Support と同じ機構の再�
 設計は `backend/app/core/docs/core_process_flow.md` §2。
 
 > **⚠️ CLI 入口は Support / Review とも存在しない（2026-09-19 以降）。**
-> 唯一の入口は Web API（`uvicorn backend.app.main:app` → `run_support_agent_core` /
-> `run_review_agent_core`）である。かつて Support には CLI
+> 入口は Web API（`uvicorn backend.app.main:app`）と MCP サーバー（`mcp_server/`・2026-12-19〜）の 2 つで、
+> どちらも `run_support_agent_core` / `run_review_agent_core` を呼ぶ。かつて Support には CLI
 > （`agent_support_example.py`）と S0〜S9 のステップ別トレース（`grace/step_trace/s*.py`）が
 > あったが、いずれも機能確認用の薄いラッパだったため削除した（実装は git 履歴に残る）。
 > 挙動確認は `./run_dev.sh` か `tests/`（`test_support_agent_core.py` /
@@ -168,7 +169,7 @@ CLI と同じ関数（`QAPipeline` など）を呼ぶので挙動は同一。
 
 ```bash
 uv venv
-uv pip install -r requirements-test.txt   # CI と共有する唯一の正本（18 パッケージ）
+uv pip install -r requirements-test.txt   # CI と共有する唯一の正本（19 パッケージ）
 ```
 
 ```bash
@@ -396,7 +397,7 @@ PYTHONPATH=. python3 scripts/eval_review.py --check      # GRACE-Review の評�
 
 `[tool.ruff.lint.isort] known-first-party` にトップレベルモジュールを列挙している。
 **新規トップレベルモジュールを足したらここにも追記する**（現在は `scripts` /
-`qdrant_delete_collection` / `tests` を含む全 19 個。`agent_support_example` は
+`qdrant_delete_collection` / `tests` を含む全 20 個（2026-12-19 に `mcp_server` を追加）。`agent_support_example` は
 2026-09-19、`agent_cache` / `agent_parallel_search` は 2026-10-10 の削除にあわせて外し、
 `tests` は 2026-10-10 にテストを直下へ移したときに足した）。
 
@@ -682,9 +683,9 @@ python -m chunking.csv_text_to_chunks_text_csv \
 > backend のモジュール文書は `backend/docs/reference/` から各 `docs/` へ移した）。`check_docs.py --layout` は「要対応 0」になる。
 
 **各領域の棚卸し README を先に読む。** どこに何があるか・何が欠落しているかは索引が持つ。
-**全 10 領域に索引がある**（2026-10-12 時点。backend の索引は `backend/app/docs/README_backend_app.md`・`backend/app/api/docs/README_backend_api.md`・`backend/app/core/docs/README_backend_core.md` の 3 つ）: [`docs/README.md`](docs/README.md)（直下・配置の境界と重複禁止ルール）/
+**全 11 領域に索引がある**（2026-12-19 時点。backend の索引は `backend/app/docs/README_backend_app.md`・`backend/app/api/docs/README_backend_api.md`・`backend/app/core/docs/README_backend_core.md` の 3 つ）: [`docs/README.md`](docs/README.md)（直下・配置の境界と重複禁止ルール）/
 `grace/docs/README_grace.md` / `frontend/docs/README_frontend.md` /
-`chunking/docs/README_chunking.md` / `qa_generation/docs/README_qa_generation.md` / `qa_qdrant/docs/README_qa_qdrant.md`（サブディレクトリは `qa_qdrant/command/docs/README_command.md`）/ `services/docs/README_services.md` / `helper/docs/README_helper.md` / `scripts/docs/README_scripts.md`。
+`chunking/docs/README_chunking.md` / `qa_generation/docs/README_qa_generation.md` / `qa_qdrant/docs/README_qa_qdrant.md`（サブディレクトリは `qa_qdrant/command/docs/README_command.md`）/ `services/docs/README_services.md` / `helper/docs/README_helper.md` / `scripts/docs/README_scripts.md` / `mcp_server/docs/README_mcp_server.md`。
 **文書を足したら該当する索引にも行を足すこと。**
 
 ### 9.2 フォーマット仕様（書く前に該当仕様を実際に読むこと）
