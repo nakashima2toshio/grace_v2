@@ -1,6 +1,6 @@
 # config.py - GRACE 設定管理 ドキュメント
 
-**Version 1.22** | 最終更新: 2026-12-18
+**Version 1.23** | 最終更新: 2026-12-19
 
 > 📌 **`config.GeminiConfig` の LLM モデル一覧は後方互換である。**
 > `config.py::GeminiConfig` の docstring にあるとおり、`GeminiConfig` は
@@ -826,6 +826,7 @@ LLM（本プロジェクトは Anthropic Claude を使用）の設定。
 | `reasoning_effort` | Effort | `"low"` | 回答生成（`ReasoningTool`）の思考の深さ |
 | `groundedness_effort` | Effort | `"low"` | 根拠検証（`GroundednessVerifier`。Support / Review 共用）の思考の深さ |
 | `detect_effort` | Effort | `"low"` | Review ③ Detect の思考の深さ |
+| `react_effort` | Effort | `"low"` | ReAct で次の検索を決める呼び出しの思考の深さ（`executor.react_enabled` のとき） |
 
 > 💡 **effort**（`Effort` = `low` / `medium` / `high` / `xhigh` / `max`）は、思考を無効化できないモデル（既定モデルを含む）でだけ効く。
 > 上げると費用と待ち時間が増える。2026-12-18 に回答生成と根拠検証を `medium` にして 5 問を比べたところ、どちらも 5 / 5 正解で
@@ -1001,6 +1002,8 @@ Embedding（Gemini）の設定。
 | `parallel_search` | bool | `True` | 依存なし検索ステップを並列実行するか |
 | `max_parallel_steps` | int | `4` | 並列実行ステップ数の上限 |
 | `prefetch_final_evaluation` | bool | `True` | 回答生成（reasoning）の直後に、最終評価（自己評価・網羅度）と Groundedness 検証を**バックグラウンドで先行実行**する。`False` で従来どおり順番に実行（問題の切り分け用）。判定は `executor.py::_prefetch_enabled` |
+| `react_enabled` | bool | `False` | 真なら Claude が検索結果を見て次の検索を決める（ReAct。[`executor.md`](./executor.md) §4.1.5）。偽は計画どおり |
+| `react_max_iterations` | int | `8` | ReAct のやり取りの回数と、検索の合計の両方の上限 |
 | `relevance_check_model` | str | `""` | **RAG 適合性チェックのモデルを明示指定**（M-3・A/B や巻き戻し用）。空なら `llm.light_model` → `llm.model` の順にフォールバック |
 
 > 📝 **RAG 適合性チェックを軽量モデルへ（M-3）**: 検索結果が問いに答えているかの判定は
@@ -1087,6 +1090,7 @@ __all__ = [
 | 1.20 | 2026-10-30 | `PlannerConfig` の `llm_plan_complexity_threshold`（と未記載の `complexity_temperature` / `complexity_max_output_tokens`）を削除したのに追随。§5.14 に抜けていた 3 キーを足した |
 | 1.21 | 2026-12-17 | §5.8 `CostConfig` に `per_review_limit_usd` を追加し、`per_query_limit_usd` が実際に効くようになったこと・残りの 3 項目は未使用であることを書いた |
 | 1.22 | 2026-12-18 | `LLMConfig` に用途別の effort（`reasoning_effort` / `groundedness_effort` / `detect_effort`）と `llm_effort()` を追加 |
+| 1.23 | 2026-12-19 | `executor.react_enabled` の既定を偽にし、`llm.react_effort` を追加、`executor.react_complexity_threshold` を削除したのに追随（§5.15 に抜けていた ReAct の 2 項目も足した） |
 
 ---
 

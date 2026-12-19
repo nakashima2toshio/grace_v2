@@ -1,6 +1,6 @@
 # grace_process_flow.md - grace/ 処理フロー
 
-**Version 4.3** | 最終更新: 2026-10-30
+**Version 4.4** | 最終更新: 2026-12-19
 
 GRACE を 1 クエリ動かしたときの**処理の流れ**（どの順で・どのモジュールが・どんな条件で分岐するか）をまとめる。
 各関数の引数・戻り値は各モジュールの文書（IPO）に、外部 API に渡るデータとプロンプトの所在は
@@ -31,7 +31,7 @@ GRACE を 1 クエリ動かしたときの**処理の流れ**（どの順で・�
 ### 主な責務
 
 - 質問（0-(A) で整理した話題）から実行計画を作る
-- 計画の複雑度で、静的な Plan-Execute と ReAct ループを振り分ける
+- 設定（`executor.react_enabled`）で、計画どおりの実行と ReAct ループを振り分ける
 - 計画のステップを順に実行し、RAG の結果に応じて Web 検索・ask_user を動的に挿入する
 - ステップごとに信頼度を測り、介入レベルに応じて一時停止・通知する
 - 失敗・低信頼のステップを契機に計画を作り直す
@@ -112,8 +112,8 @@ style EXTERNAL fill:#1a1a1a,stroke:#fff,color:#fff
 flowchart TB
     Q(["質問"])
     PLAN["① Planner.create_plan_for_topic<br>観点ごとに rag_search（最新情報を求めた観点は web_search）→ reasoning<br>リプランは create_plan（LLM 計画）"]
-    DISP{"allow_react かつ react_enabled<br>かつ complexity ≥ 0.7"}
-    REACT["ReAct ループ<br>execute_react_generator"]
+    DISP{"executor.react_enabled<br>（既定 false）"}
+    REACT["ReAct ループ<br>Claude が検索を決める → 回答生成"]
     STATIC["静的 Plan-Execute<br>execute_plan_generator"]
     STEP["ステップを実行<br>_execute_step → ツール"]
     DYN{"rag_search の結果は<br>十分か・質問に合うか"}
@@ -161,7 +161,7 @@ class Q,PLAN,DISP,REACT,STATIC,STEP,DYN,WEBS,CONF,PAUSE,STOP,REP,NEWPLAN,NEXT,OV
 | # | ステップ | 実装（ファイル::シンボル） | 入力 | 出力 | 失敗時の既定 |
 |:--:|---|---|---|---|---|
 | 1 | 計画を作る | `planner.py::Planner.create_plan_for_topic`（GRACE-Support）/ `create_plan`（リプラン） | 0-(A) の話題 / 質問 | `ExecutionPlan` | LLM 計画が失敗したら、単純な 2 ステップ（`rag_search → reasoning`）のフォールバック計画にする |
-| 2 | 振り分け | `executor.py::Executor._dispatch_generator` | `plan.complexity`・`allow_react` | 静的パス or ReAct | — |
+| 2 | 振り分け | `executor.py::Executor._dispatch_generator` | `executor.react_enabled` | 静的パス or ReAct | — |
 | 3 | 実行するステップを選ぶ | `execute_plan_generator` | `ExecutionState.step_statuses` | 未成功のステップ列 | 成功済みは飛ばす（再開時） |
 | 4 | 実行の前提を確かめる | `_web_search_allowed` / `_check_dependencies` | ステップ | 実行する／`SKIPPED` | Web 検索が無効・依存未達なら `SKIPPED` |
 | 5 | 後続の検索を先に走らせる | `_prefetch_parallel_searches` | 依存の無い後続の検索ステップ | プリフェッチ結果 | `executor.parallel_search`（既定 true）のときだけ。最大 `executor.max_parallel_steps`（既定 4）件 |
@@ -234,7 +234,7 @@ decided      = supported + contradicted
 | 1 | 0-(A) `analyze` 質問の整理 | `llm_compat.py`（`create_chat_client`）／`intervention.py`（`InterventionRequest`） | `backend/app/core/question_refiner.py::refine_question` が毎回 LLM で話題 → 観点に整理する。範囲内の話題が複数なら、選択の `InterventionRequest` を Web の承認待ち（`backend/app/core/intervention_bridge.py`）へ渡す |
 | 2 | 0-(B) `profile` 業界プロファイル適用 | `config.py`（`GraceConfig`） | `qdrant.allowed_collections` / `llm.prompt_addendum` へ注入。**基本版はスキップ** |
 | 3 | ① `plan` | `planner.py`（`create_plan_for_topic`）← `memory.py`（`best_collection`） | 観点ごとに rag_search。実行メモリのコレクション事前分布を計画に反映 |
-| 4 | ② `execute` | `executor.py`（`execute(plan, allow_react=False)`）→ `tools.py`（`rag_search` / `reasoning`）・`replan.py`・`confidence.py`・`calibration.py`・`memory.py` | 全体信頼度はここで決まる（§2.2） |
+| 4 | ② `execute` | `executor.py`（`execute(plan)`）→ `tools.py`（`rag_search` / `reasoning`）・`replan.py`・`confidence.py`・`calibration.py`・`memory.py` | 全体信頼度はここで決まる（§2.2） |
 | 5 | ③ `confidence` | `confidence.py`（`GroundednessVerifier.verify`） | executor の検証器を使い回す（同じ入力は再検証しない） |
 | 6 | ④ `gate` 回答ゲート＋強制エスカレ＋救済 | — | `gates.py::_answer_gate` ほか（純関数） |
 | 7 | ⑤ `web` Web フォールバック | `tools.py`（`web_search` / `reasoning`）・`confidence.py`（`GroundednessVerifier` / `SourceAgreementCalculator`） | 内部回答と Web 回答の一致度を相互検証 |
@@ -285,14 +285,23 @@ decided      = supported + contradicted
 
 | 条件 | 経路 | 中身 |
 |---|---|---|
-| `allow_react`（既定 true。GRACE-Support は false）かつ `executor.react_enabled`（既定 true）かつ `plan.complexity ≥ executor.react_complexity_threshold`（既定 0.7） | `execute_react_generator` | Reason（`_decide_next_action` が `AgentThought` を構造化出力で返す）→ Act（ツール実行）→ Observe（`Scratchpad` に追記）→ ステップ信頼度 → `decide_action`。`finish` か `is_final` かつ回答ありで終わる。最大 `executor.react_max_iterations`（既定 8）回 |
-| それ以外 | `execute_plan_generator` | §2.1 の静的パス |
+| `executor.react_enabled` が真 | `execute_react_generator` | 社内検索と Web 検索をツールとして Claude に渡す → 求められた検索を実行して結果を返す → 求められなくなったら回答生成。やり取りも検索の合計も最大 `executor.react_max_iterations`（既定 8）回 |
+| 偽（既定） | `execute_plan_generator` | §2.1 の静的パス |
 
-> ⚠️ `execute_plan_generator()` を**直接**呼ぶと、複雑度にかかわらず静的パスになる（振り分けは `execute_plan()` の中だけ）。
+ReAct でも、次の安全策は静的パスと同じように効く:
+
+| 安全策 | ReAct での効き方 |
+|---|---|
+| Web 検索 OFF | ツールの定義ごと渡さない。求められても断る |
+| 利用者が求めた最新情報（`required`） | Claude が Web 検索をしなければ、計画の検索を補う |
+| 社内検索は必ず 1 回以上 | 1 度もしないで終わったら（LLM の失敗を含む）、計画の社内検索を行う |
+| LLM 代の上限 | 上限に達すると次の検索を決める呼び出しが失敗し、そこで検索をやめる。後段が有人へ回す |
+| 介入（ESCALATE） | 回答生成の信頼度が低ければ一時停止として返す（検索ステップでは止まらない） |
+
+> ⚠️ `execute_plan_generator()` を**直接**呼ぶと、設定にかかわらず静的パスになる（振り分けは `execute_plan()` の中だけ）。
 >
-> 📝 **GRACE-Support は ReAct へ回さない**（`execute(plan, allow_react=False)`。2026-10-30〜）。0-(A) が観点ごとに検索文を決めた計画を、
-> ReAct が検索語を決め直して無視しないため。`create_plan_for_topic` の複雑度は 0.5 固定、`create_plan` のルールベース計画も 0.5 で、
-> 0.7 以上になるのは LLM 計画（リプラン・`planner.force_llm_plan`）だけ。
+> 📝 **既定を偽にしているのは実測による**（2026-12-19）。2 つの事柄を調べる 10 問で、正解は 10 問 対 9 問（静的パス）、費用は 31% 増だった
+> （[`eval_support.md`](../../scripts/docs/eval_support.md) §7）。
 
 ### 3.2 RAG の結果による動的フォールバック
 
@@ -349,7 +358,7 @@ decided      = supported + contradicted
 |---|---|---|
 | `llm.model` / `llm.light_model` | `claude-sonnet-5-5` / `claude-haiku-5-5` | 計画・推論・根拠検証／判定系 |
 | `planner.force_llm_plan` | false | 真なら `create_plan` が常に LLM 計画（`create_plan_for_topic` には効かない） |
-| `executor.react_enabled` / `react_complexity_threshold` / `react_max_iterations` | true / 0.7 / 8 | §3.1 |
+| `executor.react_enabled` / `react_max_iterations` / `llm.react_effort` | false / 8 / low | §3.1 |
 | `executor.max_parallel_steps` | 4 | 後続の検索の並列プリフェッチ |
 | `qdrant.rag_sufficient_score` / `executor.reasoning_min_rag_score` | 0.64 / 0.64 | §3.2（前者は後者以下にする） |
 | `confidence.thresholds` | silent 0.9 / notify 0.7 / confirm 0.4 | §3.3 |
@@ -388,7 +397,7 @@ sequenceDiagram
     PL->>ME: best_collection(query)
     ME-->>PL: コレクション名 or None
     PL-->>U: ExecutionPlan
-    U->>EX: execute(plan, allow_react=False)
+    U->>EX: execute(plan)
     loop 各ステップ
         EX->>TO: get(action).execute(**kwargs)
         TO-->>EX: ToolResult
@@ -450,3 +459,4 @@ sequenceDiagram
 | 4.1 | 2026-10-12 | backend/docs/ の横断文書の廃止（2026-10-12）に追随し、参照先を backend/app/docs/README_app.md・backend/app/api/docs/README_api.md・backend/app/core/docs/core_process_flow.md などへ付け替えた |
 | 4.2 | 2026-10-13 | 削除した docs/pipelines.md への参照を core_process_flow.md §4.1 へ付け替え |
 | 4.3 | 2026-10-30 | ① を `create_plan_for_topic`（0-(A) の観点ごとの計画）、② を `allow_react=False`・Web 検索の理由の記録にしたのに追随。§1 の図・§2.1・§2.3 の対応表・§3.1・§3.2・§3.3・§3.6 の設定（削除した `llm_plan_complexity_threshold` を `force_llm_plan` に）・§4 のシーケンス図を直した |
+| 4.4 | 2026-12-19 | ReAct ループがツール呼び出しになり、設定 `executor.react_enabled`（既定 偽）だけで切り替えるようになったのに追随（§1 の図・§2.1・§2.3・§3.1・設定の表・シーケンス図） |

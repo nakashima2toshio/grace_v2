@@ -1,6 +1,6 @@
 # schemas.py - GRACE Pydanticスキーマ定義 ドキュメント
 
-**Version 2.5** | 最終更新: 2026-10-30
+**Version 2.6** | 最終更新: 2026-12-19
 
 ---
 
@@ -29,7 +29,6 @@
 - 実行結果スキーマ（StepResult, ExecutionResult）の定義
 - 検索結果スキーマ（SearchResultPayload, SearchResultItem）の定義（RAG/Web共通）
 - 計画ID生成と依存関係検証のユーティリティ提供
-- ReAct ループの思考・履歴スキーマ（Scratchpad, AgentThought）の定義
 
 ### 各責務対応のモジュール
 
@@ -40,7 +39,6 @@
 | 3 | 実行結果スキーマ | `grace/schemas.py` | `StepResult` / `ExecutionResult` |
 | 4 | 検索結果スキーマ | `grace/schemas.py` | `SearchResultPayload` / `SearchResultItem`（RAG / Web 共通） |
 | 5 | 計画 ID と依存関係のユーティリティ | `grace/schemas.py` | `create_plan_id()` / `validate_plan_dependencies()` / `repair_plan_dependencies()` |
-| 6 | ReAct の思考・履歴スキーマ | `grace/schemas.py` | `ScratchpadEntry` / `Scratchpad` / `AgentThought` |
 
 ### 主要機能一覧
 
@@ -281,33 +279,6 @@ style UTILS fill:#1a1a1a,stroke:#fff,color:#fff
 | `payload` | `SearchResultPayload` | 検索結果の詳細情報 |
 | `collection` | `str` | 検索元コレクション名 |
 
-#### ScratchpadEntry（S3・ReAct）
-
-| フィールド | 型 | 説明 |
-|-----------|-----|------|
-| `action` | `str` | 実行したアクション |
-| `query` | `Optional[str]` | アクションのクエリ |
-| `observation` | `str` | 観測（ツール出力の要約） |
-| `confidence` | `float` | このターンの信頼度（0.0–1.0） |
-
-#### Scratchpad（S3・ReAct）
-
-| メソッド | 概要 |
-|---------|------|
-| `add(action, observation, confidence, query)` | 1 ターン分を追加。**observation は 600 文字で切り詰める**（プロンプト長を抑えるため） |
-| `as_prompt()` | 観測履歴を LLM プロンプト用に整形。空なら `"(まだ何も実行していません)"` |
-| `last_confidence()` | 最後のエントリの信頼度。空なら `0.0` |
-
-#### AgentThought（S3・ReAct）
-
-| フィールド | 型 | 説明 |
-|-----------|-----|------|
-| `reasoning` | `str` | 現在の状況と次手の根拠 |
-| `next_action` | `Literal["rag_search","web_search","reasoning","ask_user","finish"]` | 次のアクション。**`Literal` なのは表記ゆれで分岐が外れないようにするため** |
-| `query` | `Optional[str]` | 検索／推論クエリ |
-| `collection` | `Optional[str]` | RAG 検索対象コレクション |
-| `is_final` | `bool` | 回答が確定しループを終了してよいか |
-
 ### 3.3 ユーティリティ関数一覧
 
 | 関数名 | 概要 |
@@ -322,16 +293,15 @@ style UTILS fill:#1a1a1a,stroke:#fff,color:#fff
 
 ### 4.1 使用例
 
-`schemas.py` は段のあいだで受け渡す**型（データ契約）**だけを持つ（すべて Pydantic。LLM・外部は使わない）。使い方は次の 4 通り。
+`schemas.py` は段のあいだで受け渡す**型（データ契約）**だけを持つ（すべて Pydantic。LLM・外部は使わない）。使い方は次の 3 通り。
 
 | 処理パターン | 呼び方 | 向いている場面 | 例 |
 |---|---|---|---|
 | 計画を組み立てて検証する | `ExecutionPlan(steps=[PlanStep(...)])` → `validate_plan_dependencies(plan)` | 計画を手で作る・テストする | 4.1.1 |
 | 壊れた依存を直す | `repair_plan_dependencies(plan)` | LLM が作った計画の依存 ID の取り違えを直す（planner が LLM 計画の後に呼ぶ） | 4.1.2 |
 | 結果を記録する | `StepResult` / `ExecutionResult` | 実行結果をまとめる・JSON にして返す | 4.1.3 |
-| ReAct の観測を積む | `Scratchpad.add` → `as_prompt()`・`AgentThought` | ReAct ループの「これまでの観測」と「次の 1 手」 | 4.1.4 |
 
-> 📝 4 本とも**そのまま実行し**、出力を確かめてある（2026-10-10。外部は使わない）。
+> 📝 3 本とも**そのまま実行し**、出力を確かめてある（2026-10-10。外部は使わない）。
 >
 > 📝 `SearchResultItem` / `SearchResultPayload` は公開 API にあるが、2026-10-10 時点で使っている箇所は無い
 > （`rag_search` の `ToolResult.output` は辞書のリストのまま。形は [`grace_data_flow.md` §2](./grace_data_flow.md#2-データ項目と形式)）。
@@ -436,37 +406,6 @@ print(result.model_dump(include={"final_answer", "overall_confidence"}))
 ```
 
 > 📝 `sources` は表示用の識別子、`source_texts` は**根拠検証に渡す本文**。識別子だけを渡すと、根拠検証で全主張が neutral になる。
-
-#### 4.1.4 ReAct の観測を積む（`Scratchpad` / `AgentThought`）
-
-```python
-from grace.schemas import AgentThought, Scratchpad
-
-pad = Scratchpad()
-print(pad.as_prompt())   # まだ何もしていないとき
-
-pad.add(action="rag_search", query="退職手続き", observation="規程が 1 件見つかった", confidence=0.82)
-pad.add(action="reasoning", observation="退職の 1 か月前までに届け出る旨を回答", confidence=0.88)
-print(pad.as_prompt())
-print(pad.last_confidence())
-
-# Reason の出力（executor は LLM に AgentThought の形で返させる）
-thought = AgentThought(reasoning="回答が確定した", next_action="finish", is_final=True)
-print(thought.next_action, thought.is_final)
-```
-
-```
-# 出力例:
-# (まだ何も実行していません)
-# [1] action=rag_search query='退職手続き' confidence=0.82
-#     observation: 規程が 1 件見つかった
-# [2] action=reasoning confidence=0.88
-#     observation: 退職の 1 か月前までに届け出る旨を回答
-# 0.88
-# finish True
-```
-
-> 📝 観測は 600 字を超えると切り詰めて「…(省略)」を付ける（プロンプトが長くなりすぎないように）。
 
 ---
 
@@ -971,113 +910,7 @@ print(item.model_dump())
 
 ---
 
-### 4.10 ScratchpadEntry クラス（S3・ReAct）
-
-**概要**: ReAct ループ 1 ターン分の観測履歴。
-
-```python
-class ScratchpadEntry(BaseModel):
-    action: str                      # 実行したアクション
-    query: Optional[str] = None      # アクションのクエリ
-    observation: str = ""            # 観測（ツール出力の要約）
-    confidence: float = 0.0          # このターンの信頼度（0.0–1.0）
-```
-
-| フィールド | 型 | 既定 | 制約 | 説明 |
-|---|---|---|---|---|
-| `action` | `str` | **必須** | — | 実行したアクション名 |
-| `query` | `Optional[str]` | `None` | — | アクションのクエリ |
-| `observation` | `str` | `""` | — | ツール出力の要約 |
-| `confidence` | `float` | `0.0` | `ge=0.0, le=1.0` | このターンの信頼度 |
-
----
-
-### 4.11 Scratchpad クラス（S3・ReAct）
-
-**概要**: ReAct の観測履歴。Reason ステップへ渡す「思考の足場」。
-
-```python
-class Scratchpad(BaseModel):
-    entries: List[ScratchpadEntry] = []
-```
-
-#### メソッド: `add`
-
-```python
-def add(self, action: str, observation: str, confidence: float,
-        query: Optional[str] = None) -> None
-```
-
-| 項目 | 内容 |
-|------|------|
-| **Input** | `action`、`observation`、`confidence`、`query` |
-| **Process** | `observation` が **600 文字を超えたら切り詰めて `"…(省略)"` を付ける**。`ScratchpadEntry` を作って `entries` に追加 |
-| **Output** | `None` |
-
-> 📝 **600 文字で切るのはプロンプト長を抑えるため。** 観測履歴はターンごとに積み上がり、
-> 毎回まるごと Reason のプロンプトへ入る。切らないとターン数に比例して入力トークンが膨らむ。
-
-#### メソッド: `as_prompt`
-
-```python
-def as_prompt(self) -> str
-```
-
-| 項目 | 内容 |
-|------|------|
-| **Input** | なし |
-| **Process** | `entries` が空なら `"(まだ何も実行していません)"`。そうでなければ 1 件ずつ `[番号] action=… query='…' confidence=0.NN` ＋ インデントした `observation:` の 2 行に整形して連結 |
-| **Output** | `str`: LLM プロンプト用の観測履歴 |
-
-**戻り値例**:
-```
-[1] action=rag_search query='住民票 取得方法' confidence=0.82
-    observation: 住民票の写しは市区町村の窓口・コンビニ交付…
-[2] action=reasoning confidence=0.75
-    observation: 取得方法は 3 通りに整理できる…
-```
-
-#### メソッド: `last_confidence`
-
-```python
-def last_confidence(self) -> float
-```
-
-| 項目 | 内容 |
-|------|------|
-| **Input** | なし |
-| **Process** | 最後のエントリの `confidence` を返す。**エントリが無ければ `0.0`** |
-| **Output** | `float` |
-
----
-
-### 4.12 AgentThought クラス（S3・ReAct）
-
-**概要**: ReAct の Reason 出力 — 次の 1 手と停止判定。
-
-```python
-class AgentThought(BaseModel):
-    reasoning: str = ""
-    next_action: Literal["rag_search", "web_search", "reasoning", "ask_user", "finish"] = "reasoning"
-    query: Optional[str] = None
-    collection: Optional[str] = None
-    is_final: bool = False
-```
-
-| フィールド | 型 | 既定 | 説明 |
-|---|---|---|---|
-| `reasoning` | `str` | `""` | 現在の状況と次手の根拠（簡潔に） |
-| `next_action` | `Literal[...]` | `"reasoning"` | 次に実行するアクション。十分なら `"finish"` |
-| `query` | `Optional[str]` | `None` | 検索／推論のためのクエリ |
-| `collection` | `Optional[str]` | `None` | RAG 検索対象コレクション |
-| `is_final` | `bool` | `False` | このアクションで回答が確定し、ループを終了してよいか |
-
-> 📝 **`next_action` が `Literal` なのは構造化出力のため。** LLM に自由文字列で
-> アクション名を書かせると表記ゆれで分岐が外れる。スキーマで候補を閉じてある。
-
----
-
-### 4.13 ユーティリティ関数
+### 4.10 ユーティリティ関数
 
 #### `create_plan_id`
 
@@ -1261,11 +1094,6 @@ __all__ = [
     "StepResult",
     "ExecutionResult",
 
-    # S3: ReAct schemas
-    "ScratchpadEntry",
-    "Scratchpad",
-    "AgentThought",
-
     # Search result schemas (RAG/Web common)
     "SearchResultPayload",
     "SearchResultItem",
@@ -1292,6 +1120,7 @@ __all__ = [
 | 2.3 | 2026-10-10 | Legacy ReAct 経路（`services/agent_service.py`・`agent_parallel_search.py`・`agent_cache.py`・`executor._execute_legacy_agent_step`・`run_legacy_agent` アクション）を 2026-10-10 に削除したのに追随 |
 | 2.4 | 2026-10-10 | §4.1 使用例を処理パターン 4 通り（計画を組み立てて検証・壊れた依存を直す・結果を記録・ReAct の観測を積む）に書き直し、実行して出力を確かめた。旧版は `from schemas import` で import できず動かなかった（正しくは `grace.schemas`）。`SearchResultItem` / `SearchResultPayload` に使用箇所が無いことを注記した |
 | 2.5 | 2026-10-30 | `PlanStep.web_query` / `required`（0-(A) の観点ごとの計画）と `ExecutionResult.web_searches`（Web 検索の語と理由）を追記。§3 の一覧に抜けていた `PlanStep.dynamic` も足した |
+| 2.6 | 2026-12-19 | ReAct ループがツール呼び出しになり使われなくなった `ScratchpadEntry` / `Scratchpad` / `AgentThought` を削除（§4.10 以降の番号を詰めた） |
 
 ---
 

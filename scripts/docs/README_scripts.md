@@ -1,11 +1,11 @@
 # README_scripts.md - scripts/ ディレクトリ概要
 
-**Version 1.7** | 最終更新: 2026-12-18
+**Version 1.8** | 最終更新: 2026-12-19
 
 `scripts/` の入口となる文書。アプリの実行時には使わない**運用・計測ツール**（テストではない）を置くディレクトリで、
 各スクリプトの引数・戻り値は各モジュールの文書（IPO）に置き、ここには書かない。
 
-> ⚠️ **本リポジトリは Anthropic 版。** LLM を呼ぶ（課金される）のは `eval_support.py`・`eval_review.py`・`eval_no_info_judge.py`（と、それらをまとめて流す `eval_batch.sh`）だけで、ほかは呼ばない（Embedding は Gemini `gemini-embedding-001`、検索先は Qdrant）。
+> ⚠️ **本リポジトリは Anthropic 版。** LLM を呼ぶ（課金される）のは `eval_support.py`・`eval_review.py`・`eval_no_info_judge.py`（と、それらをまとめて流す `eval_batch.sh`・`eval_react.sh`）だけで、ほかは呼ばない（Embedding は Gemini `gemini-embedding-001`、検索先は Qdrant）。
 > 姉妹リポジトリ `grace_v2_local`（Ollama 版）の `scripts/` には `qdrant_snapshot.py` が無い（Qdrant は共用なので、スナップショットは grace_v2 からだけ作る）。
 > 文書をコピーで持ち込まないこと（CLAUDE.md §5）。
 
@@ -46,7 +46,7 @@ RAG のしきい値を実測で決める、E2E 用の実データを VM へ運�
 | 1 | 規程コレクションの CSV の雛形 | `export_ruleset_to_csv.py` | `backend/app/core/rulesets.py` の `RuleSet` → `question` / `answer` / `topic` の CSV（`qa_output/ec_ad_rules.csv`）。登録は `qa_qdrant/register_to_qdrant.py` |
 | 2 | RAG のしきい値の実測 | `measure_rag_threshold.py` | 本番と同じ候補一覧・検索関数で最良スコアを測り、推奨値と今のしきい値での振る舞いを出す。反映先は `config/grace_config.yml` |
 | 3 | E2E 用データの持ち運び | `qdrant_snapshot.py` | `list` / `export`（Mac）/ `restore`（VM。SessionStart hook が `GRACE_E2E_SNAPSHOT_URL` から自動で呼ぶ） |
-| 4 | GRACE-Support の評価 | `eval_support.py` ＋ `eval_cases/support_{saas,gov,ec}.csv` | 本番の入口へ流し、自己解決率・誤エスカレ率・根拠なし回答率・1 問あたりの LLM 代を出す（⚠️ 課金される） |
+| 4 | GRACE-Support の評価 | `eval_support.py` ＋ `eval_cases/support_{saas,gov,ec}.csv`（＋ 検索の決め方を比べる `eval_react.sh` と `multi_hop_{saas,gov,ec}.csv`） | 本番の入口へ流し、自己解決率・誤エスカレ率・根拠なし回答率・1 問あたりの LLM 代を出す（⚠️ 課金される） |
 | 5 | 情報なし判定器の評価 | `eval_no_info_judge.py` ＋ `eval_cases/no_info_judge.csv`・`no_info_judge_check.csv` | 誤検知率・見逃し率・揺れを出す。プロンプトの案を `gates.py` を変えずに試せる（⚠️ 課金される） |
 | 6 | GRACE-Review の評価 | `eval_review.py` ＋ `eval_cases/review_ec_ad.json`（＋ まとめて流す `eval_batch.sh`） | 広告文を本番の入口へ流し、検出率・誤検知率・想定外の指摘・1 本あたりの LLM 代を出す（⚠️ 課金される） |
 
@@ -131,7 +131,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | `export_ruleset_to_csv.py`（154 行） | [`export_ruleset_to_csv.md`](export_ruleset_to_csv.md) | E | 371 | 1.0 | `RuleSet` の条文情報 → Qdrant 登録用 CSV（読み取りのみ。Qdrant に触れない） |
 | `measure_rag_threshold.py`（518 行） | [`measure_rag_threshold.md`](measure_rag_threshold.md) | E | 465 | 1.0 | RAG のしきい値を実測で決める（LLM を呼ばない。Qdrant に書き込まない） |
 | `qdrant_snapshot.py`（378 行） | [`qdrant_snapshot.md`](qdrant_snapshot.md) | E | 450 | 1.1 | E2E 用の実データを Qdrant スナップショットで書き出す・復元する |
-| `eval_support.py`（556 行） | [`eval_support.md`](eval_support.md) | E | 547 | 1.5 | GRACE-Support の評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
+| `eval_support.py`（556 行） | [`eval_support.md`](eval_support.md) | E | 569 | 1.6 | GRACE-Support の評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
 | `eval_review.py`（375 行） | [`eval_review.md`](eval_review.md) | E | 411 | 1.1 | GRACE-Review の評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`。`eval_batch.sh`（85 行）でまとめて流す） |
 | `eval_no_info_judge.py`（298 行） | [`eval_no_info_judge.md`](eval_no_info_judge.md) | E | 398 | 1.0 | ④' 情報なし判定器だけの評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
 
@@ -253,3 +253,4 @@ uv run --no-sync pytest tests/test_export_ruleset_to_csv.py tests/test_measure_r
 | 1.5 | 2026-12-17 | `eval_support.py` の問題を gov / ec と saas の API 分に広げたのに追随 |
 | 1.6 | 2026-12-17 | `eval_review.py`（GRACE-Review の評価）・`eval_cases/review_ec_ad.json`・`eval_batch.sh` の新設に追随 |
 | 1.7 | 2026-12-18 | `eval_batch.sh` が Qdrant と応答スキーマを先に確かめ、Review 22 本・Support 10 問・effort の比較 5 問を流すようになったのに追随 |
+| 1.8 | 2026-12-19 | 検索の決め方を比べる `eval_react.sh` と `eval_cases/multi_hop_*.csv` の新設に追随 |

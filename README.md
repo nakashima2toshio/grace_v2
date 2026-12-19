@@ -1,6 +1,6 @@
 # GRACE（grace_v2）- 業界特化・自律型エージェント基盤 ドキュメント
 
-**Version 4.22** | 最終更新: 2026-12-16
+**Version 4.23** | 最終更新: 2026-12-19
 
 > 日本語 RAG に、根拠検証（groundedness）・Web 裏取り・HITL（Human-In-The-Loop）承認を組み合わせた、
 > 業界特化の自律型エージェント。`./run_dev.sh` で起動し、ブラウザ（http://localhost:5173）の 4 タブから使う。
@@ -684,7 +684,7 @@ L2 を持たないのは設計判断で、パイプラインが決定的にな�
 | L0 | API キー | `ANTHROPIC_API_KEY`（LLM）と `GOOGLE_API_KEY`（Embedding）が要る。`ANTHROPIC_API_KEY` はジョブの最初に確かめ、無ければ `error` イベントで止める（Support / Review / データ管理のチャンキング）。`GOOGLE_API_KEY` は事前に確かめないので、無いと検索の Embedding が失敗する（`GET /api/health` の `google_api_key` で確かめられる） |
 | L0 | モデル世代ごとの送り方 | `temperature` が 400 になるモデル・`budget_tokens` が 400 になるモデル・思考を無効化できないモデルを `config.py::ModelConfig` の 3 表（`NO_TEMPERATURE_MODELS` / `ADAPTIVE_THINKING_MODELS` / `ALWAYS_THINKING_MODELS`）で管理し、`grace/llm_compat.py` と `helper/helper_llm.py` が読む。**選択肢にモデルを足すときは 3 表も確認する** |
 | L0 | 応答の終わり方 | `stop_reason` が `refusal` なら `LLMRefusalError`、JSON 応答が `max_tokens` で切れたら 1 回再試行のうえ `LLMTruncatedError`（黙って「空の成功」や「途中で切れた JSON」にしない） |
-| L0 | 思考の量（effort） | 現在はすべて `low` 固定。呼び出しごとの調整は未実装（[`README_backend_app.md` §4.3.3](backend/app/docs/README_backend_app.md)） |
+| L0 | 思考の量（effort） | 用途ごとに `LLMConfig` の `reasoning_effort` / `groundedness_effort` / `detect_effort` / `react_effort` で決める。既定はすべて `low`（[`README_backend_app.md` §4.3.3](backend/app/docs/README_backend_app.md)） |
 | L0.5 | モデル階層 | 回答・推論は `claude-sonnet-5-5`、判定系は軽量の `claude-haiku-5-5`（`llm.light_model`）。ヘッダーの選択で変わるのは前者だけ（判定系は軽量モデルのまま） |
 | L3 | 失敗時の振る舞い | API が失敗してもパイプラインは**安全側の結果**（escalate・要確認）を返して例外を出さない。キーが無効でも素朴なテストは通ってしまうので、E2E は事前の疎通確認と API エラーのログ（`api_errors`）で見張る |
 | 全域 | コスト | 実行ごとに課金される。単価は `ModelConfig.MODEL_PRICING`（ヘッダーの選択肢に単価を併記）。E2E（`GRACE_E2E=1`）も課金される |
@@ -692,11 +692,11 @@ L2 を持たないのは設計判断で、パイプラインが決定的にな�
 
 | 一般用語 | 実装 | 層 |
 |---|---|:--:|
-| Tool use | ネイティブの Tool use は使わず、`executor.py::_decide_next_action` が構造化出力（`AgentThought`）で次のツールを選ぶ | L1 |
+| Tool use | `executor.py::_run_tool_loop` が、検索 2 種（`tools.py::SEARCH_TOOL_DEFINITIONS`）を `llm_compat.py::generate_tool_turn` で Claude に渡す。**既定では使わない**（`executor.react_enabled: false`） | L1 |
 | LLM-as-a-Judge | `core/gates.py::create_*` / `core/review_gates.py::create_violation_detector` | L0.5 |
 | Faithfulness / Groundedness | `grace/confidence.py::GroundednessVerifier` | L0.5 |
 | Answer relevance / Self-consistency | 同 `QueryCoverageCalculator` / `SourceAgreementCalculator` | L0.5 |
-| ReAct / Scratchpad / Tool registry | `executor.py::execute_react_generator` / `schemas.py::Scratchpad` / `tools.py::ToolRegistry` | L1 |
+| ReAct / Tool registry | `executor.py::execute_react_generator` / `tools.py::ToolRegistry` | L1 |
 | Planner-Executor | `grace/planner.py` ＋ `grace/executor.py` | L3 |
 | Guardrail | `core/gates.py` / `core/review_gates.py`（一覧は [`core_process_flow.md` §4.2](backend/app/core/docs/core_process_flow.md)） | L3 |
 | Replanning / HITL / Calibration | `grace/replan.py::ReplanManager` / `grace/intervention.py::InterventionHandler` / `grace/calibration.py::Calibrator` | L3 |
@@ -907,3 +907,4 @@ cd frontend && npm run lint && npm test && npm run build # frontend
 | 4.20 | 2026-10-30 | 0-(A) を `question_refiner.refine_question`（毎回 LLM で話題 → 観点に整理）に置き換え、① を観点ごとの計画にしたのに追随（§3.2・§3.3 のステップ表・§8.1）。画面の表示名も「0-(A) 質問の整理（話題・観点）」に改めた |
 | 4.21 | 2026-11-16 | 2026-10-30 以降の実装の変更に追随した: ④ で矛盾と判定された主張があれば注意つきの answer にする（§2.2・§2.3）、強制エスカレ語・アクション語を 0-(A) が書き直す前の原文で照合する（§2.2・§3.2・§3.3）、実行メモリ・計画が名指しした Qdrant に無いコレクションを外す（§7.1・§10）、`saas_docs_anthropic` の元データの雛形 `qa_output/saas_docs.csv`（§3.1・§10）、③ の UI 用 CSV が入力を上書きしない（§5.1）。書き漏れていた `question_refiner.py` / `review_facts.py` を §6.2 に、`review_facts.py` による文字列で決まる事実の補正を §4.2 に足した。実行例を取り直した（E2E 21 件・2026-11-15。§1 の所要・§3.3・§4.3・§6.5、基本版は画面で 1 回・§2.3）。範囲外の質問は 0-(A) の LLM 化で 1 秒未満 → 7〜8 秒になった。`docs/examples/` の実行ログ 2 本も同じ実行で作り直した。画面ショット 31 枚を現在の UI（ヘッダーのモデル欄・0-(A) の表示名・既定値）で撮り直した |
 | 4.22 | 2026-12-16 | §4 の業界プロファイル表の `saas` の方針を、領域名つきの文面に直したのに追随 |
+| 4.23 | 2026-12-19 | §6.5 の Tool use・ReAct・effort の説明を、実装に合わせて直した |
