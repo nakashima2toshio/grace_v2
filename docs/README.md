@@ -112,7 +112,7 @@ CLAUDE.md §9.1 の表を、判断に使える形へ具体化したもの。
 | 文書 | 種別 | 対象 | 行数 | Ver |
 |---|:--:|---|---:|---|
 | `qdrant_delete_collection.md` | E | `qdrant_delete_collection.py` — Qdrant のコレクション削除 CLI（2026-10-11 に `qa_qdrant/docs/` から移した） | 344 | 1.2 |
-| `mcp_server_spec.md` | E | **仕様書（許可待ち・未実装）**。`mcp_server/server.py` — 検索・回答・広告文の検査を、ほかの AI アプリから使えるようにする MCP サーバー。実装したら `mcp_server/docs/server.md` へ移す | 1125 | 2.0 |
+| `mcp_server_spec.md` | E | **仕様書（許可待ち・未実装）**。`mcp_server/server.py` — 検索・回答・広告文の検査を、ほかの AI アプリから使えるようにする MCP サーバー。実装したら `mcp_server/docs/server.md` へ移す | 1147 | 2.1 |
 
 ### 3.3 TODO・改善候補
 
