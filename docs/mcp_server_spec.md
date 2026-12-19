@@ -687,7 +687,7 @@ ReviewOutput(
         message="「最高品質」という最上級表現と「他にはない独自製法」という唯一性を主張する表現があり、"
                 "客観的な裏付け資料が示されていないため、優良誤認に該当するおそれがあります。",
         suggestion="裏付け資料を示すか、「最高」「他にはない」を使わない表現に直してください。",
-        citations=["[社内] ec_ad_rules.csv"],
+        citations=["[規程] 優良誤認表示"],
     )],
     high=1, medium=0, low=0, truncated=False, warnings=[], cost_usd=0.0246,
 )
