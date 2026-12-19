@@ -6,7 +6,7 @@
   （以前は社内検索のスコアが十分だと、「最新ニュースを検索して」と頼まれても Web 検索を飛ばした）
 - 社内検索が足りずに Web 検索を差し込むとき・失敗時に Web へ落ちるときは、社内検索用の文ではなく
   `web_query` を使う。同じ語の `required` の Web 検索が計画にあれば差し込まない（同じ検索を 2 回しない）
-- この計画は ReAct（検索語を LLM が決め直す）へ回さない（`execute(plan, allow_react=False)`）
+- 既定（`executor.react_enabled=False`）では、この計画の検索をそのまま実行する（ReAct は `test_react_tool_use.py`）
 
 LLM・Qdrant・API キーには依存しない（Executor の LLM 評価は差し替える）。
 """
@@ -14,8 +14,6 @@ from __future__ import annotations
 
 import copy
 from types import SimpleNamespace
-
-import pytest
 
 from backend.app.core.question_refiner import Aspect, Sentence, Topic
 from grace.config import GraceConfig, get_config
@@ -157,8 +155,7 @@ class TestRequiredWebSearch:
     def test_社内検索が十分でも利用者が求めたWeb検索は行う(self, monkeypatch):
         executor, tools = _executor(monkeypatch, rag_score=0.8)
 
-        result = executor.execute(_plan(_rag(1, S2, W2), _web(2, W2, required=True), _reasoning(3)),
-                                  allow_react=False)
+        result = executor.execute(_plan(_rag(1, S2, W2), _web(2, W2, required=True), _reasoning(3)))
 
         assert tools["web_search"].queries == [W2]
         assert result.final_answer == "回答本文"
@@ -166,8 +163,7 @@ class TestRequiredWebSearch:
     def test_求められていないWeb検索は従来どおり飛ばす(self, monkeypatch):
         executor, tools = _executor(monkeypatch, rag_score=0.8)
 
-        executor.execute(_plan(_rag(1, S2, W2), _web(2, W2, required=False), _reasoning(3)),
-                         allow_react=False)
+        executor.execute(_plan(_rag(1, S2, W2), _web(2, W2, required=False), _reasoning(3)))
 
         assert tools["web_search"].queries == []
 
@@ -175,8 +171,7 @@ class TestRequiredWebSearch:
         """use_web=False は「内部 RAG のみ」（`Executor._web_search_allowed`）。"""
         executor, tools = _executor(monkeypatch, rag_score=0.8, web_disabled=True)
 
-        result = executor.execute(_plan(_rag(1, S2, W2), _web(2, W2, required=True), _reasoning(3)),
-                                  allow_react=False)
+        result = executor.execute(_plan(_rag(1, S2, W2), _web(2, W2, required=True), _reasoning(3)))
 
         assert tools["web_search"].queries == []
         assert result.final_answer == "回答本文"
@@ -186,7 +181,7 @@ class TestWebQueryIsUsed:
     def test_社内検索が足りないときはweb_queryで検索する(self, monkeypatch):
         executor, tools = _executor(monkeypatch, rag_score=0.3)
 
-        executor.execute(_plan(_rag(1, S1, W1), _reasoning(2)), allow_react=False)
+        executor.execute(_plan(_rag(1, S1, W1), _reasoning(2)))
 
         assert tools["rag_search"].queries == [S1]
         assert tools["web_search"].queries == [W1]
@@ -194,8 +189,7 @@ class TestWebQueryIsUsed:
     def test_同じ語のrequiredのWeb検索が計画にあれば差し込まない(self, monkeypatch):
         executor, tools = _executor(monkeypatch, rag_score=0.3)
 
-        executor.execute(_plan(_rag(1, S2, W2), _web(2, W2, required=True), _reasoning(3)),
-                         allow_react=False)
+        executor.execute(_plan(_rag(1, S2, W2), _web(2, W2, required=True), _reasoning(3)))
 
         assert tools["web_search"].queries == [W2]
 
@@ -207,15 +201,14 @@ class TestWebQueryIsUsed:
         """
         executor, tools = _executor(monkeypatch, rag_score=0.3)
 
-        executor.execute(_plan(_rag(1, S2, W2), _web(2, W2, required=False), _reasoning(3)),
-                         allow_react=False)
+        executor.execute(_plan(_rag(1, S2, W2), _web(2, W2, required=False), _reasoning(3)))
 
         assert tools["web_search"].queries == [W2]
 
     def test_社内検索が失敗してWebへ落ちるときもweb_queryを使う(self, monkeypatch):
         executor, tools = _executor(monkeypatch, rag_raises=RuntimeError("Qdrant down"))
 
-        executor.execute(_plan(_rag(1, S1, W1), _reasoning(2)), allow_react=False)
+        executor.execute(_plan(_rag(1, S1, W1), _reasoning(2)))
 
         assert tools["web_search"].queries[0] == W1
 
@@ -229,32 +222,8 @@ class TestLowConfidenceSearchDoesNotStopTheAnswer:
         executor, tools = _executor(monkeypatch, rag_score=0.3)   # 信頼度 0.3 = ESCALATE 帯
 
         result = executor.execute(
-            _plan(_rag(1, S1, W1), _rag(2, S2, W2), _web(3, W2, required=True), _reasoning(4)),
-            allow_react=False)
+            _plan(_rag(1, S1, W1), _rag(2, S2, W2), _web(3, W2, required=True), _reasoning(4)))
 
         assert tools["rag_search"].queries == [S1, S2]
         assert len(tools["reasoning"].queries) == 1
         assert result.final_answer == "回答本文"
-
-
-@pytest.mark.parametrize("allow_react, expected", [(False, "static"), (True, "react")])
-def test_allow_reactがFalseなら複雑度が高くてもReActへ回さない(monkeypatch, allow_react, expected):
-    executor, _tools = _executor(monkeypatch)
-    executor.config.executor.react_enabled = True
-    called = []
-
-    def fake(kind):
-        def gen(_plan):
-            called.append(kind)
-            return SimpleNamespace(final_answer="x")
-            yield  # ジェネレータにする（ここには来ない）
-        return gen
-
-    monkeypatch.setattr(executor, "execute_react_generator", fake("react"))
-    monkeypatch.setattr(executor, "execute_plan_generator", fake("static"))
-    plan = _plan(_rag(1, S1, W1), _reasoning(2))
-    plan.complexity = 0.9
-
-    executor.execute(plan, allow_react=allow_react)
-
-    assert called == [expected]

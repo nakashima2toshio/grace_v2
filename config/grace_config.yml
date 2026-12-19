@@ -54,6 +54,7 @@ llm:
   reasoning_effort: "low"      # 回答生成
   groundedness_effort: "low"   # 根拠検証（Support / Review 共用）
   detect_effort: "low"         # Review ③ Detect
+  react_effort: "low"          # ReAct で次の検索を決める（executor.react_enabled のとき）
   temperature: 0.7
   max_tokens: 4096
   timeout: 30
@@ -267,9 +268,9 @@ executor:
   # 回答生成の直後に、最終評価と Groundedness 検証を先行実行し、ステップ確信度の評価と
   # 重ねる（互いに独立なので順番に待たない）。false で従来どおり順番に実行する
   prefetch_final_evaluation: true
-  # S3: ハイブリッド ReAct（観測駆動ループ）
-  react_enabled: true
-  react_complexity_threshold: 0.7
+  # true: Claude に検索をツールとして渡し、結果を見ながら次の検索を決めさせる（ReAct）
+  # false: 質問の整理で決めた検索を計画どおりに実行する
+  react_enabled: false
   # RAG 検索結果を推論に使う／出典として採用するための最低スコア。
   #
   # ⚠️ 2 つの用途で同じ値を共有する。
@@ -302,6 +303,7 @@ executor:
   #   ほとんどが返品・返金・キャンセル・領収書・受付時間など、どの業界にもありうる話題
   #   → 0.64 のまま。話題が重なる他業界の質問は、採用後の LLM 判定・根拠検証・回答ゲートに任せる
   reasoning_min_rag_score: 0.64
+  # ReAct の上限（Claude とのやり取りの回数・検索の合計回数の両方に使う）
   react_max_iterations: 8
   # RAG 適合性チェック（_evaluate_rag_relevance）のモデル。
   # ""（空）= llm.light_model へ委譲。llm.model と同じモデル名（config.py::ModelConfig.DEFAULT_MODEL）を書けば

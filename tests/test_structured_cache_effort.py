@@ -24,11 +24,11 @@ from config import ModelConfig
 from grace.confidence import FinalEvaluationResult, GroundednessResponse
 from grace.config import GraceConfig, LLMConfig, llm_effort
 from grace.llm_compat import AnthropicGenaiClient, _output_schema
-from grace.schemas import AgentThought, ExecutionPlan
+from grace.schemas import ExecutionPlan
 
 MAIN = ModelConfig.DEFAULT_MODEL
 LIGHT = ModelConfig.LIGHT_MODEL
-SCHEMAS = [ExecutionPlan, AgentThought, GroundednessResponse, FinalEvaluationResult,
+SCHEMAS = [ExecutionPlan, GroundednessResponse, FinalEvaluationResult,
            RefinedQuestion, DetectVerdict]
 
 

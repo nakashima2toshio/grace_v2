@@ -620,8 +620,12 @@ def run_support_agent_core(
 
     # ② Execute（内部 RAG → reasoning）
     step_started("execute", "② Execute（executor + tools: 内部RAG）")
-    # 観点ごとの検索文を決めた計画なので、ReAct（検索語を LLM が決め直す）へは回さない
-    result = executor.execute(plan, allow_react=False)
+    # 計画どおりに検索するか、Claude に検索を決めさせるか（ReAct）は `executor.react_enabled`
+    if config.executor.react_enabled:
+        log("  [react] 検索は Claude が結果を見ながら決めます", step="execute")
+        executor.on_step_start = lambda s: log(
+            f"  [react] {s.action}" + (f"「{s.query}」" if s.query else ""), step="execute")
+    result = executor.execute(plan)
     internal_answer = result.final_answer or ""
     internal_citations = _collect_citations(result.step_results)
     # executor が実行した Web 検索と、その理由（社内検索のスコア不足・LLM が質問に合わないと判定・

@@ -1772,6 +1772,41 @@ class CodeExecuteTool(BaseTool):
             return ToolResult(success=False, output=None, error=str(e))
 
 
+# ReAct で Claude に渡すツールの定義（`Executor.execute_react_generator`）。名前は計画のアクション名と同じ。
+# `strict` により、入力は必ずこのスキーマどおりに届く。コレクションは選ばせない（社内検索は許可された
+# 全コレクションを横断して検索する）。
+def _search_tool_definition(name: str, description: str, query: str) -> Dict[str, Any]:
+    return {
+        "name": name,
+        "description": description,
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {"query": {"type": "string", "description": query}},
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    }
+
+
+SEARCH_TOOL_DEFINITIONS: Dict[str, Dict[str, Any]] = {
+    "rag_search": _search_tool_definition(
+        "rag_search",
+        "社内ナレッジ（FAQ・規程・製品文書）を意味の近さで検索し、近い順に返す。"
+        "質問に答えるための根拠は、まずこのツールで探す。"
+        "1 回の検索で調べる事柄は 1 つにする（複数の事柄は、呼び出しを分ける）。"
+        "見つからないときは、社内文書で使われそうな別の言葉に言い換えると見つかることがある。",
+        "検索文。知りたい事柄を 1 文の日本語で書く。例:「返品できる期間は商品到着から何日以内ですか」",
+    ),
+    "web_search": _search_tool_definition(
+        "web_search",
+        "Web を検索する。利用者が最新の情報を求めているとき、または社内ナレッジを検索しても"
+        "答えが見つからないときだけ使う。",
+        "検索語。空白で区切った数語の日本語。例:「住民票 コンビニ交付 対応時間」",
+    ),
+}
+
+
 class ToolRegistry:
     """ツールレジストリ"""
 

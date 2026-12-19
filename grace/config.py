@@ -92,6 +92,7 @@ class LLMConfig(BaseModel):
     reasoning_effort: Effort = "low"       # 回答生成（ReasoningTool）
     groundedness_effort: Effort = "low"    # 根拠検証（GroundednessVerifier。Support / Review 共用）
     detect_effort: Effort = "low"          # Review ③ Detect（違反の判定と指摘文）
+    react_effort: Effort = "low"           # ReAct で次の検索を決める（executor.react_enabled のとき）
     temperature: float = 0.7
     max_tokens: int = 4096
     timeout: int = 30
@@ -352,10 +353,11 @@ class ExecutorConfig(BaseModel):
     # false で従来どおり順番に実行する（問題の切り分け用）。
     prefetch_final_evaluation: bool = True
     max_parallel_steps: int = 4
-    # S3: ハイブリッド ReAct（観測駆動ループ）
-    react_enabled: bool = True              # 複雑質問を ReAct ループで実行する
-    react_complexity_threshold: float = 0.7  # この複雑度以上のみ ReAct（未満は静的パス温存）
-    react_max_iterations: int = 8           # ReAct ループの最大反復回数
+    # True: Claude に検索をツールとして渡し、結果を見ながら次の検索を決めさせる（ReAct）。
+    # False: 0-(A) で決めた検索を計画どおりに実行する。
+    react_enabled: bool = False
+    # ReAct の上限（Claude とのやり取りの回数・検索の合計回数の両方に使う）
+    react_max_iterations: int = 8
     # RAG 検索結果の意味的適合性チェック（_evaluate_rag_relevance）に使うモデル。
     # 出力は YES / NO の 2 値だけなので、既定では軽量モデル（llm.light_model）を使う。
     # ""（空）= llm.light_model にフォールバック。A/B したいときはモデル名を直接書く
