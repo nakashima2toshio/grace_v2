@@ -1,6 +1,6 @@
 # docs 棚卸し（リポジトリ直下 `docs/`）
 
-**Version 3.25** | 最終更新: 2026-10-14
+**Version 3.27** | 最終更新: 2026-12-19
 
 リポジトリ直下 `docs/` の一覧と、**どのディレクトリに何を置くかの境界**をまとめる。
 各領域の棚卸しは backend（[`README_backend_app.md`](../backend/app/docs/README_backend_app.md)・[`README_backend_api.md`](../backend/app/api/docs/README_backend_api.md)・[`README_backend_core.md`](../backend/app/core/docs/README_backend_core.md)） /
@@ -112,6 +112,7 @@ CLAUDE.md §9.1 の表を、判断に使える形へ具体化したもの。
 | 文書 | 種別 | 対象 | 行数 | Ver |
 |---|:--:|---|---:|---|
 | `qdrant_delete_collection.md` | E | `qdrant_delete_collection.py` — Qdrant のコレクション削除 CLI（2026-10-11 に `qa_qdrant/docs/` から移した） | 344 | 1.2 |
+| `mcp_server_spec.md` | E | **仕様書（許可待ち・未実装）**。`mcp_server/server.py` — 検索・回答・広告文の検査を、ほかの AI アプリから使えるようにする MCP サーバー。実装したら `mcp_server/docs/server.md` へ移す | 1147 | 2.1 |
 
 ### 3.3 TODO・改善候補
 
@@ -256,3 +257,5 @@ EOF
 | 3.23 | 2026-10-13 | 読み物の横断文書 4 本（pipelines・guardrails・reasoning_flow・agent_layers）を統合して削除。performance_levers を種別 C（改善候補）へ移し、§4 の正本表を付け替えた |
 | 3.24 | 2026-10-14 | 索引の改名（frontend/docs/README.md → README_frontend.md、README_api.md → README_backend_api.md、README_core.md → README_backend_core.md）に合わせて参照を付け替えた |
 | 3.25 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
+| 3.26 | 2026-12-19 | `mcp_server_spec.md`（MCP サーバーの仕様案）を追加 |
+| 3.27 | 2026-12-19 | `mcp_server_spec.md` をモジュール IPO の書式（種別 E）で書き直したため §3.1 から §3.2 へ移した |
