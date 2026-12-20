@@ -113,7 +113,7 @@ CLAUDE.md §9.1 の表を、判断に使える形へ具体化したもの。
 | 文書 | 種別 | 対象 | 行数 | Ver |
 |---|:--:|---|---:|---|
 | `qdrant_delete_collection.md` | E | `qdrant_delete_collection.py` — Qdrant のコレクション削除 CLI（2026-10-11 に `qa_qdrant/docs/` から移した） | 344 | 1.2 |
-| `prompt_injection_spec.md` | E | プロンプトインジェクション対策の仕様書（**許可待ち・未実装**）。対象の `grace/untrusted.py` はまだ無い。実装したら `grace/docs/untrusted.md` へ移す | 711 | 1.0 |
+| `prompt_injection_spec.md` | E | プロンプトインジェクション対策の仕様書（**許可済み・対策は未実装**。攻撃 16 件の測定結果つき）。対象の `grace/untrusted.py` はまだ無い。実装したら `grace/docs/untrusted.md` へ移す | 732 | 1.1 |
 
 ### 3.3 TODO・改善候補
 
