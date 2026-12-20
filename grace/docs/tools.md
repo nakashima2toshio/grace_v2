@@ -1,6 +1,6 @@
 # tools.py - ツール定義モジュール ドキュメント
 
-**Version 3.17** | 最終更新: 2026-12-19
+**Version 3.18** | 最終更新: 2026-12-20
 
 ---
 
@@ -1209,7 +1209,7 @@ def __init__(self, config: Optional[GraceConfig] = None)
 | 項目 | 内容 |
 |------|------|
 | **Input** | `config: Optional[GraceConfig] = None` |
-| **Process** | `config.web_search` から `backend` / `num_results` / `language` / `timeout` を取得 |
+| **Process** | `config.web_search` から `backend` / `num_results` / `language` / `timeout` を取得。`injection_hits`（除いた結果の記録）を空にする |
 | **Output** | `WebSearchTool` インスタンス |
 
 **戻り値例**:
@@ -1248,7 +1248,7 @@ def execute(
 | 項目 | 内容 |
 |------|------|
 | **Input** | `query: str`, `num_results: Optional[int] = None`, `language: Optional[str] = None` |
-| **Process** | 1. 試行順を `[backend]`（＋ `fallback_backend` が別なら追加）で組む<br>2. `_search_with_backend()` で順に検索。例外/0 件なら次のバックエンドへ<br>3. すべて失敗し例外が残っていれば再送出<br>4. `_parse_to_rag_format()` で rag_search 互換に変換（内部で `_prefer_domains()` も適用）<br>5. 変換結果が空なら `success=False`（`confidence_factors` は `result_count=0` と `search_engine` のみ）<br>6. `_calculate_confidence_factors()` でスコア統計を算出 |
+| **Process** | 1. 試行順を `[backend]`（＋ `fallback_backend` が別なら追加）で組む<br>2. `_search_with_backend()` で順に検索。例外/0 件なら次のバックエンドへ<br>3. すべて失敗し例外が残っていれば再送出<br>4. `_parse_to_rag_format()` で rag_search 互換に変換（内部で `_prefer_domains()` も適用）<br>5. `split_injected()` で、AI への命令のような文がある結果を除き、見つけた内容を `injection_hits` に残す（[`untrusted.md`](./untrusted.md)）<br>6. 結果が空なら `success=False`（`confidence_factors` は `result_count=0` と `search_engine` のみ）<br>7. `_calculate_confidence_factors()` でスコア統計を算出 |
 | **Output** | `ToolResult`: rag_search 互換の検索結果リスト |
 
 **戻り値例**:
@@ -1898,6 +1898,7 @@ __all__ = [
 | 3.15 | 2026-12-17 | `RAGSearchTool.execute` が一次ヒットで検索をやめず、全コレクションを検索してスコア順に混ぜるようにした（`docs/performance_levers.md` の P-03b）。`confidence_factors` に `used_collections` を追加 |
 | 3.16 | 2026-12-18 | `ReasoningTool` が `llm.reasoning_effort` を渡すようになったのに追随 |
 | 3.17 | 2026-12-19 | Claude に渡す検索ツールの定義 `SEARCH_TOOL_DEFINITIONS`（§5.5）を追加 |
+| 3.18 | 2026-12-20 | `WebSearchTool` が、AI への命令のような文がある検索結果を除くようになったのに追随（`injection_hits`。`grace/docs/untrusted.md`） |
 
 ---
 

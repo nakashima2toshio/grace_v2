@@ -1,6 +1,6 @@
 # schemas.py - GRACE Pydanticスキーマ定義 ドキュメント
 
-**Version 2.6** | 最終更新: 2026-12-19
+**Version 2.7** | 最終更新: 2026-12-20
 
 ---
 
@@ -239,6 +239,7 @@ style UTILS fill:#1a1a1a,stroke:#fff,color:#fff
 | `confidence` | `float` | 信頼度スコア（0.0-1.0） |
 | `sources` | `List[str]` | 引用ソース（**表示用の識別子**。ファイル名等） |
 | `source_texts` | `List[str]` | **根拠検証用の出典本文**（P-01b）。`GroundednessVerifier` へ渡す。本文を取得できない経路（legacy agent 等）では空 |
+| `injection_notes` | `List[str]` | 出典本文に見つかった、AI への命令のような文（出典名と抜粋。[`untrusted.md`](./untrusted.md)）。無ければ空 |
 | `error` | `Optional[str]` | エラーメッセージ |
 | `execution_time_ms` | `Optional[int]` | 実行時間（ミリ秒） |
 | `token_usage` | `Optional[dict]` | トークン使用量 |
@@ -668,6 +669,7 @@ class StepResult(BaseModel):
     confidence: float = Field(..., ge=0.0, le=1.0, description="信頼度スコア（0.0-1.0）")
     sources: List[str] = Field(default_factory=list, description="引用ソース")
     source_texts: List[str] = Field(default_factory=list, description="根拠検証用の出典本文")
+    injection_notes: List[str] = Field(default_factory=list, description="出典本文に見つかった、AI への命令のような文")
     error: Optional[str] = Field(None, description="エラーメッセージ（失敗時）")
     execution_time_ms: Optional[int] = Field(None, description="実行時間（ミリ秒）")
     token_usage: Optional[dict] = Field(None, description="トークン使用量")
@@ -1121,6 +1123,7 @@ __all__ = [
 | 2.4 | 2026-10-10 | §4.1 使用例を処理パターン 4 通り（計画を組み立てて検証・壊れた依存を直す・結果を記録・ReAct の観測を積む）に書き直し、実行して出力を確かめた。旧版は `from schemas import` で import できず動かなかった（正しくは `grace.schemas`）。`SearchResultItem` / `SearchResultPayload` に使用箇所が無いことを注記した |
 | 2.5 | 2026-10-30 | `PlanStep.web_query` / `required`（0-(A) の観点ごとの計画）と `ExecutionResult.web_searches`（Web 検索の語と理由）を追記。§3 の一覧に抜けていた `PlanStep.dynamic` も足した |
 | 2.6 | 2026-12-19 | ReAct ループがツール呼び出しになり使われなくなった `ScratchpadEntry` / `Scratchpad` / `AgentThought` を削除（§4.10 以降の番号を詰めた） |
+| 2.7 | 2026-12-20 | `StepResult.injection_notes` を追加 |
 
 ---
 

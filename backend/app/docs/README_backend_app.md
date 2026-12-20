@@ -1,6 +1,6 @@
 # README_backend_app.md - backend/app/ ディレクトリ概要
 
-**Version 1.6** | 最終更新: 2026-12-18
+**Version 1.7** | 最終更新: 2026-12-20
 
 `backend/app/` の入口となる文書。FastAPI の起動口（`main.py`）と、API の入出力の型（`schemas.py`）を置く。
 ルーター（`api/`）とパイプライン本体・ジョブ基盤（`core/`）は**別のディレクトリ**で、それぞれの `docs/` に README がある。
@@ -87,8 +87,8 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 
 | モジュール | 文書 | 種別 | 行数 | Ver | 概要 |
 |---|---|---|---:|---|---|
-| `main.py`（66 行） | [`main.md`](main.md) | E | 504 | 1.9 | FastAPI アプリ。`.env`・CORS・5 ルーター（25 エンドポイント） |
-| `schemas.py`（596 行） | [`schemas.md`](schemas.md) | E | 1241 | 1.21 | API の入出力の型（Pydantic）。`frontend/src/types.ts` と対で保つ |
+| `main.py`（66 行） | [`main.md`](main.md) | E | 506 | 1.11 | FastAPI アプリ。`.env`・CORS・5 ルーター（25 エンドポイント） |
+| `schemas.py`（601 行） | [`schemas.md`](schemas.md) | E | 1247 | 1.22 | API の入出力の型（Pydantic）。`frontend/src/types.ts` と対で保つ |
 
 > 行数は文書の行数（実測）。`__init__.py` は空（§3）。Support / Review の 1 周の流れは `core/docs/core_process_flow.md`、backend 全体の構造は本書 §4 にある。
 
@@ -352,3 +352,4 @@ PYTHONPATH=. .venv/bin/python -m pytest tests/test_api.py tests/test_model_selec
 | 1.4 | 2026-10-14 | 直下 config.yml（読み手ゼロ）の削除に追随し、モデル名の解決経路を 4 本とした |
 | 1.5 | 2026-10-14 | 既定モデル名を config.py::ModelConfig（DEFAULT_MODEL / LIGHT_MODEL）の 1 か所にまとめたのに追随 |
 | 1.6 | 2026-12-18 | §4.3.3 を用途別の effort・Structured Outputs・プロンプトキャッシュに合わせた |
+| 1.7 | 2026-12-20 | `schemas.py` の `security_notes` / `injection_detected` に追随（索引の行数・Ver） |

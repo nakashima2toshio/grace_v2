@@ -1,6 +1,6 @@
 # schemas.py - API スキーマ（Pydantic）ドキュメント
 
-**Version 1.21** | 最終更新: 2026-12-17
+**Version 1.22** | 最終更新: 2026-12-20
 
 > **本書の位置づけ**: `backend/app/schemas.py`（API のリクエスト / レスポンス / イベントの Pydantic スキーマ）の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -519,6 +519,8 @@ class SupportResultModel(BaseModel):
     deferred_questions: List[str] = Field(default_factory=list)
     out_of_scope_questions: List[str] = Field(default_factory=list)
     out_of_scope_guidance: str = ""
+    security_notes: List[str] = Field(default_factory=list)
+    injection_detected: bool = False
     usage: Optional[LLMUsageModel] = None
 ```
 
@@ -543,6 +545,7 @@ class SupportResultModel(BaseModel):
 | `reconstructed_query` | Optional[str] | None | 0-(A) が整理した後の質問文 |
 | `deferred_questions` | List[str] | `[]` | 今回は答えず保留した質問 |
 | `out_of_scope_questions` / `out_of_scope_guidance` | List[str] / str | `[]` / `""` | 担当範囲外の質問と窓口の案内 |
+| `security_notes` / `injection_detected` | List[str] / bool | `[]` / False | AI への命令のような文が見つかったときの警告と、そのために有人へ回したか |
 | `usage` | Optional[LLMUsageModel] | None | LLM の使用量（§4.17） |
 
 | 項目 | 内容 |
@@ -824,6 +827,7 @@ class ReviewResultModel(BaseModel):
     rescued: int = 0
     forced_high: int = 0
     truncated: bool = False
+    security_notes: List[str] = Field(default_factory=list)
     usage: Optional[LLMUsageModel] = None
 
 
@@ -857,6 +861,7 @@ class ReviewJobStatusResponse(BaseModel):
 | `rescued` | ④' で救済した数 |
 | `forced_high` | 重大リスク語で強制 high にした数 |
 | `truncated` | ガード上限に達して打ち切ったか |
+| `security_notes` | 検査を操作しようとする文が見つかったときの警告（KPI ではない） |
 | `usage` | LLM の使用量（§4.17） |
 
 > `findings` に `suppressed` の指摘は含まれない（件数だけ `summary.suppressed` に残る）。
@@ -1210,6 +1215,7 @@ ReviewResultModel, ReviewJobStatusResponse, RuleSetInfo
 | 1.19 | 2026-10-30 | §4.16 `QuestionClusterModel` を、0-(A) の `question_refiner.refine_question` への置き換え（`related` は常に空）に追随させた |
 | 1.20 | 2026-12-16 | `LLMUsageTotals` / `LLMUsageModel`（§4.17）を追加し、Support / Review の結果の `usage` に追随。§4.6 の一覧に抜けていた 0-(A) の 7 項目も足した |
 | 1.21 | 2026-12-17 | `LLMUsageModel` に `limit_usd` / `limited`（LLM 代の上限）を追加 |
+| 1.22 | 2026-12-20 | Support / Review の結果に `security_notes`、Support に `injection_detected` を追加 |
 
 ---
 

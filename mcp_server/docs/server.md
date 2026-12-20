@@ -1,6 +1,6 @@
 # server.py - grace_v2 MCP サーバー ドキュメント
 
-**Version 3.0** | 最終更新: 2026-12-19
+**Version 3.1** | 最終更新: 2026-12-20
 
 > **まだ確かめていないこと**
 >
@@ -351,6 +351,10 @@ EC のナレッジで、代引きの手数料について書いてある所を�
 | 4 | Claude Code で `grace_v2` フォルダを開く | 「grace」サーバーを使ってよいか聞かれたら、許可する |
 | 5 | つながったか確かめる | ターミナルで `claude mcp list` と打ち、`grace` が「Connected」と出ればよい |
 
+> ⚠️ **作業用コピー（worktree）で会話を始めると、つながらない。** 専用の環境 `.venv-mcp` は、準備をした `grace_v2` フォルダにしか無いためである。
+> 新しい会話を始めるときは、Claude デスクトップアプリの「Code」タブでフォルダに `grace_v2` を選び、worktree は使わない設定にする。
+> `.mcp.json` は会話を始めるときに読むので、始めたあとの会話には後からつながらない。
+
 ### 3.6 ブラウザの画面との使い分け
 
 | したいこと | ブラウザの画面 | Claude Code（MCP） |
@@ -458,7 +462,7 @@ EC のナレッジで、代引きの手数料について書いてある所を�
 > ⚠️ **今のコア関数は、失敗しても例外を出さない。** LLM が全部失敗しても「有人へ」という普通の結果を返し、検索の失敗も「0 件」と見分けが付かない。
 > そのまま返すと、失敗を回答と取り違える。`_run_core()` と `_capture_errors()` で見分ける。
 
-エラーにせず、結果の `warnings` に書くもの: LLM の一部が失敗した／社内検索の一部が失敗した／1 回の費用の上限で止めた。
+エラーにせず、結果の `warnings` に書くもの: LLM の一部が失敗した／社内検索の一部が失敗した／1 回の費用の上限で止めた／AI への命令のような文が見つかった（[`untrusted.md`](../../grace/docs/untrusted.md)）。
 
 ---
 
@@ -479,7 +483,7 @@ EC のナレッジで、代引きの手数料について書いてある所を�
 
 | 段 | 内容 | 結果 | 費用 |
 |---|---|---|---|
-| 1 | 自動テスト（`tests/test_mcp_server.py`） | 34 件が通る。安全策とエラー処理を 9 通りわざと壊すと、すべて落ちる | $0 |
+| 1 | 自動テスト（`tests/test_mcp_server.py`） | 36 件が通る（2026-12-20）。安全策とエラー処理を 12 通りわざと壊すと、すべて落ちる | $0 |
 | 2 | 本番の API で 1 回: 検索 3（各業界）・回答 3（各業界）・検査 1 | 7 回ともエラーなし。アクションの実行は 0 件 | $0.1078 |
 | 3 | Claude Code からつなぐ | **未確認**。利用者の許可の操作が要る（§3.5 の手順 4・5） | $0 |
 
@@ -684,7 +688,7 @@ def search_knowledge(
 | 項目 | 内容 |
 |------|------|
 | **Input** | `vertical: Literal["gov","saas","ec"]`, `query: str` |
-| **Process** | 1. `_require_ready(need_llm=False, collections=...)` で確かめる<br>2. `PROFILES[vertical].collections` を許可リストにして `RAGSearchTool.execute()` を呼ぶ<br>3. 0 件で、途中に検索の失敗があれば `ToolError`。一部だけの失敗なら `warnings` に書く<br>4. 結果を `SearchHit` に詰め替える |
+| **Process** | 1. `_require_ready(need_llm=False, collections=...)` で確かめる<br>2. `PROFILES[vertical].collections` を許可リストにして `RAGSearchTool.execute()` を呼ぶ<br>3. 0 件で、途中に検索の失敗があれば `ToolError`。一部だけの失敗なら `warnings` に書く。AI への命令のような文がある文書は、結果に残したまま `warnings` で知らせる<br>4. 結果を `SearchHit` に詰め替える |
 | **Output** | `SearchOutput`: `{hits, warnings}`（最大 5 件）。見つからなければ空の一覧（エラーではない） |
 
 **戻り値例**:
@@ -841,7 +845,7 @@ pydantic の `BaseModel`。SDK が、この型から出力の定義（JSON Schem
 
 #### `SearchHit` / `SearchOutput`
 
-**概要**: 検索の結果。`SearchOutput` は `hits: list[SearchHit]` と `warnings: list[str]`（一部の検索の失敗）を持つ。
+**概要**: 検索の結果。`SearchOutput` は `hits: list[SearchHit]` と `warnings: list[str]`（一部の検索の失敗・怪しい文が見つかったこと）を持つ。
 
 | フィールド（`SearchHit`） | 型 | 説明 |
 |---|---|---|
@@ -864,7 +868,7 @@ pydantic の `BaseModel`。SDK が、この型から出力の定義（JSON Schem
 | `unanswered_questions` | list[str] | `deferred_questions` | 今回答えなかった質問 |
 | `out_of_scope_questions` | list[str] | `out_of_scope_questions` | 担当外の質問 |
 | `guidance` | str | `out_of_scope_guidance` | 担当外のときの案内 |
-| `warnings` | list[str] | `usage`・検索のログ | 一部の失敗・費用の上限で止めたこと |
+| `warnings` | list[str] | `usage`・検索のログ・`security_notes` | 一部の失敗・費用の上限で止めたこと・怪しい文が見つかったこと |
 | `cost_usd` | float | `usage["cost_usd"]` | この 1 回の LLM 代 |
 
 #### `AdFinding` / `ReviewOutput`
@@ -886,7 +890,7 @@ pydantic の `BaseModel`。SDK が、この型から出力の定義（JSON Schem
 | `findings` | list[AdFinding] | 指摘 |
 | `high` / `medium` / `low` | int | 重大度ごとの件数 |
 | `truncated` | bool | 途中で打ち切ったか |
-| `warnings` | list[str] | 一部の失敗・費用の上限で止めたこと |
+| `warnings` | list[str] | 一部の失敗・費用の上限で止めたこと・怪しい文が見つかったこと |
 | `cost_usd` | float | この 1 回の LLM 代 |
 
 ```python
@@ -1105,7 +1109,7 @@ def _escalate_reason(result: SupportResult) -> Optional[str]
 | 項目 | 内容 |
 |------|------|
 | **Input** | `result: SupportResult` |
-| **Process** | `decision` が `answer` なら None。それ以外は、上から順に最初に当てはまるもの:<br>1. 費用の上限で止めた → `cost_limit`<br>2. 要注意の語（返金・法的 など） → `sensitive_keyword`<br>3. ナレッジに情報が無い → `no_info`<br>4. それ以外 → `insufficient_evidence` |
+| **Process** | `decision` が `answer` なら None。それ以外は、上から順に最初に当てはまるもの:<br>1. 費用の上限で止めた → `cost_limit`<br>2. 登録した文書に AI への命令のような文がある → `suspicious_source`<br>3. 要注意の語（返金・法的 など） → `sensitive_keyword`<br>4. ナレッジに情報が無い → `no_info`<br>5. それ以外 → `insufficient_evidence` |
 | **Output** | `Optional[str]` |
 
 **戻り値例**:
@@ -1222,6 +1226,7 @@ __all__ = [
 | 2.1 | 2026-12-19 | §7.1.1 に、準備（最初の 1 回）と普段の使い方の手順を追加 |
 | 2.2 | 2026-12-19 | 「使い方」の章（§3）を新設。どこで・何を入力すると・何が返るかを利用者の手順で書き、§7.1.1 にあった準備の手順もここへ移した。以降の章番号を 1 つずつ繰り下げ（この表の 2.1 以前の章番号は当時のもの） |
 | 3.0 | 2026-12-19 | 実装にあわせて `docs/mcp_server_spec.md` から移し、実際の動きへ直した。`_require_ready` / `_run_core` の引数、`SearchOutput.warnings`、ナレッジ未登録のエラー、例外時の費用の数え方を追加。費用・時間・使用例の出力を実測へ置き換え、§6 を許可事項から確かめた結果へ書き換え |
+| 3.1 | 2026-12-20 | 怪しい文の警告（`warnings`）と、有人へ回す理由 `suspicious_source` を追加（`grace/docs/untrusted.md`）。§3.5 に、作業用コピー（worktree）ではつながらない注意を追加 |
 
 ---
 
