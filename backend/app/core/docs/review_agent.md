@@ -1,6 +1,6 @@
 # core/review_agent.py - GRACE-Review コアパイプライン ドキュメント
 
-**Version 1.14** | 最終更新: 2026-12-18
+**Version 1.15** | 最終更新: 2026-12-20
 
 > **本書の位置づけ**: `backend/app/core/review_agent.py`（GRACE-Review のコアパイプライン（`run_review_agent_core`））の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -349,6 +349,7 @@ style REG fill:#1a1a1a,stroke:#fff,color:#fff
 | `rescued` | int | `0` | 救済した数 |
 | `forced_high` | int | `0` | 強制 high にした数 |
 | `truncated` | bool | `False` | ガード上限（セグメント数・判定回数・LLM 代）で打ち切ったか |
+| `security_notes` | List[str] | `[]` | 題名か本文に、検査を操作しようとする文が見つかったときの警告。指摘は変えない（[`grace/docs/untrusted.md`](../../../../grace/docs/untrusted.md)） |
 | `usage` | Optional[Dict[str, Any]] | `None` | LLM の呼び出し回数・トークン・料金。合計とモデル別・ステップ別（[`grace/docs/usage.md`](../../../../grace/docs/usage.md) §4.2 `summary`） |
 
 #### `_Job` / `_Judged`（dataclass・内部）
@@ -941,6 +942,7 @@ else:
 | 1.12 | 2026-12-16 | `ReviewResult.usage`（LLM のトークン・料金）と、実行ログの `[usage]` 行の追加に追随 |
 | 1.13 | 2026-12-17 | LLM 代の上限（`per_review_limit_usd`）で残りの判定をやめ、`truncated` にするようになったのに追随 |
 | 1.14 | 2026-12-18 | ③ Detect の先頭の 1 件だけを先に送り、残りがプロンプトキャッシュを使えるようにした（§5.4・`CACHE_WARMUP_TIMEOUT`） |
+| 1.15 | 2026-12-20 | `ReviewResult.security_notes` を追加。広告文に AI への命令のような文があれば警告する（`grace/docs/untrusted.md`） |
 
 ---
 

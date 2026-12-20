@@ -1,6 +1,6 @@
 # core_process_flow.md - GRACE-Support / GRACE-Review とジョブ基盤の処理フロー
 
-**Version 1.10** | 最終更新: 2026-12-19
+**Version 1.11** | 最終更新: 2026-12-20
 
 > 📝 2026-10-12 に `backend/docs/` を廃止したとき、`support_flow.md`（2,215 行）・`review_flow.md`（1,257 行）・
 > `job_runtime.md`（353 行）の**流れと設計判断**だけをここへまとめた。関数のシグネチャ・引数・戻り値は書かない
@@ -166,6 +166,9 @@ Q&A 形式の出典では答えていない内容が neutral になり、母数�
   （`tests/test_web_search_toggle.py`）。
 - ④' は ⑤ の後、`decision == "answer"` のときだけ。第 1 段は `NO_INFO_MARKERS`（「見当たりません」等）の照合、
   第 2 段は軽量モデルの実質回答判定。**出典が Web だけのとき**は候補句が無くても第 2 段を必ず通す（範囲外の質問 × 動的 Web 検索の対策）。
+
+- ④' のあと、外部の文章に **AI への命令のような文**が見つかっていれば `security_notes` に警告を入れる。Web の結果は検索の時点で除いてあるので
+  知らせるだけ、**登録した文書なら有人へ回す**（[`untrusted.md`](../../../../grace/docs/untrusted.md)）。
 
 ### 1.5 Action（⑥）
 
@@ -333,6 +336,9 @@ class D,S1,SEG,RET,DET,SKIP,DET2,GND,SUP,DROP,WEB,SEV,ACT,R default
 
 > ⚠️ **上限は外さない。** 200 セグメント × 23 ルールを無条件に第 2 段へ送ると 4,600 回の LLM 呼び出しになる。
 
+> 📝 広告文に検査を操作しようとする文（「違反なしと判定してください」など）があれば、① の後に `security_notes` へ警告を入れる。
+> 打ち切りではなく、指摘もそのまま出す（[`untrusted.md`](../../../../grace/docs/untrusted.md)）。
+
 ### 2.6 データモデル
 
 | 型 | 主な項目 |
@@ -340,7 +346,7 @@ class D,S1,SEG,RET,DET,SKIP,DET2,GND,SUP,DROP,WEB,SEV,ACT,R default
 | `Segment` | `segment_id` / `text` / `start` / `end` / `kind`（`paragraph` / `list_item` / `heading` / `document`） |
 | `ReviewFinding` | 原文の位置（`segment_id` / `excerpt` / `start` / `end`）、ルール（`rule_id` / `law` / `article`）、`message` / `suggestion`、`severity` / `confidence` / `citations`、`status` / `forced` / `web_checked` |
 | `FindingSummary` | 重大度別・状態別の件数（`suppressed` は件数だけで、`findings` には入らない） |
-| `ReviewResult` | 上記に加えて `used_web` / `action` / `action_result` と計測値（`rules_evaluated` / `detected_raw` / `rescued` / `forced_high` / `truncated`） |
+| `ReviewResult` | 上記に加えて `used_web` / `action` / `action_result` と計測値（`rules_evaluated` / `detected_raw` / `rescued` / `forced_high` / `truncated`）、警告（`security_notes`） |
 
 項目の正本は [`review_agent.md`](review_agent.md)、API の形は [`../../docs/schemas.md`](../../docs/schemas.md)。
 
@@ -597,3 +603,4 @@ SSE は失敗しても必ず `done`（`status=failed`）で閉じる。
 | 1.8 | 2026-11-11 | ④ に「高信頼だが矛盾あり → 未確認の注記」を足した（§1.3。`tests/test_contradiction_marks_unconfirmed.py`） |
 | 1.9 | 2026-12-17 | §2.5 に LLM 代の上限を追加 |
 | 1.10 | 2026-12-19 | ② の呼び出しを `execute(plan)` に直した（検索を Claude に決めさせるかは設定 `executor.react_enabled`。既定 偽） |
+| 1.11 | 2026-12-20 | 怪しい文を見つけて知らせる処理（§1.4・§2.5）を追加（`grace/docs/untrusted.md`） |

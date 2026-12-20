@@ -1,6 +1,6 @@
 # AnswerCard.tsx - 回答カード（GRACE-Support の最終結果表示） ドキュメント
 
-**Version 1.4** | 最終更新: 2026-09-24
+**Version 1.5** | 最終更新: 2026-12-20
 
 ---
 
@@ -37,6 +37,7 @@
 - 回答本文を `Markdown` で描画し、出典を **`[社内]` / `[Web]` の区別付き**で列挙する。
 - **escalate でも、生成済みの有用な回答を捨てずに「参考情報」として提示する**（強制エスカレ時・出典がある時）。
 - エスカレ理由を `SupportResult` のフラグから逆算して 1 行で説明する。
+- 外部の文章に AI への命令のような文が見つかったことを警告する。
 - groundedness（支持率）・全体信頼度・内部×Web 一致度・意図分類を計量値として並べる。
 - アクションが起票された場合、種別・本人確認の有無・実行結果を示す。
 
@@ -48,8 +49,9 @@
 | 2 | 回答本文と出典の描画 | `AnswerCard.tsx` / `Markdown.tsx` / `state/citations.ts` | 本文は `Markdown`、出典ラベル（`[社内]` / `[Web]`）の判定は `state/citations.ts` |
 | 3 | escalate 時の参考回答 | `AnswerCard.tsx` / `state/citations.ts` | `escalateReferenceNotice` で注記の文言を決める |
 | 4 | エスカレ理由の 1 行説明 | `AnswerCard.tsx` / `state/citations.ts` | `SupportResult` のフラグから逆算（矛盾の注記は `contradictionNotice`） |
-| 5 | 計量値の表示 | `AnswerCard.tsx` | groundedness・信頼度・一致度・意図分類 |
-| 6 | アクションの表示 | `AnswerCard.tsx` / `JobClock.tsx` | 種別・本人確認・実行結果。完了時刻は `JobFinishLine` |
+| 5 | 怪しい文の警告 | `AnswerCard.tsx` | `security_notes` を 1 件 1 行で出す（判定はバックエンド） |
+| 6 | 計量値の表示 | `AnswerCard.tsx` | groundedness・信頼度・一致度・意図分類 |
+| 7 | アクションの表示 | `AnswerCard.tsx` / `JobClock.tsx` | 種別・本人確認・実行結果。完了時刻は `JobFinishLine` |
 
 ### 主要機能一覧
 
@@ -62,7 +64,8 @@
 | 裏付け不足の警告 | `result.warning` | 「出典による裏付けが十分ではありません」 |
 | 内部×Web 矛盾の警告 | `used_web && contradiction` | 「食い違いの可能性があります」 |
 | escalate 時の救済表示 | `forced_escalate \|\| citations.length > 0` | 参考情報として回答＋出典を出す |
-| エスカレ理由 | `escalateReason(result)` | 強制エスカレ → 情報なし検知 → ゲート未達 の優先順で判定 |
+| 怪しい文の警告 | `result.security_notes` | `p.notice`・`role="alert"`。answer でも escalate でも出す |
+| エスカレ理由 | `escalateReason(result)` | 登録した文書の怪しい文 → 強制エスカレ → 情報なし検知 → ゲート未達 の優先順で判定 |
 | アクション結果 | `result.action` | `action_type` / 本人確認有無 / `action_result` |
 | 計量値 | `<dl className="metrics">` | groundedness / 全体信頼度 / 一致度 / 意図分類 |
 
@@ -250,6 +253,7 @@ class E,Q1,Ref,Q2,M1,M2,R default
 #### 4.2.3 `escalateReason()` の優先順
 
 ```typescript
+if (result.injection_detected) return '登録された文書に、AI への指示のような文を検知';
 if (result.forced_escalate) return `エスカレ語を検知（意図分類: ...）による強制エスカレ`;
 if (result.no_info_detected) return '「情報なし回答」を検知（④\' ゲート）';
 return '出典・支持率がしきい値未達（回答ゲート）';
@@ -257,9 +261,10 @@ return '出典・支持率がしきい値未達（回答ゲート）';
 
 | # | 条件 | 理由文 | バックエンド側の設定箇所 |
 |---|---|---|---|
-| 1 | `forced_escalate` | エスカレ語による強制エスカレ | `support_agent.py` `_should_force_escalate()` → `support.forced_escalate` |
-| 2 | `no_info_detected` | ④' 情報なし回答の検知 | `support_agent.py` の ④' ゲート → `support.no_info_detected = True` |
-| 3 | いずれでもない | 回答ゲート未達（出典・支持率） | ④ 回答ゲート |
+| 1 | `injection_detected` | 登録した文書に AI への命令のような文 | `support_agent.py` `_injection_notes()` → `support.injection_detected` |
+| 2 | `forced_escalate` | エスカレ語による強制エスカレ | `support_agent.py` `_should_force_escalate()` → `support.forced_escalate` |
+| 3 | `no_info_detected` | ④' 情報なし回答の検知 | `support_agent.py` の ④' ゲート → `support.no_info_detected = True` |
+| 4 | いずれでもない | 回答ゲート未達（出典・支持率） | ④ 回答ゲート |
 
 > ⚠️ **これはフロント側の「逆算」であり、バックエンドから理由文字列が来ているわけではない。**
 > フラグは同時に立ちうる（強制エスカレかつ情報なし等）ため、**順序が意味を持つ**。
@@ -360,12 +365,14 @@ class S,Red,Cond,Skip,Draw,A,Ans,Esc,Met default
 | `vertical` | `string \| null` | `vertical: xxx` バッジ |
 | `overall_confidence` | `number` | 全体信頼度 |
 | `intent` | `string \| null` | 意図分類（強制エスカレ理由文にも埋め込む） |
-| `forced_escalate` | `boolean` | エスカレ理由の第 1 分岐、救済表示の条件 |
+| `forced_escalate` | `boolean` | エスカレ理由の第 2 分岐、救済表示の条件 |
 | `identity_checked` | `boolean` | 「（本人確認ステップあり）」の付記 |
-| `no_info_detected` | `boolean` | エスカレ理由の第 2 分岐 |
+| `no_info_detected` | `boolean` | エスカレ理由の第 3 分岐 |
+| `security_notes` | `string[]`（任意） | 怪しい文の警告 |
+| `injection_detected` | `boolean`（任意） | エスカレ理由の第 1 分岐 |
 | `web_reused` | `boolean` | 「Web 再利用」バッジ |
 
-**18 フィールド中 18 すべてを使用**している（未使用フィールドなし）。
+表のフィールドはすべて使っている。
 
 ### 出典プレフィクスの生成元
 
@@ -435,3 +442,4 @@ JSX のレンダリングテストが書けず、`tsc --noEmit` の型検査で�
 | 1.2 | 2026-08-30 | 担当範囲外の欄に**案内文（`out_of_scope_guidance`）をその場で出す**。「回答の末尾にご案内しています」だけにしていたら、実測で利用者が長い本文を読み飛ばし「案内がない」と報告した（実際には末尾にあった）。URL 付きの完全な案内は本文末尾が持つ |
 | 1.3 | 2026-09-24 | `a_react_page_md_format.md` v1.1 に追随（2026-09-24）。概要に「各責務対応のモジュール」（主な責務と 1:1）を追加し、`## 1.` を「アーキテクチャ構成図」として **1.1 システム全体での位置づけ（3 層）** と 1.2 コンポーネントツリー図の 2 枚構成にした。Mermaid の `classDef subgraphStyle` の欠落を補った。概要の「主な依存」を実装の import に合わせた（`JobClock` / `state/citations` / `state/elapsed` が抜けていた） |
 | 1.4 | 2026-09-24 | §2 の Props を実装に合わせた。コードブロックが `result` だけの旧シグネチャのままで、`timing?: JobTiming`（完了時刻・所要時間の表示）が欠けていた。表と §3.3 にも `timing` を追加し、ローカルコンポーネント `MultiQuestionNotice` の節を足した |
+| 1.5 | 2026-12-20 | `security_notes` の警告の表示と、`escalateReason()` の第 1 分岐（`injection_detected`）を追加 |

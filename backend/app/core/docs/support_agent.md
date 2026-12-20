@@ -1,6 +1,6 @@
 # core/support_agent.py - GRACE-Support コアサービス ドキュメント
 
-**Version 1.16** | 最終更新: 2026-12-19
+**Version 1.17** | 最終更新: 2026-12-20
 
 > **本書の位置づけ**: `backend/app/core/support_agent.py`（GRACE-Support のコアパイプライン（`run_support_agent_core`））の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -436,6 +436,8 @@ SupportResult(
     deferred_questions: List[str] = [],
     out_of_scope_questions: List[str] = [],
     out_of_scope_guidance: str = "",
+    security_notes: List[str] = [],
+    injection_detected: bool = False,
     usage: Optional[Dict[str, Any]] = None,
 )
 ```
@@ -464,6 +466,8 @@ SupportResult(
 | `reconstructed_query` | Optional[str] | None | 0-(A) が整理した後の質問文 |
 | `deferred_questions` | List[str] | `[]` | 今回は答えず保留した質問 |
 | `out_of_scope_questions` / `out_of_scope_guidance` | List[str] / str | `[]` / `""` | 担当範囲外の質問と窓口の案内 |
+| `security_notes` | List[str] | `[]` | AI への命令のような文が見つかったときの警告。Web の結果を除いた知らせと、登録した文書にある知らせ（[`grace/docs/untrusted.md`](../../../../grace/docs/untrusted.md)） |
+| `injection_detected` | bool | False | 登録した文書に見つかったため、有人へ回したか |
 | `usage` | Optional[Dict[str, Any]] | None | LLM の呼び出し回数・トークン・料金。合計とモデル別・ステップ別（[`grace/docs/usage.md`](../../../../grace/docs/usage.md) §4.2 `summary`） |
 
 | 項目 | 内容 |
@@ -593,6 +597,10 @@ verify_sources = internal_source_texts or [_citation_text(c) for c in internal_c
 識別子（ファイル名）だけを渡すとどの主張も裏付けられず全 neutral になり、
 `support_rate = supported / (supported + contradicted)` の**分母が 0** になる
 （詳細は [`core/docs/gates.md`](./gates.md) §4.4 `_collect_source_texts`）。
+
+**怪しい文の知らせ（`_injection_notes`）**: ④' と費用の上限の判定のあと、⑥ の前に、`WebSearchTool.injection_hits` と
+`StepResult.injection_notes` を集めて `security_notes` を作る。登録した文書に見つかったときだけ `decision="escalate"` にする。
+根拠の検証は「資料に書いてあるか」しか見ないので、書き換えられた文書の偽の内容でも合格してしまうためである。
 
 ### 4.5 アクション関数
 
@@ -751,6 +759,7 @@ ConfirmFn     # type alias: Callable[[InterventionRequest], InterventionResponse
 | 1.14 | 2026-12-16 | `SupportResult.usage`（LLM のトークン・料金）と、実行ログの `[usage]` 行の追加に追随。§4.3 の一覧に抜けていた 0-(A) の 7 項目も実装に合わせて足した |
 | 1.15 | 2026-12-17 | LLM 代が上限（`config.cost.per_query_limit_usd`・$0.50）に達して途中で止めた実行は、④' の後で必ず有人へ回すようになった（`grace/docs/usage.md` §4.2） |
 | 1.16 | 2026-12-19 | ② の `execute(plan)` から引数 `allow_react` を外し、`executor.react_enabled` が真のとき、行った検索を実行ログに出すようにしたのに追随 |
+| 1.17 | 2026-12-20 | `SupportResult` に `security_notes` / `injection_detected` を追加。登録した文書に AI への命令のような文があれば有人へ回す（`grace/docs/untrusted.md`） |
 
 ---
 

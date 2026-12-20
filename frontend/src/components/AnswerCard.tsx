@@ -12,6 +12,9 @@ import { JobFinishLine } from './JobClock';
 import { Markdown } from './Markdown';
 
 function escalateReason(result: SupportResult): string {
+  if (result.injection_detected) {
+    return '登録された文書に、AI への指示のような文を検知';
+  }
   if (result.forced_escalate) {
     return `エスカレ語を検知（意図分類: ${result.intent ?? '不明'}）による強制エスカレ`;
   }
@@ -116,6 +119,12 @@ export function AnswerCard({
       </div>
 
       <MultiQuestionNotice result={result} />
+
+      {result.security_notes?.map((note) => (
+        <p key={note} className="notice" role="alert">
+          ⚠️ {note}
+        </p>
+      ))}
 
       {isAnswer ? (
         <>

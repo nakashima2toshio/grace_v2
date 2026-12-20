@@ -1,6 +1,6 @@
 # docs 棚卸し（リポジトリ直下 `docs/`）
 
-**Version 3.28** | 最終更新: 2026-12-19
+**Version 3.30** | 最終更新: 2026-12-20
 
 リポジトリ直下 `docs/` の一覧と、**どのディレクトリに何を置くかの境界**をまとめる。
 各領域の棚卸しは backend（[`README_backend_app.md`](../backend/app/docs/README_backend_app.md)・[`README_backend_api.md`](../backend/app/api/docs/README_backend_api.md)・[`README_backend_core.md`](../backend/app/core/docs/README_backend_core.md)） /
@@ -106,7 +106,7 @@ CLAUDE.md §9.1 の表を、判断に使える形へ具体化したもの。
 | 文書 | 種別 | 内容 | またがる領域 | 行数 | Ver |
 |---|:--:|---|---|---:|---|
 | `data_prep_install.md` | B | データ準備（チャンク化 → Q/A 生成 → Qdrant 登録）の環境構築。MeCab・Docker（Qdrant / Redis）・Celery の起動とトラブル対応（§5。2026-10-13 に `celery_quick_start.md` を統合）・API キー（2026-10-11 に `qa_qdrant/docs/01_install.md` から移した） | chunking + qa_generation + qa_qdrant | 925 | 2.10 |
-| `testing.md` | B | テストの地図。実行方法（結合テスト・E2E）・どこを触ったらどれを流すか・CI の 4 ゲート（2026-10-12 に `backend/docs/` から移した） | tests + backend + frontend + scripts | 470 | 2.32 |
+| `testing.md` | B | テストの地図。実行方法（結合テスト・E2E）・どこを触ったらどれを流すか・CI の 4 ゲート（2026-10-12 に `backend/docs/` から移した） | tests + backend + frontend + scripts | 474 | 2.33 |
 
 ### 3.2 モジュール IPO（トップレベル `.py`）
 
@@ -260,3 +260,5 @@ EOF
 | 3.26 | 2026-12-19 | `mcp_server_spec.md`（MCP サーバーの仕様案）を追加 |
 | 3.27 | 2026-12-19 | `mcp_server_spec.md` をモジュール IPO の書式（種別 E）で書き直したため §3.1 から §3.2 へ移した |
 | 3.28 | 2026-12-19 | MCP サーバーの実装にあわせて `mcp_server_spec.md` を `mcp_server/docs/server.md` へ移し、`README_mcp_server.md` への参照を足した（全 11 領域） |
+| 3.29 | 2026-12-20 | `prompt_injection_spec.md`（プロンプトインジェクション対策の仕様書・許可待ち）を §3.2 に追加 |
+| 3.30 | 2026-12-20 | `prompt_injection_spec.md` を、実装にあわせて `grace/docs/untrusted.md` へ移した |

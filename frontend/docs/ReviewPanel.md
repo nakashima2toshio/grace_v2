@@ -1,6 +1,6 @@
 # ReviewPanel.tsx - 文書 → 指摘 パネル ドキュメント
 
-**Version 1.9** | 最終更新: 2026-12-17
+**Version 1.10** | 最終更新: 2026-12-20
 
 ---
 
@@ -48,7 +48,7 @@ GRACE-Review（**文書 → 指摘**）のタブ本体。
 - HITL CONFIRM の承認 / 拒否をバックエンドへ送る
 - ルールセット一覧を取得し、**失敗理由を `MetaErrorBanner` で伝える**
 - 指摘の選択状態（`selectedFindingId`）を持ち、左右ペインで共有する
-- 打ち切り（`truncated`）と KPI を表示する
+- 打ち切り（`truncated`）・怪しい文の警告（`security_notes`）と KPI を表示する
 
 ### 各責務対応のモジュール
 
@@ -59,7 +59,7 @@ GRACE-Review（**文書 → 指摘**）のタブ本体。
 | 3 | HITL の承認 / 拒否 | `ReviewPanel.tsx` / `ConfirmModal.tsx` | `confirmReviewIntervention` |
 | 4 | ルールセット取得と失敗通知 | `ReviewPanel.tsx` / `state/metaFetch.ts` / `MetaErrorBanner.tsx` | `fetchRuleSets`。失敗理由は `metaErrorMessage` |
 | 5 | 指摘の選択状態の共有 | `ReviewPanel.tsx` | `selectedFindingId` を `DocumentView` と `FindingList` へ渡す |
-| 6 | 打ち切りと KPI の表示 | `ReviewPanel.tsx` / `FindingList.tsx`（`FindingSummaryBar`） | `truncated` と件数サマリ |
+| 6 | 打ち切り・警告・KPI の表示 | `ReviewPanel.tsx` / `FindingList.tsx`（`FindingSummaryBar`） | `truncated`・`security_notes` と件数サマリ |
 
 ### 主要機能一覧
 
@@ -71,6 +71,7 @@ GRACE-Review（**文書 → 指摘**）のタブ本体。
 | 指摘の選択 | `select(findingId)` | `dispatch('select_finding')`。左右ペインで共有 |
 | メタ取得失敗の可視化 | `metaErrorMessage()` + `MetaErrorBanner` | **握りつぶさない**。`onRetry` で再取得 |
 | 所要時間の表示 | `useJobTiming(state.phase)` | 開始は押下時、完了は phase の決着で自動記録 |
+| 怪しい文の警告 | `result.security_notes` | 「検査を操作しようとする文が含まれています…人が確認してください」 |
 | 打ち切りの警告 | `result.truncated` | 「分割して再実行してください」 |
 | 結果が古いことの警告 | `isResultStale(state.document, draftDocument, running)` | 入力欄の文書がチェックした文書と違えば警告し、結果を薄く表示する（[`state/staleResult.md`](state/staleResult.md)） |
 
@@ -460,6 +461,7 @@ sequenceDiagram
 | `JobStartLine` | 常時（`timing` に開始時刻が入ってから中身が出る） |
 | `ReviewTimeline` | 常時 |
 | 結果ブロック（`FindingSummaryBar` / `review-panes` / KPI / `JobFinishLine`） | `result` が非 null |
+| `div.warn-banner`（怪しい文・`role="alert"`） | `result.security_notes` が 1 件以上 |
 | `div.warn-banner`（打ち切り） | `result.truncated` |
 | `div.warn-banner`（結果が古い・`role="status"`）＋結果ブロックを薄く（`.review-result-stale`） | `isResultStale(state.document, draftDocument, running)`。入力欄の文書がチェックした文書と違うとき（例文ボタンで差し替えて未実行など） |
 | `p.review-action-result` | `result.action_result` が非 null |
@@ -595,3 +597,4 @@ class S,V,R,Go,Err,Fail,Stream,I,M,D,Sel default
 | 1.7 | 2026-10-10 | テストの所在を `backend/tests/` からリポジトリ直下の `tests/` へ移したのに追随（パス・コマンド・import の表記） |
 | 1.8 | 2026-10-12 | 実装と突き合わせ: §4.1 から 2026-09-23 に `App` へ移した「モデル選択肢・既定モデルの取得」の行を削除。v1.6 で足した `draftDocument`（`useState`）・`onDocumentChange`・`stale` を §3.1・子へ渡す props・コールバックの契約・§3.4・ツリー図へ反映（§6.2 にしか無かった）。§3.3 の「props を取らない」を `model` に訂正。行数 215 → 219。§5.2 に張り直しの注記。テスト件数を 2026-10-12 の `npx vitest run` の実測へ更新（`highlight` 13 → 18。`api/client.test.ts` を追加） |
 | 1.9 | 2026-12-17 | 打ち切りの警告に「費用の上限」を足した（LLM 代の上限でも打ち切るようになったため） |
+| 1.10 | 2026-12-20 | `security_notes` の警告の表示を追加 |

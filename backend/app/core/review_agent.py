@@ -78,6 +78,7 @@ from backend.app.core.verticals import ActionRequest
 from config import get_selectable_models
 from grace import create_intervention_handler, create_tool_registry, get_config
 from grace.confidence import create_groundedness_verifier, damp_support_rate
+from grace.untrusted import scan_injection
 from grace.usage import UsageTracker, attach_usage_tracker, cost_limit, format_usage
 from support_actions import create_action_backend
 
@@ -249,6 +250,8 @@ class ReviewResult:
     rescued: int = 0             # ④-救済で残した数
     forced_high: int = 0         # 重大リスク語で強制 high にした数
     truncated: bool = False      # ガード上限に達して打ち切ったか
+    # 文書に、検査を操作しようとする文が見つかったときの警告（`grace/untrusted.py`）
+    security_notes: List[str] = field(default_factory=list)
     # LLM の呼び出し回数・トークン・コスト（`grace/usage.py::UsageTracker.summary()`）
     usage: Optional[Dict[str, Any]] = None
 
@@ -642,6 +645,15 @@ def run_review_agent_core(
         segments_total=len(segments),
         truncated=seg_truncated,
     )
+    suspicious = scan_injection(f"{document_title}\n{document}")
+    if suspicious:
+        result.security_notes = [
+            "検査を操作しようとする文が含まれています（"
+            + "".join(f"「{hit.excerpt}」" for hit in suspicious)
+            + "）。結果をそのまま使わず、人が確認してください"
+        ]
+    for note in result.security_notes:
+        log(f"  [security] ⚠️ {note}", step="segment")
     if not segments or rs is None:
         log("  検査対象が無いため終了します", step="segment")
         result.usage = usage.summary()

@@ -1,6 +1,6 @@
 # executor.py - GRACE計画実行エージェント ドキュメント
 
-**Version 4.27** | 最終更新: 2026-12-19
+**Version 4.28** | 最終更新: 2026-12-20
 
 ---
 
@@ -1184,7 +1184,7 @@ def _execute_step(self, step: PlanStep, state: ExecutionState) -> Any
 | 項目 | 内容 |
 |------|------|
 | **Input** | `step: PlanStep`, `state: ExecutionState` |
-| **Process** | 1. ToolRegistryからツールを取得<br>2. ツール無しなら`ValueError`<br>3. `_prepare_tool_kwargs`で引数準備<br>5. プリフェッチ結果を消費（例外は再送出）、無ければ`_run_tool_with_timeout`で実行<br>6. 成功時は中間結果をyieldで通知（IPO風ラベル）<br>7. `_llm_calculate_step_confidence`で信頼度計算<br>8. `_extract_sources`でソース抽出<br>9. StepResultを構築してreturn<br>10. 例外時は`step.fallback`があれば`_execute_fallback`、失敗結果をreturn |
+| **Process** | 1. ToolRegistryからツールを取得<br>2. ツール無しなら`ValueError`<br>3. `_prepare_tool_kwargs`で引数準備<br>5. プリフェッチ結果を消費（例外は再送出）、無ければ`_run_tool_with_timeout`で実行<br>6. 成功時は中間結果をyieldで通知（IPO風ラベル）<br>7. `_llm_calculate_step_confidence`で信頼度計算<br>8. `_extract_sources`でソース抽出。`split_injected`で、登録した文書にある AI への命令のような文を見つけ、`injection_notes` に書く（[`untrusted.md`](./untrusted.md)）<br>9. StepResultを構築してreturn<br>10. 例外時は`step.fallback`があれば`_execute_fallback`、失敗結果をreturn |
 | **Output** | `Any`: `StepResult` または `Generator[Any, None, StepResult]` |
 
 **戻り値例**:
@@ -2295,6 +2295,7 @@ __all__ = [
 | 4.25 | 2026-10-30 | 0-(A) の観点ごとの計画に合わせた変更に追随: `execute` / `execute_plan` / `_dispatch_generator` の `allow_react`、Web 検索の理由の記録（`ExecutionState.web_search_log` → `ExecutionResult.web_searches`。`_execute_dynamic_web_search` の `reason`・`_execute_fallback` の `error`・`web_query` の使用）、同じ検索語の Web 検索が計画にあれば差し込まない、非対話では検索ステップの ESCALATE で止まらない（`_should_pause_for_intervention` の `action`）、`search_score_is_similarity`、参照情報の重複除去（§4.5・grace_v2_local から移植）。§4.1.2 を `create_plan_for_topic` と `allow_react=False` の組み立てに、§4.1.5 を `force_llm_plan` の例に直した（ルールベースの複雑度の推定は削除済み）。§4.1.5 の振り分けと §4.5 の例は実行して確かめた |
 | 4.26 | 2026-12-17 | `record_used_collections()` を追加（RAG 検索の横断で、結果に入ったコレクションをすべて実行メモリに記録する） |
 | 4.27 | 2026-12-19 | ReAct ループを Claude のツール呼び出しで作り直したのに追随: `_run_tool_loop` / `_react_tools` / `_react_question` / `_reject_reason` / `_observation` / `_missing_searches` / `_run_react_step` / `_next_step_id` を追加、`_decide_next_action`・`REACT_PROMPT`・引数 `allow_react`・複雑度による振り分けを削除し、設定 `executor.react_enabled`（既定 偽）だけで切り替える。§4.1.5・§5.3 を書き直した |
+| 4.28 | 2026-12-20 | `_execute_step` が、登録した文書にある AI への命令のような文を `StepResult.injection_notes` に書くようになったのに追随（`grace/docs/untrusted.md`） |
 
 ---
 

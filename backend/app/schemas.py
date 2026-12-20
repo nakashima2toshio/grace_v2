@@ -176,6 +176,9 @@ class SupportResultModel(BaseModel):
     # 担当範囲外と判定した主質問と、それに添える窓口案内（`deferred` とは別物）。
     out_of_scope_questions: List[str] = Field(default_factory=list)
     out_of_scope_guidance: str = ""
+    # AI への命令のような文が見つかったときの警告と、それで有人へ回したか
+    security_notes: List[str] = Field(default_factory=list)
+    injection_detected: bool = False
     # LLM の使用量（`grace/usage.py::UsageTracker.summary()`）
     usage: Optional[LLMUsageModel] = None
 
@@ -327,6 +330,8 @@ class ReviewResultModel(BaseModel):
     rescued: int = 0
     forced_high: int = 0
     truncated: bool = False
+    # 文書に、検査を操作しようとする文が見つかったときの警告
+    security_notes: List[str] = Field(default_factory=list)
     # LLM の使用量（`grace/usage.py::UsageTracker.summary()`）
     usage: Optional[LLMUsageModel] = None
 
