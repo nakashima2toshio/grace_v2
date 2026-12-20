@@ -55,6 +55,7 @@ from .tools import (
     ToolResult,
     create_tool_registry,
 )
+from .untrusted import split_injected
 
 logger = logging.getLogger(__name__)
 
@@ -1270,6 +1271,10 @@ class Executor:
             # ソースを抽出（表示用の識別子と、根拠検証用の本文を分けて保持する）
             sources = self._extract_sources(tool_result)
             source_texts = self._extract_source_texts(tool_result)
+            # 登録した文書に書かれた AI への命令（Web の分は `WebSearchTool` が先に取り除いている）
+            _, injection_hits = split_injected(tool_result.output)
+            for hit in injection_hits:
+                logger.warning(f"[security] 怪しい文（{hit.kind}）: {hit.describe()}")
 
             # トークン使用量: reasoning 等のツールが confidence_factors に格納する
             # token_usage を StepResult へ引き継ぐ（ベンチマークの総トークン集計用）。
@@ -1285,6 +1290,7 @@ class Executor:
                 confidence=confidence,
                 sources=sources,
                 source_texts=source_texts,
+                injection_notes=[hit.describe() for hit in injection_hits],
                 error=tool_result.error if not tool_result.success else None,
                 execution_time_ms=execution_time,
                 token_usage=_step_tu,

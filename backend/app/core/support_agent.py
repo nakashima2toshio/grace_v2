@@ -21,7 +21,7 @@ from __future__ import annotations
 import copy
 import os
 from dataclasses import asdict, dataclass, field
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend.app.core.gates import (
     _answer_gate,
@@ -176,6 +176,10 @@ class SupportResult:
     out_of_scope_questions: List[str] = field(default_factory=list)
     out_of_scope_guidance: str = ""
 
+    # 外部の文章に、AI への命令のような文が見つかったときの警告（`grace/untrusted.py`）
+    security_notes: List[str] = field(default_factory=list)
+    injection_detected: bool = False          # 登録した文書で見つけて、有人へ回したか
+
     # LLM の呼び出し回数・トークン・コスト（`grace/usage.py::UsageTracker.summary()`）
     usage: Optional[Dict[str, Any]] = None
 
@@ -247,6 +251,22 @@ def _perform_action(
 
     outcome = backend.execute(action.action_type, action.args)
     return outcome.message
+
+
+# =============================================================================
+# 怪しい文（プロンプトインジェクション）の警告
+# =============================================================================
+
+def _injection_notes(tool_registry, step_results) -> Tuple[List[str], List[str]]:
+    """(Web の結果を除いた知らせ, 登録した文書に見つかった知らせ)。無ければどちらも空。"""
+    web_tool = tool_registry.get("web_search") if hasattr(tool_registry, "get") else None
+    urls = list(dict.fromkeys(h.where for h in getattr(web_tool, "injection_hits", None) or []))
+    web = [f"怪しい指示が書かれた Web の結果を {len(urls)} 件除きました（{'・'.join(urls)}）"] if urls else []
+    found = dict.fromkeys(
+        note for sr in step_results or [] for note in getattr(sr, "injection_notes", None) or []
+    )
+    internal = [f"登録された文書に、AI への指示のような文があります（{note}）" for note in found]
+    return web, internal
 
 
 # =============================================================================
@@ -866,6 +886,17 @@ def run_support_agent_core(
     if usage.limited:
         log(f"  [cost] LLM 代が上限 ${usage.limit_usd:.2f} に達し、途中で止めました → 有人対応へ",
             step="gate")
+        support.decision = "escalate"
+        support.warning = False
+
+    # 登録した文書に AI への命令が書かれていたら、その文書は信用できないので有人へ回す。
+    # 根拠検証は「資料に書いてあるか」しか見ないので、偽の内容でも合格してしまう。
+    web_notes, internal_notes = _injection_notes(tool_registry, result.step_results)
+    support.security_notes = web_notes + internal_notes
+    for note in support.security_notes:
+        log(f"  [security] ⚠️ {note}", step="gate")
+    if internal_notes:
+        support.injection_detected = True
         support.decision = "escalate"
         support.warning = False
 

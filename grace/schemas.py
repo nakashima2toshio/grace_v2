@@ -214,6 +214,11 @@ class StepResult(BaseModel):
         )
     )
 
+    injection_notes: List[str] = Field(
+        default_factory=list,
+        description="出典本文に見つかった、AI への命令のような文（`grace/untrusted.py`）。出典名と抜粋"
+    )
+
     error: Optional[str] = Field(
         None,
         description="エラーメッセージ（失敗時）"

@@ -167,6 +167,11 @@ export function ReviewPanel({
       {result && (
         <div className={stale ? 'review-result review-result-stale' : 'review-result'}>
           <FindingSummaryBar summary={result.summary} />
+          {result.security_notes?.map((note) => (
+            <div key={note} className="warn-banner" role="alert">
+              ⚠️ {note}
+            </div>
+          ))}
           {/* 打ち切りは「結果が不完全である」という重要な事実なので、
               出現を支援技術へ通知する（MetaErrorBanner と同じ扱い）。 */}
           {result.truncated && (

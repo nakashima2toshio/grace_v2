@@ -31,6 +31,7 @@ from .config import (
     resolve_heavy_model,
 )
 from .llm_compat import create_chat_client
+from .untrusted import InjectionHit, split_injected
 
 logger = logging.getLogger(__name__)
 
@@ -1234,6 +1235,8 @@ class WebSearchTool(BaseTool):
         self.max_retries = max(1, int(getattr(self.config.web_search, "max_retries", 3)))
         self.retry_backoff = float(getattr(self.config.web_search, "retry_backoff_seconds", 2.0))
         self.fallback_backend = getattr(self.config.web_search, "fallback_backend", "")
+        # 怪しい文があって使わなかった結果（ツールは 1 リクエストごとに作るので、ほかと混ざらない）
+        self.injection_hits: List[InjectionHit] = []
         logger.info(f"WebSearchTool initialized: backend={self.backend}"
                     f" (timeout={self.timeout}s, retries={self.max_retries},"
                     f" fallback={self.fallback_backend or 'なし'})")
@@ -1306,6 +1309,11 @@ class WebSearchTool(BaseTool):
 
             # rag_search互換フォーマットに変換
             formatted = self._parse_to_rag_format(raw_results, num, used_backend)
+            # AI への命令が書かれた結果は使わない。Web 検索の経路はすべてここを通る。
+            formatted, hits = split_injected(formatted)
+            for hit in hits:
+                logger.warning(f"[security] Web の結果を使いません（{hit.kind}）: {hit.describe()}")
+            self.injection_hits.extend(hits)
             execution_time = int((time.time() - start_time) * 1000)
 
             if not formatted:
