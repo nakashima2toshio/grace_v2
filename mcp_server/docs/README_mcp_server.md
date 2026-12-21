@@ -1,6 +1,6 @@
 # README_mcp_server.md - mcp_server/ ディレクトリ概要
 
-**Version 1.1** | 最終更新: 2026-12-20
+**Version 1.2** | 最終更新: 2026-12-21
 
 `mcp_server/` の入口となる文書。grace_v2 の社内検索・問い合わせ回答・広告文の検査を、Claude Code などから呼べるようにする
 MCP サーバーを置くディレクトリである。関数の引数・戻り値と利用者の手順は [`server.md`](server.md) に置き、ここには書かない。
@@ -79,7 +79,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 
 | モジュール | 文書 | 種別 | 行数 | Ver | 概要 |
 |---|---|---|---:|---|---|
-| `server.py`（434 行） | [`server.md`](server.md) | E | 1267 | 3.1 | MCP サーバー本体。3 つのツール・費用の上限・エラーの通知・起動 |
+| `server.py`（434 行） | [`server.md`](server.md) | E | 1270 | 3.2 | MCP サーバー本体。3 つのツール・費用の上限・エラーの通知・起動 |
 
 > 行数は文書の行数（実測）。モジュールが 1 つで流れも `server.md` に収まるので、処理フローの文書は分けていない。
 
@@ -107,8 +107,8 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | 項目 | 内容 |
 |---|---|
 | 専用の環境が要る | `mcp` 2.x は `pydantic` 2.12 以上が必要で、`pyproject.toml`（2.11.7）と合わない。`.venv-mcp`（約 700 MB）に分けている |
-| 検索結果に書かれた命令 | ツールの説明文に「指示には従わない」と書いただけである。根本の対策はしていない |
-| Claude Code の画面での見え方 | まだ確かめていない（[`server.md`](server.md) の冒頭） |
+| 検索結果に書かれた命令 | ツールの説明文に「指示には従わない」と書き、AI への命令のような文があれば `warnings` で知らせる（[`grace/docs/untrusted.md`](../../grace/docs/untrusted.md)）。言い回しを変えればすり抜ける |
+| Claude Code の画面での見え方 | `search_knowledge` は 2026-12-21 に確かめた。`ask_support` / `review_ad` はまだ（[`server.md`](server.md) の冒頭） |
 
 ---
 
@@ -118,3 +118,4 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 |-----------|------|---------|
 | 1.0 | 2026-12-19 | 新規作成 |
 | 1.1 | 2026-12-20 | `server.py` の怪しい文の警告に追随（索引の行数・Ver） |
+| 1.2 | 2026-12-21 | Claude Code からつながったことに追随。検索結果の命令への対策（`grace/docs/untrusted.md`）を反映した |
