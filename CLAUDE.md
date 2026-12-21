@@ -244,6 +244,7 @@ PYTHONPATH=. python3 scripts/eval_no_info_judge.py       # ⚠️ 課金（数�
 bash scripts/eval_react.sh                               # ⚠️ 課金（約 $0.6）。検索を Claude に決めさせる方式（executor.react_enabled・既定 偽）との比較
 PYTHONPATH=. python3 scripts/eval_review.py --check      # GRACE-Review の評価（広告文 22 本）。--check は課金なし、全本は約 $0.4（scripts/docs/eval_review.md）
 PYTHONPATH=. python3 scripts/eval_injection.py --check   # 攻撃文にだまされないか（16 件）。モデルを変えたときに流す。--check は課金なし、全件は約 $0.35（scripts/docs/eval_injection.md）
+PYTHONPATH=. python3 scripts/eval_retrieval.py           # 検索だけの評価（正しい出典が何位か・68 問）。LLM は呼ばず Embedding だけ（$0.001 未満）。検索を変えたら前後で流す（scripts/docs/eval_retrieval.md）
 ```
 
 > `pyproject.toml` に `pythonpath` 指定は無い。CI は素の `pytest` を使うので

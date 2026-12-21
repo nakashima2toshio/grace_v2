@@ -1,6 +1,6 @@
 # README_backend_core.md - backend/app/core/ ディレクトリ概要
 
-**Version 1.9** | 最終更新: 2026-12-20
+**Version 1.10** | 最終更新: 2026-12-21
 
 `backend/app/core/` の入口となる文書。2 つのエージェント（GRACE-Support / GRACE-Review）のパイプライン本体と、
 データ準備を含む 3 系統が共有するジョブ基盤を置く。各モジュールの引数・戻り値は各モジュールの文書（IPO）に置き、ここには書かない。
@@ -134,7 +134,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 
 | モジュール | 文書 | 種別 | 行数 | Ver | 概要 |
 |---|---|---|---:|---|---|
-| `support_agent.py`（1,007 行） | [`support_agent.md`](support_agent.md) | E | 811 | 1.17 | GRACE-Support の 1 周（`run_support_agent_core`） |
+| `support_agent.py`（1,043 行） | [`support_agent.md`](support_agent.md) | E | 819 | 1.18 | GRACE-Support の 1 周（`run_support_agent_core`） |
 | `gates.py`（874 行） | [`gates.md`](gates.md) | E | 1055 | 1.15 | Support の判定（回答ゲート・救済・担当範囲・保留した質問・情報なし・出典） |
 | `question_refiner.py`（391 行） | [`question_refiner.md`](question_refiner.md) | E | 461 | 1.0 | 0-(A) 質問の整理（LLM で話題 → 観点。社内検索の文・Web 検索の語） |
 | `verticals.py`（269 行） | [`verticals.md`](verticals.md) | E | 630 | 1.10 | 業界プロファイル（gov / saas / ec） |
@@ -311,3 +311,4 @@ PYTHONPATH=. .venv/bin/python -m pytest tests/test_support_agent_core.py tests/t
 | 1.7 | 2026-12-18 | Review ③ Detect のプロンプトキャッシュに追随（索引の行数・Ver） |
 | 1.8 | 2026-12-19 | ② の `execute(plan)` の変更に追随（索引の行数・Ver） |
 | 1.9 | 2026-12-20 | 怪しい文の警告（`security_notes`）に追随（索引の行数・Ver） |
+| 1.10 | 2026-12-21 | 業界のナレッジが無いときの警告（`scope_warning`）に追随（索引の行数・Ver） |
