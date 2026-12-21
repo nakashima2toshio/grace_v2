@@ -1,6 +1,6 @@
 # server.py - grace_v2 MCP サーバー ドキュメント
 
-**Version 3.2** | 最終更新: 2026-12-21
+**Version 3.3** | 最終更新: 2026-12-21
 
 > **まだ確かめていないこと**
 >
@@ -870,7 +870,7 @@ pydantic の `BaseModel`。SDK が、この型から出力の定義（JSON Schem
 | `unanswered_questions` | list[str] | `deferred_questions` | 今回答えなかった質問 |
 | `out_of_scope_questions` | list[str] | `out_of_scope_questions` | 担当外の質問 |
 | `guidance` | str | `out_of_scope_guidance` | 担当外のときの案内 |
-| `warnings` | list[str] | `usage`・検索のログ・`security_notes` | 一部の失敗・費用の上限で止めたこと・怪しい文が見つかったこと |
+| `warnings` | list[str] | `usage`・検索のログ・`scope_warning`・`security_notes` | 一部の失敗・費用の上限で止めたこと・業界のナレッジが無いこと・怪しい文が見つかったこと |
 | `cost_usd` | float | `usage["cost_usd"]` | この 1 回の LLM 代 |
 
 #### `AdFinding` / `ReviewOutput`
@@ -1230,6 +1230,7 @@ __all__ = [
 | 3.0 | 2026-12-19 | 実装にあわせて `docs/mcp_server_spec.md` から移し、実際の動きへ直した。`_require_ready` / `_run_core` の引数、`SearchOutput.warnings`、ナレッジ未登録のエラー、例外時の費用の数え方を追加。費用・時間・使用例の出力を実測へ置き換え、§6 を許可事項から確かめた結果へ書き換え |
 | 3.1 | 2026-12-20 | 怪しい文の警告（`warnings`）と、有人へ回す理由 `suspicious_source` を追加（`grace/docs/untrusted.md`）。§3.5 に、作業用コピー（worktree）ではつながらない注意を追加 |
 | 3.2 | 2026-12-21 | Claude Code（デスクトップアプリの Code タブ）からつながり、検索を 1 回呼べたことを記録した（§6.2）。§3.5 の worktree の注意を「`.venv-mcp` が無い作業用コピーではつながらない」に直した（v3.1 の書き方は言い過ぎだった） |
+| 3.3 | 2026-12-21 | `ask_support` の `warnings` に、業界のナレッジが Qdrant に無いときの警告（`scope_warning`）を足した |
 
 ---
 

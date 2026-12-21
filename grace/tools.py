@@ -84,7 +84,11 @@ class RAGSearchTool(BaseTool):
         self.config = config or get_config()
         self.qdrant_url = qdrant_url or self.config.qdrant.url
         self._client: Optional[QdrantClient] = None
-        
+        # 直前の execute() で、上位 N 件に切る前の候補（近さの順）。
+        # 検索だけの評価（scripts/eval_retrieval.py）が「候補には入ったが上位 N 件から落ちた」を数えるために読む。
+        # ⚠️ 本番の処理はこれを読まない（並行して呼ばれると上書きされるため、評価専用）。
+        self.last_candidates: List[Dict[str, Any]] = []
+
         # KeywordExtractorの初期化
         try:
             self.keyword_extractor = KeywordExtractor(prefer_mecab=True)
@@ -134,7 +138,8 @@ class RAGSearchTool(BaseTool):
         )
 
         start_time = time.time()
-        
+        self.last_candidates = []
+
         # --- 重要単語抽出 (Regex Logic) ---
         required_keywords = []  # ★ 空で初期化しておく
         # kanji_katakana_pattern = r'^[\u4e00-\u9fff\u30a0-\u30ffー]+$'
@@ -171,6 +176,19 @@ class RAGSearchTool(BaseTool):
                 output=[],
                 error=msg,
                 confidence_factors={"result_count": 0, "avg_score": 0.0, "message": msg},
+                execution_time_ms=int((time.time() - start_time) * 1000),
+            )
+
+        if not search_candidates:
+            # 業界のコレクションが Qdrant に 1 つも無い（P-09）。業界の外は探さない
+            msg = "検索できるコレクションがありません（業界のナレッジが Qdrant に無い）"
+            return ToolResult(
+                success=False,
+                output=[],
+                error=msg,
+                confidence_factors={
+                    "result_count": 0, "avg_score": 0.0, "message": msg, "scope_missing": True,
+                },
                 execution_time_ms=int((time.time() - start_time) * 1000),
             )
 
@@ -292,6 +310,7 @@ class RAGSearchTool(BaseTool):
             ]
             # 同点は検索順（= 業界プロファイルの並び）を優先する
             merged.sort(key=lambda x: (-x[0], x[1]))
+            self.last_candidates = [r for _, _, _, r in merged]
             merged = merged[: AgentConfig.RAG_SEARCH_LIMIT]
             final_results = [r for _, _, _, r in merged]
             used_collections = list(dict.fromkeys(name for _, _, name, _ in merged))
@@ -336,6 +355,7 @@ class RAGSearchTool(BaseTool):
         if not final_results and fallback_results:
             if fallback_top_score >= min_adopt_score:
                 final_results = fallback_results
+                self.last_candidates = list(fallback_results)
                 used_collection = fallback_collection
                 used_collections = [fallback_collection]
                 logger.info(
@@ -349,14 +369,8 @@ class RAGSearchTool(BaseTool):
                     "社内ナレッジに該当なしとして 0 件で返し、Web 検索へ委ねます"
                 )
 
-        # --- Dynamic Thresholding (動的な絞り込み) ---
-        # 1位のスコアが非常に高い場合、2位以下のノイズを除去する
-        if final_results:
-            top_score = final_results[0].get("score", 0.0)
-            # 閾値: Top 1が0.98以上の場合、他を切り捨てる
-            if top_score >= 0.98 and len(final_results) > 1:
-                logger.info(f"Dynamic Thresholding: Top score is {top_score:.4f}. Keeping only the top result (dropped {len(final_results)-1} others).")
-                final_results = [final_results[0]]
+        # ⚠️ 「1 位が 0.98 以上なら 2 位以下を捨てる」処理（Dynamic Thresholding）は 2026-12-21 に消した（P-11）。
+        # コサイン類似度で 0.98 はほとんど出ないうえ、出たときは根拠を 1 件に減らして逆効果だった。
 
         execution_time = int((time.time() - start_time) * 1000)
 
@@ -708,9 +722,13 @@ class RAGSearchTool(BaseTool):
         （実環境のコレクション名はサフィックス付きが多いため、完全一致だと
         スコープ制限が意図せず素通りする）。
 
-        allowed が空なら制限なし。一致する候補が 1 つも無い場合は、コレクション
-        未登録の段階でもデモ・評価が動くよう**制限を適用せず**候補をそのまま返す
-        （警告ログを出す。厳格に閉じたい場合は restrict_to_collection を併用）。
+        allowed が空なら制限なし。
+
+        ⚠️ **一致する候補が 1 つも無いときは、空の一覧を返す**（P-09・2026-12-21）。
+        以前は、コレクション未登録の段階でもデモが動くよう制限を外して全候補を返していた。
+        その結果、自治体の業界を選んでも自治体のナレッジが無ければ wikipedia などで黙って答え、
+        利用者も運用者も気づけなかった。業界の外は探さず、知らせる
+        （`support_agent._scope_warning()` が回答の上に警告を出す）。
 
         **順序は `allowed` の並び順を優先する**（P-03）。`candidates` は汎用の
         `config.qdrant.search_priority`（既定で wikipedia_ja が先頭）順に並んでおり、
@@ -734,9 +752,9 @@ class RAGSearchTool(BaseTool):
             return scoped
         logger.warning(
             "RAGSearchTool: allowed_collections に一致する有効コレクションが無いため"
-            f"制限を適用しません（allowed={allowed} / candidates={candidates}）"
+            f"検索しません（allowed={allowed} / candidates={candidates}）"
         )
-        return candidates
+        return []
 
     def _calculate_confidence_factors(self, scores: List[float]) -> Dict[str, Any]:
         """Confidence計算用の統計情報を算出"""

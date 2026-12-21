@@ -1,6 +1,6 @@
 # AnswerCard.tsx - 回答カード（GRACE-Support の最終結果表示） ドキュメント
 
-**Version 1.5** | 最終更新: 2026-12-20
+**Version 1.6** | 最終更新: 2026-12-21
 
 ---
 
@@ -49,7 +49,7 @@
 | 2 | 回答本文と出典の描画 | `AnswerCard.tsx` / `Markdown.tsx` / `state/citations.ts` | 本文は `Markdown`、出典ラベル（`[社内]` / `[Web]`）の判定は `state/citations.ts` |
 | 3 | escalate 時の参考回答 | `AnswerCard.tsx` / `state/citations.ts` | `escalateReferenceNotice` で注記の文言を決める |
 | 4 | エスカレ理由の 1 行説明 | `AnswerCard.tsx` / `state/citations.ts` | `SupportResult` のフラグから逆算（矛盾の注記は `contradictionNotice`） |
-| 5 | 怪しい文の警告 | `AnswerCard.tsx` | `security_notes` を 1 件 1 行で出す（判定はバックエンド） |
+| 5 | 怪しい文の警告 | `AnswerCard.tsx` | `scope_warning`（業界のナレッジが無い）と `security_notes` を 1 件 1 行で出す（判定はバックエンド） |
 | 6 | 計量値の表示 | `AnswerCard.tsx` | groundedness・信頼度・一致度・意図分類 |
 | 7 | アクションの表示 | `AnswerCard.tsx` / `JobClock.tsx` | 種別・本人確認・実行結果。完了時刻は `JobFinishLine` |
 
@@ -64,6 +64,7 @@
 | 裏付け不足の警告 | `result.warning` | 「出典による裏付けが十分ではありません」 |
 | 内部×Web 矛盾の警告 | `used_web && contradiction` | 「食い違いの可能性があります」 |
 | escalate 時の救済表示 | `forced_escalate \|\| citations.length > 0` | 参考情報として回答＋出典を出す |
+| 業界のナレッジが無い警告 | `result.scope_warning` | `p.notice`・`role="alert"`。空なら出さない。怪しい文の警告より上 |
 | 怪しい文の警告 | `result.security_notes` | `p.notice`・`role="alert"`。answer でも escalate でも出す |
 | エスカレ理由 | `escalateReason(result)` | 登録した文書の怪しい文 → 強制エスカレ → 情報なし検知 → ゲート未達 の優先順で判定 |
 | アクション結果 | `result.action` | `action_type` / 本人確認有無 / `action_result` |
@@ -368,6 +369,7 @@ class S,Red,Cond,Skip,Draw,A,Ans,Esc,Met default
 | `forced_escalate` | `boolean` | エスカレ理由の第 2 分岐、救済表示の条件 |
 | `identity_checked` | `boolean` | 「（本人確認ステップあり）」の付記 |
 | `no_info_detected` | `boolean` | エスカレ理由の第 3 分岐 |
+| `scope_warning` | `string`（任意） | 業界のナレッジが無いときの警告 |
 | `security_notes` | `string[]`（任意） | 怪しい文の警告 |
 | `injection_detected` | `boolean`（任意） | エスカレ理由の第 1 分岐 |
 | `web_reused` | `boolean` | 「Web 再利用」バッジ |
@@ -443,3 +445,4 @@ JSX のレンダリングテストが書けず、`tsc --noEmit` の型検査で�
 | 1.3 | 2026-09-24 | `a_react_page_md_format.md` v1.1 に追随（2026-09-24）。概要に「各責務対応のモジュール」（主な責務と 1:1）を追加し、`## 1.` を「アーキテクチャ構成図」として **1.1 システム全体での位置づけ（3 層）** と 1.2 コンポーネントツリー図の 2 枚構成にした。Mermaid の `classDef subgraphStyle` の欠落を補った。概要の「主な依存」を実装の import に合わせた（`JobClock` / `state/citations` / `state/elapsed` が抜けていた） |
 | 1.4 | 2026-09-24 | §2 の Props を実装に合わせた。コードブロックが `result` だけの旧シグネチャのままで、`timing?: JobTiming`（完了時刻・所要時間の表示）が欠けていた。表と §3.3 にも `timing` を追加し、ローカルコンポーネント `MultiQuestionNotice` の節を足した |
 | 1.5 | 2026-12-20 | `security_notes` の警告の表示と、`escalateReason()` の第 1 分岐（`injection_detected`）を追加 |
+| 1.6 | 2026-12-21 | 業界のナレッジが無いときの警告 `scope_warning` の表示を追加（P-09） |

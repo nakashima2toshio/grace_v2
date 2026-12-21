@@ -1,6 +1,6 @@
 # tools.py - ツール定義モジュール ドキュメント
 
-**Version 3.18** | 最終更新: 2026-12-20
+**Version 3.19** | 最終更新: 2026-12-21
 
 ---
 
@@ -587,7 +587,10 @@ class MyTool(BaseTool):
 
 ### 4.4 RAGSearchTool クラス
 
-Qdrant ベクトルDBから関連情報を検索するツール。`agent_tools.search_rag_knowledge_base_structured` に委譲し、コレクションの動的フォールバックと動的閾値調整を行います。
+Qdrant ベクトルDBから関連情報を検索するツール。`agent_tools.search_rag_knowledge_base_structured` に委譲し、許可されたコレクションを横断して近い順に上位 5 件を返します。
+
+> 📝 **`last_candidates`**（2026-12-21〜）: 直前の `execute()` で、上位 5 件に切る前の候補（近さの順）。検索だけの評価（[`scripts/docs/eval_retrieval.md`](../../scripts/docs/eval_retrieval.md)）が「候補には入ったが上位 5 件から落ちた」を数えるために読む。
+> 本番の処理は読まない（並行して呼ばれると上書きされるため、評価専用）。
 
 #### コンストラクタ: `__init__`
 
@@ -650,7 +653,7 @@ def execute(
 | 項目 | 内容 |
 |------|------|
 | **Input** | `query: str`, `collection: Optional[str] = None`, `limit: Optional[int] = None`, `score_threshold: Optional[float] = None` |
-| **Process** | 1. 検索候補コレクションを決定（`search_candidates(collection, allowed_collections)`。`None`＝Qdrant 到達不能なら即失敗の `ToolResult`）<br>2. 候補を**すべて**順に `search_rag_knowledge_base_structured` で検索する（クエリベクトルは 1 回だけ作って使い回す）。一次閾値（0.70）に届いたコレクションがあっても**途中でやめない**<br>3. 一次閾値に届いたコレクションの結果を混ぜ、スコアの高い順に上位 `AgentConfig.RAG_SEARCH_LIMIT`（5）件を残す（同点は検索順）。緩和でしか拾えなかったコレクションは混ぜない<br>4. どこも一次閾値に届かなければ、首位が最も高い緩和結果 1 コレクションを採用する（`reasoning_min_rag_score` 未満なら 0 件）<br>5. 動的閾値調整（1位が 0.98 以上なら上位1件のみ残す）<br>6. スコア統計を算出し、`used_collection`（首位の結果のコレクション）と `used_collections`（結果に入ったすべて）を記録 |
+| **Process** | 1. 検索候補コレクションを決定（`search_candidates(collection, allowed_collections)`。`None`＝Qdrant 到達不能なら即失敗の `ToolResult`。空＝業界のコレクションが無いので、Embedding も作らず `confidence_factors.scope_missing=True` で失敗する（P-09））<br>2. 候補を**すべて**順に `search_rag_knowledge_base_structured` で検索する（クエリベクトルは 1 回だけ作って使い回す）。一次閾値（0.70）に届いたコレクションがあっても**途中でやめない**<br>3. 一次閾値に届いたコレクションの結果を混ぜ、スコアの高い順に上位 `AgentConfig.RAG_SEARCH_LIMIT`（5）件を残す（同点は検索順）。緩和でしか拾えなかったコレクションは混ぜない<br>4. どこも一次閾値に届かなければ、首位が最も高い緩和結果 1 コレクションを採用する（`reasoning_min_rag_score` 未満なら 0 件）<br>5. 上位 5 件に切る前の候補を `last_candidates` に残す<br>6. スコア統計を算出し、`used_collection`（首位の結果のコレクション）と `used_collections`（結果に入ったすべて）を記録 |
 | **Output** | `ToolResult`: 検索結果リスト（成功時）/ 空リスト（結果なし時は `success=False`） |
 
 **戻り値例**:
@@ -926,7 +929,7 @@ def _apply_allowed_collections(candidates: List[str], allowed: List[str]) -> Lis
 | 項目 | 内容 |
 |------|------|
 | **Input** | `candidates`、`allowed`（許可キーワード列） |
-| **Process** | `allowed` が空なら制限なし。**`allowed` の並び順**で外側ループを回し、`a == c or a in c`（部分一致）で候補を拾って `scoped` へ積む。1 つも一致しなければ**制限を適用せず**候補をそのまま返す（警告ログ） |
+| **Process** | `allowed` が空なら制限なし。**`allowed` の並び順**で外側ループを回し、`a == c or a in c`（部分一致）で候補を拾って `scoped` へ積む。1 つも一致しなければ**空の一覧を返す**（警告ログ。P-09・2026-12-21。以前は制限を外して全候補を返し、自治体のナレッジが無いと wikipedia で黙って答えていた） |
 | **Output** | `List[str]`: 許可リスト順に並んだ候補 |
 
 > 📝 **一致は `search_priority` と同じ部分一致（含有）。** 許可キーワード `"wikipedia_ja"` は
@@ -1757,9 +1760,9 @@ result = registry.execute("reasoning", query="...", sources=[...])
 
 ### 5.3 動的閾値（RAGSearchTool）
 
-| 項目 | 値 | 説明 |
-|------|----|------|
-| Dynamic Thresholding | `top_score >= 0.98` | 1位スコアが 0.98 以上かつ複数件のとき、上位1件のみ残す |
+**2026-12-21 に削除した**（P-11）。「1 位の近さが 0.98 以上なら 2 位以下を捨てる」処理だった。
+コサイン類似度で 0.98 はほとんど出ないうえ、出たときは根拠を 1 件に減らして逆効果だった
+（`tests/test_retrieval_scope.py::test_very_high_top_score_keeps_other_sources`）。
 
 
 ### 5.4 推論プロンプト（`ReasoningTool._build_prompt`）
@@ -1831,7 +1834,7 @@ ReAct（`Executor.execute_react_generator`）が `tools` としてそのまま A
 | `web_search` | 利用者が最新情報を求めたとき、または社内ナレッジに答えが無いときだけ使う |
 
 - 入力は `query`（文字列）だけ。`strict: True` なので、必ずこの形で届く。
-- **コレクションは選ばせない。** 社内検索は、業界プロファイルが許可した全コレクションを横断する（§5.3）ので、選び間違いが起きない。
+- **コレクションは選ばせない。** 社内検索は、業界プロファイルが許可した全コレクションを横断する（§4.4）ので、選び間違いが起きない。
 - 定義はツールを使うかどうかの判断材料になる。使い分けを変えたいときは、システム指示（[`executor.md`](./executor.md) §5.3）とあわせて直す。
 
 ---
@@ -1899,6 +1902,7 @@ __all__ = [
 | 3.16 | 2026-12-18 | `ReasoningTool` が `llm.reasoning_effort` を渡すようになったのに追随 |
 | 3.17 | 2026-12-19 | Claude に渡す検索ツールの定義 `SEARCH_TOOL_DEFINITIONS`（§5.5）を追加 |
 | 3.18 | 2026-12-20 | `WebSearchTool` が、AI への命令のような文がある検索結果を除くようになったのに追随（`injection_hits`。`grace/docs/untrusted.md`） |
+| 3.19 | 2026-12-21 | 業界のコレクションが無いとき業界の外を探さないようにした（`_apply_allowed_collections` が空を返し、`execute` が `scope_missing` で失敗する。P-09）。上位 N 件に切る前の候補 `last_candidates`（評価用）を追加。動的閾値（1 位 0.98 以上で 1 件化）を削除（P-11。§5.3） |
 
 ---
 

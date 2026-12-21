@@ -98,6 +98,8 @@ export interface SupportResult {
   out_of_scope_questions: string[];
   /** 範囲外の質問へ添える窓口案内（業界プロファイル由来）。無ければ空文字。 */
   out_of_scope_guidance: string;
+  /** 業界のナレッジが Qdrant に無いときの警告（P-09）。無ければ空文字。古い応答では undefined。 */
+  scope_warning?: string;
   /** AI への命令のような文が見つかったときの警告。この項目が無い古い応答では undefined。 */
   security_notes?: string[];
   /** 登録した文書に見つかったため、有人へ回したか。 */

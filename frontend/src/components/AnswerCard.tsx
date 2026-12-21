@@ -120,6 +120,12 @@ export function AnswerCard({
 
       <MultiQuestionNotice result={result} />
 
+      {result.scope_warning && (
+        <p className="notice" role="alert">
+          ⚠️ {result.scope_warning}
+        </p>
+      )}
+
       {result.security_notes?.map((note) => (
         <p key={note} className="notice" role="alert">
           ⚠️ {note}

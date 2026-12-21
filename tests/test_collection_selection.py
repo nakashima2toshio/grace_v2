@@ -289,10 +289,12 @@ def test_empty_allowed_returns_candidates_unchanged():
     assert _scoped(candidates, []) == candidates
 
 
-def test_no_match_falls_back_to_all_candidates():
-    """一致が 1 つも無ければ制限を適用しない（未登録環境でも動く）。"""
-    candidates = ["wikipedia_ja_5per"]
-    assert _scoped(candidates, ["gov_faq_anthropic"]) == candidates
+def test_no_match_searches_nothing():
+    """一致が 1 つも無ければ、業界の外は探さない（P-09・2026-12-21）。
+
+    以前は制限を外して全候補を返していたため、自治体のナレッジが無いと wikipedia で黙って答えていた。
+    """
+    assert _scoped(["wikipedia_ja_5per"], ["gov_faq_anthropic"]) == []
 
 
 # ---------------------------------------------------------------------------

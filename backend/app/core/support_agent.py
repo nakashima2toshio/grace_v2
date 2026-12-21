@@ -176,6 +176,9 @@ class SupportResult:
     out_of_scope_questions: List[str] = field(default_factory=list)
     out_of_scope_guidance: str = ""
 
+    # 業界のナレッジが Qdrant に無いときの警告（P-09。`_scope_warning`）
+    scope_warning: str = ""
+
     # 外部の文章に、AI への命令のような文が見つかったときの警告（`grace/untrusted.py`）
     security_notes: List[str] = field(default_factory=list)
     injection_detected: bool = False          # 登録した文書で見つけて、有人へ回したか
@@ -251,6 +254,34 @@ def _perform_action(
 
     outcome = backend.execute(action.action_type, action.args)
     return outcome.message
+
+
+# =============================================================================
+# 業界のナレッジが無いときの警告（P-09）
+# =============================================================================
+
+def _scope_warning(tool_registry, profile) -> str:
+    """業界のコレクションが Qdrant に 1 つも無ければ、利用者へ知らせる文を返す。無ければ空。
+
+    検索ツールは、業界のコレクションが無いと業界の外を探さない（`RAGSearchTool._apply_allowed_collections`）。
+    社内ナレッジが 0 件のまま Web 検索や有人へ進むので、なぜ社内の答えが出ないのかを先に知らせる。
+    Qdrant につながらないとき（`search_candidates` が None）は、別の失敗なのでここでは知らせない。
+    """
+    if profile is None or not profile.collections:
+        return ""
+    rag = tool_registry.get("rag_search") if hasattr(tool_registry, "get") else None
+    if rag is None or not hasattr(rag, "search_candidates"):
+        return ""
+    try:
+        found = rag.search_candidates(None, list(profile.collections))
+    except Exception:  # noqa: BLE001 - 確かめられなければ知らせない（検索側が改めて失敗する）
+        return ""
+    if found is None or found:
+        return ""
+    return (
+        f"業界「{profile.name}」のナレッジ（{'・'.join(profile.collections)}）が Qdrant にありません。"
+        "社内ナレッジを使わずに答えています。"
+    )
 
 
 # =============================================================================
@@ -591,13 +622,17 @@ def run_support_agent_core(
     )
     config.web_search.preferred_domains = list(profile.preferred_domains) if profile else []
 
+    scope_warning = _scope_warning(tool_registry, profile)
+
     if profile is not None:
         step_started(
             "profile", f"業界プロファイル: {profile.name}（--vertical {vertical}）",
             vertical=vertical, name=profile.name,
         )
         log(f"  検索スコープ: {', '.join(profile.collections) or '—'}"
-            "（未登録コレクションは自動的に無視）", step="profile")
+            "（業界のコレクションが無ければ、業界の外は探さない）", step="profile")
+        if scope_warning:
+            log(f"  ⚠️ {scope_warning}", step="profile")
         log(f"  しきい値: notify={notify_th} / confirm={confirm_th} / 本人確認={profile.require_identity}",
             step="profile")
         if profile.prompt_addendum:
@@ -891,6 +926,7 @@ def run_support_agent_core(
 
     # 登録した文書に AI への命令が書かれていたら、その文書は信用できないので有人へ回す。
     # 根拠検証は「資料に書いてあるか」しか見ないので、偽の内容でも合格してしまう。
+    support.scope_warning = scope_warning
     web_notes, internal_notes = _injection_notes(tool_registry, result.step_results)
     support.security_notes = web_notes + internal_notes
     for note in support.security_notes:

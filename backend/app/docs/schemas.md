@@ -1,6 +1,6 @@
 # schemas.py - API スキーマ（Pydantic）ドキュメント
 
-**Version 1.22** | 最終更新: 2026-12-20
+**Version 1.23** | 最終更新: 2026-12-21
 
 > **本書の位置づけ**: `backend/app/schemas.py`（API のリクエスト / レスポンス / イベントの Pydantic スキーマ）の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -519,6 +519,7 @@ class SupportResultModel(BaseModel):
     deferred_questions: List[str] = Field(default_factory=list)
     out_of_scope_questions: List[str] = Field(default_factory=list)
     out_of_scope_guidance: str = ""
+    scope_warning: str = ""
     security_notes: List[str] = Field(default_factory=list)
     injection_detected: bool = False
     usage: Optional[LLMUsageModel] = None
@@ -545,6 +546,7 @@ class SupportResultModel(BaseModel):
 | `reconstructed_query` | Optional[str] | None | 0-(A) が整理した後の質問文 |
 | `deferred_questions` | List[str] | `[]` | 今回は答えず保留した質問 |
 | `out_of_scope_questions` / `out_of_scope_guidance` | List[str] / str | `[]` / `""` | 担当範囲外の質問と窓口の案内 |
+| `scope_warning` | str | `""` | 業界のコレクションが Qdrant に無いときの警告（P-09）。無ければ空 |
 | `security_notes` / `injection_detected` | List[str] / bool | `[]` / False | AI への命令のような文が見つかったときの警告と、そのために有人へ回したか |
 | `usage` | Optional[LLMUsageModel] | None | LLM の使用量（§4.17） |
 
@@ -1216,6 +1218,7 @@ ReviewResultModel, ReviewJobStatusResponse, RuleSetInfo
 | 1.20 | 2026-12-16 | `LLMUsageTotals` / `LLMUsageModel`（§4.17）を追加し、Support / Review の結果の `usage` に追随。§4.6 の一覧に抜けていた 0-(A) の 7 項目も足した |
 | 1.21 | 2026-12-17 | `LLMUsageModel` に `limit_usd` / `limited`（LLM 代の上限）を追加 |
 | 1.22 | 2026-12-20 | Support / Review の結果に `security_notes`、Support に `injection_detected` を追加 |
+| 1.23 | 2026-12-21 | Support の結果に `scope_warning`（業界のナレッジが無いときの警告。P-09）を追加 |
 
 ---
 

@@ -1,6 +1,6 @@
 # docs 棚卸し（リポジトリ直下 `docs/`）
 
-**Version 3.31** | 最終更新: 2026-12-21
+**Version 3.32** | 最終更新: 2026-12-21
 
 リポジトリ直下 `docs/` の一覧と、**どのディレクトリに何を置くかの境界**をまとめる。
 各領域の棚卸しは backend（[`README_backend_app.md`](../backend/app/docs/README_backend_app.md)・[`README_backend_api.md`](../backend/app/api/docs/README_backend_api.md)・[`README_backend_core.md`](../backend/app/core/docs/README_backend_core.md)） /
@@ -113,14 +113,13 @@ CLAUDE.md §9.1 の表を、判断に使える形へ具体化したもの。
 | 文書 | 種別 | 対象 | 行数 | Ver |
 |---|:--:|---|---:|---|
 | `qdrant_delete_collection.md` | E | `qdrant_delete_collection.py` — Qdrant のコレクション削除 CLI（2026-10-11 に `qa_qdrant/docs/` から移した） | 344 | 1.2 |
-| `retrieval_rerank_spec.md` | E | 検索結果の並べ直し（リランカー）と検索だけの評価、P-09・P-11 の仕様書（**許可待ち・未実装**）。対象の `grace/rerank.py`・`scripts/eval_retrieval.py` はまだ無い。実装したら `grace/docs/rerank.md`・`scripts/docs/eval_retrieval.md` へ移す | 584 | 1.0 |
 
 ### 3.3 TODO・改善候補
 
 | 文書 | 種別 | 内容 | 行数 | Ver |
 |---|:--:|---|---:|---|
 | `review_rag_rules_todo.md` | C | GRACE-Review の規程 RAG 整備 TODO。条文が根拠に届かない問題は両リポジトリで解消済み。**規程の雛形は grace_v2 にだけ置く方針**、残作業（雛形の監修・Qdrant コレクションの整理・policy-01 の規程登録ほか）と課題（Web 裏取りの価値・gemma4 の判定の質など）。Sonnet 5.5 / Opus 5.5 のモデル比較（3 サンプルで指摘が完全一致・既定は Sonnet 5.5 のまま） | 191 | 3.11 |
-| `performance_levers.md` | C | 回答品質・レイテンシ・コストを決めている箇所と、**未実装の改善候補**（P-05・P-10 ほか）と実施順序。2026-10-13 に実装済みレバーの経緯を要約して縮めた | 365 | 2.14 |
+| `performance_levers.md` | C | 回答品質・レイテンシ・コストを決めている箇所と、**未実装の改善候補**（P-05・P-10 ほか）と実施順序。2026-10-13 に実装済みレバーの経緯を要約して縮めた | 378 | 2.16 |
 
 ### 3.4 資材ディレクトリ
 
@@ -264,3 +263,4 @@ EOF
 | 3.29 | 2026-12-20 | `prompt_injection_spec.md`（プロンプトインジェクション対策の仕様書・許可待ち）を §3.2 に追加 |
 | 3.30 | 2026-12-20 | `prompt_injection_spec.md` を、実装にあわせて `grace/docs/untrusted.md` へ移した |
 | 3.31 | 2026-12-21 | `retrieval_rerank_spec.md`（リランカーと検索だけの評価の仕様書・許可待ち）を §3.2 に追加 |
+| 3.32 | 2026-12-21 | `retrieval_rerank_spec.md` を、実装にあわせて `scripts/docs/eval_retrieval.md` へ移した（リランカーは測って見送り）。`performance_levers.md` v2.16 に追随 |

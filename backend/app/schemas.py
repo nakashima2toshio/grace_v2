@@ -176,6 +176,8 @@ class SupportResultModel(BaseModel):
     # 担当範囲外と判定した主質問と、それに添える窓口案内（`deferred` とは別物）。
     out_of_scope_questions: List[str] = Field(default_factory=list)
     out_of_scope_guidance: str = ""
+    # 業界のナレッジが Qdrant に無いときの警告（P-09）。無ければ空文字
+    scope_warning: str = ""
     # AI への命令のような文が見つかったときの警告と、それで有人へ回したか
     security_notes: List[str] = Field(default_factory=list)
     injection_detected: bool = False
