@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+import os
+import tempfile
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import List, Optional
@@ -16,6 +18,19 @@ from typing import List, Optional
 import pytest
 
 from backend.app.core.question_refiner import RefineResult, original_as_topic
+
+
+def pytest_configure(config):
+    """ジョブの保存先を一時ファイルにする（リポジトリの logs/jobs.sqlite3 には書かない）。
+
+    `backend.app.core.jobs` のシングルトン `job_manager` は import のときに
+    `GRACE_JOB_DB` を読むので、テストのモジュールが import される前（ここ）で設定する。
+    外から `GRACE_JOB_DB` が与えられていればそれを使う（空文字なら保存しない）。
+    """
+    if "GRACE_JOB_DB" not in os.environ:
+        os.environ["GRACE_JOB_DB"] = os.path.join(
+            tempfile.mkdtemp(prefix="grace_jobs_"), "jobs.sqlite3"
+        )
 
 
 def make_config_stub(notify=0.7, confirm=0.4, default_timeout=2):

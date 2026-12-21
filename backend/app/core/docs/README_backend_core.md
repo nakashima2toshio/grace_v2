@@ -1,6 +1,6 @@
 # README_backend_core.md - backend/app/core/ ディレクトリ概要
 
-**Version 1.10** | 最終更新: 2026-12-21
+**Version 1.11** | 最終更新: 2026-12-21
 
 `backend/app/core/` の入口となる文書。2 つのエージェント（GRACE-Support / GRACE-Review）のパイプライン本体と、
 データ準備を含む 3 系統が共有するジョブ基盤を置く。各モジュールの引数・戻り値は各モジュールの文書（IPO）に置き、ここには書かない。
@@ -46,6 +46,7 @@ HTTP の受け口は [`../../api/docs/README_backend_api.md`](../../api/docs/REA
 - HITL の承認待ち（ワーカーの同期待ち ⇔ API からの注入・タイムアウトは安全側）
 - 既存パッケージの `logging` をジョブの進捗イベントへ転送する
 - データ準備の 4 種の runner（チャンク化 / Q/A 生成 / 登録 / 削除）とステップ定義・承認の要否
+- ジョブと承認待ちの保存（SQLite）・再起動の後始末・GRACE-Support ⑥ の承認からの再開
 
 ### 各責務対応のモジュール
 
@@ -62,6 +63,7 @@ HTTP の受け口は [`../../api/docs/README_backend_api.md`](../../api/docs/REA
 | 9 | HITL の承認待ち | `intervention_bridge.py` | `InterventionBridge.resolver()`（ワーカー側でブロック）/ `resolve()`（API 側）。タイムアウトは CANCEL |
 | 10 | ログの転送 | `job_logs.py` | `capture_logs()`（with の間だけ・作ったスレッドのログだけ）・`JobLogHandler.set_step()` |
 | 11 | データ準備の runner | `data_jobs.py` | `ChunkingParams` / `QaGenerationParams` / `RegisterParams` / `DeleteParams` と各 runner。削除は常に、登録は `recreate=True` のときだけ承認待ち |
+| 12 | 保存と再開 | `job_store.py` ＋ `jobs.py` | `JobStore`（`logs/jobs.sqlite3`・`GRACE_JOB_DB`）・`JobManager.recover()`・⑥ の承認待ち（`DeferredAction` → 保存 → 1 回だけ閉じる） |
 
 ### アーキテクチャ構成図
 
@@ -73,6 +75,7 @@ flowchart TB
     end
     subgraph CORE["backend/app/core/"]
         JOBS["jobs.py<br>JobManager・register_runner"]
+        JST["job_store.py<br>JobStore"]
         BR["intervention_bridge.py"]
         JL["job_logs.py"]
         SA["support_agent.py"]
@@ -92,12 +95,15 @@ flowchart TB
         LLM["Anthropic Claude"]
         EMB["Gemini Embedding"]
         QD["Qdrant"]
+        SQL["logs/jobs.sqlite3"]
     end
     API --> JOBS
     TESTS --> SA
     TESTS --> RA
     JOBS --> BR
     JOBS --> SA
+    JOBS --> JST
+    JST --> SQL
     JOBS --> RA
     JOBS --> DJ
     SA --> GT
@@ -118,7 +124,7 @@ flowchart TB
     DP --> QD
 classDef default fill:#000,stroke:#fff,color:#fff
 classDef subgraphStyle fill:#1a1a1a,stroke:#fff,color:#fff
-class API,TESTS,JOBS,BR,JL,SA,GT,QR,VT,RA,RG,RS,RF,DJ,GR,ACT,DP,LLM,EMB,QD default
+class API,TESTS,JOBS,JST,BR,JL,SA,GT,QR,VT,RA,RG,RS,RF,DJ,GR,ACT,DP,LLM,EMB,QD,SQL default
 style CALLER fill:#1a1a1a,stroke:#fff,color:#fff
 style CORE fill:#1a1a1a,stroke:#fff,color:#fff
 style EXT fill:#1a1a1a,stroke:#fff,color:#fff
@@ -134,7 +140,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 
 | モジュール | 文書 | 種別 | 行数 | Ver | 概要 |
 |---|---|---|---:|---|---|
-| `support_agent.py`（1,043 行） | [`support_agent.md`](support_agent.md) | E | 819 | 1.18 | GRACE-Support の 1 周（`run_support_agent_core`） |
+| `support_agent.py`（1,198 行） | [`support_agent.md`](support_agent.md) | E | 859 | 1.19 | GRACE-Support の 1 周（`run_support_agent_core`） |
 | `gates.py`（874 行） | [`gates.md`](gates.md) | E | 1055 | 1.15 | Support の判定（回答ゲート・救済・担当範囲・保留した質問・情報なし・出典） |
 | `question_refiner.py`（391 行） | [`question_refiner.md`](question_refiner.md) | E | 461 | 1.0 | 0-(A) 質問の整理（LLM で話題 → 観点。社内検索の文・Web 検索の語） |
 | `verticals.py`（269 行） | [`verticals.md`](verticals.md) | E | 630 | 1.10 | 業界プロファイル（gov / saas / ec） |
@@ -142,11 +148,12 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | `review_gates.py`（560 行） | [`review_gates.md`](review_gates.md) | E | 937 | 1.9 | Review の判定（二段判定・指摘ゲート・救済・重大度） |
 | `rulesets.py`（712 行） | [`rulesets.md`](rulesets.md) | E | 880 | 1.9 | ルールセット（EC 広告 23 ルール） |
 | `review_facts.py`（150 行） | [`review_facts.md`](review_facts.md) | E | 421 | 1.0 | 文字列だけで決まる事実（送料・返品条件） |
-| `jobs.py`（319 行） | [`jobs.md`](jobs.md) | E | 819 | 1.11 | ジョブの管理・runner の登録・SSE の keepalive と終端 |
+| `jobs.py`（549 行） | [`jobs.md`](jobs.md) | E | 830 | 1.12 | ジョブの管理・runner の登録・SSE の keepalive と終端・保存と再開の配線 |
+| `job_store.py`（369 行） | [`job_store.md`](job_store.md) | E | 722 | 1.1 | ジョブと承認待ちの保存（SQLite）・再起動の後始末・⑥ の承認からの再開（2026-12-21 新設） |
 | `intervention_bridge.py`（139 行） | [`intervention_bridge.md`](intervention_bridge.md) | E | 507 | 1.6 | HITL の承認待ち（同期 ⇔ 非同期） |
 | `job_logs.py`（193 行） | [`job_logs.md`](job_logs.md) | E | 390 | 1.6 | `logging` → 進捗イベント |
 | `data_jobs.py`（781 行） | [`data_jobs.md`](data_jobs.md) | E | 568 | 1.16 | データ準備の 4 種の runner |
-| —（ディレクトリ全体） | [`core_process_flow.md`](core_process_flow.md) | A | 606 | 1.11 | Support / Review の 1 周・設計判断とジョブ基盤の流れ（2026-10-12 新設。旧 `backend/docs/support_flow.md` / `review_flow.md` / `job_runtime.md`） |
+| —（ディレクトリ全体） | [`core_process_flow.md`](core_process_flow.md) | A | 612 | 1.12 | Support / Review の 1 周・設計判断とジョブ基盤の流れ（2026-10-12 新設。旧 `backend/docs/support_flow.md` / `review_flow.md` / `job_runtime.md`） |
 
 > 行数は文書の行数（実測）。`__init__.py` は空（§3）。1 周の処理フローは [`core_process_flow.md`](core_process_flow.md)（本書 §4 に案内）。
 
@@ -243,7 +250,7 @@ mp.undo()
 
 | # | 内容 | 詳細 |
 |---|------|------|
-| 1 | ジョブはインメモリ・シングルプロセス前提（永続化しない）。完了ジョブは `MAX_FINISHED_JOBS`（50）を超えると古いものから消える | [`jobs.md`](jobs.md)・[`core_process_flow.md`](core_process_flow.md) §3.3 |
+| 1 | ジョブはシングルプロセス前提。SQLite に保存するが（2026-12-21〜）、再起動で続きから走らせるのは GRACE-Support ⑥ の承認待ちだけで、ほかの実行中・承認待ちは「中断」になる。完了ジョブは `MAX_FINISHED_JOBS`（50）を超えると古いものから消える | [`job_store.md`](job_store.md) §4.4・[`core_process_flow.md`](core_process_flow.md) §3.3 |
 | 2 | `run_support_agent_core` / `run_review_agent_core` は API キーが無いと**例外を出さず `None` を返し**、`error` イベントを 1 つ流す。パイプラインの途中の API 失敗も安全側の結果になるので、E2E は `api_errors` を見る（CLAUDE.md §2） | [`support_agent.md`](support_agent.md) §4.1.1 |
 | 3 | `review_agent._judge_workers()` の docstring は「不正値は直列（1）」と書くが、実装は数値でないとき既定の 4（0 以下のときだけ 1） | [`review_agent.md`](review_agent.md) §5.4 |
 | 4 | `capture_logs()` を同時に走らせたジョブが違う `level` を要求すると、先に入った方が勝つ（全ジョブが既定の INFO を使う限り問題にならない） | [`job_logs.md`](job_logs.md) |
@@ -261,6 +268,7 @@ mp.undo()
 | `tests/test_vertical_scope.py` / `test_no_info_judge.py` | 11 / 18 | 担当範囲・④' 情報なし判定 |
 | `tests/test_jobs_generic.py` / `test_done_event_timing.py` | 18 / 4 | `jobs.py`（runner の登録・終端イベントの時刻） |
 | `tests/test_intervention_bridge.py` | 5 | `intervention_bridge.py` |
+| `tests/test_job_store.py` | 18 | `job_store.py`・保存と再開（2026-12-21 実測） |
 | `tests/test_job_logs.py` | 10 | `job_logs.py` |
 | `tests/test_review_*.py`（26 本） | 409 | Review 系（`review_agent.py` 65・`review_facts.py` 15・`api/review.py` 21 ほか） |
 
@@ -312,3 +320,4 @@ PYTHONPATH=. .venv/bin/python -m pytest tests/test_support_agent_core.py tests/t
 | 1.8 | 2026-12-19 | ② の `execute(plan)` の変更に追随（索引の行数・Ver） |
 | 1.9 | 2026-12-20 | 怪しい文の警告（`security_notes`）に追随（索引の行数・Ver） |
 | 1.10 | 2026-12-21 | 業界のナレッジが無いときの警告（`scope_warning`）に追随（索引の行数・Ver） |
+| 1.11 | 2026-12-21 | `job_store.py`（ジョブと承認待ちの保存・再開。2026-12-21）を索引・責務・構成図・制約・テスト件数に足し、`jobs.py`・`support_agent.py`・`core_process_flow.md` の行数と版を更新した |

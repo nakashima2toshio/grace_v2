@@ -1,6 +1,6 @@
 # SupportPanel.tsx - 問い合わせ → 回答 パネル ドキュメント
 
-**Version 1.9** | 最終更新: 2026-10-12
+**Version 1.10** | 最終更新: 2026-12-21
 
 ---
 
@@ -28,7 +28,7 @@
 | 種別 | **コンテナコンポーネント**（reducer・副作用・API 呼び出しを束ねる） |
 | 親 | `App.tsx` |
 | 子 | `QueryForm` / `StepTimeline` / `AnswerCard` / `ConfirmModal` / `QuestionSelectModal` / `MetaErrorBanner` / `JobClock`（`JobStartLine` / `JobFinishLine`） |
-| 主な依存 | `../api/client` / `../state/jobReducer` / `../state/interventionKind` / `../state/metaFetch` / `../state/useJobTiming` |
+| 主な依存 | `../api/client` / `../state/jobReducer` / `../state/interventionKind` / `../state/metaFetch` / `../state/useJobTiming` / `../state/activeJobs` |
 | 対応バックエンド | `backend/app/core/support_agent.py`（`run_support_agent_core` / `STEP_IDS`） |
 
 **基本版タブと GRACE-Support タブで共用**するパネル。両者はまったく同じパイプライン
@@ -52,6 +52,7 @@
 - 実行中バナー・エラーバナーを出す
 - 業界プロファイル取得の**失敗理由**を `MetaErrorBanner` で伝え、再取得させる
 - ジョブの開始・完了時刻を保持し、開始行 / 完了行として表示する
+- 実行中・完了したジョブを覚えておき、タブ切替・ページの再読み込みのあとにつなぎ直す（2026-12-21〜）
 
 ### 各責務対応のモジュール
 
@@ -64,13 +65,15 @@
 | 5 | 実行中・エラーのバナー | `SupportPanel.tsx` | `phase` と `error` から表示 |
 | 6 | 業界プロファイル取得の失敗通知 | `SupportPanel.tsx` / `state/metaFetch.ts` / `MetaErrorBanner.tsx` | `fetchVerticals` の失敗を `metaErrorMessage` で文言化 |
 | 7 | 開始・完了時刻の表示 | `SupportPanel.tsx` / `state/useJobTiming.ts` / `JobClock.tsx` | `JobStartLine` / `JobFinishLine` |
+| 8 | つなぎ直し | `SupportPanel.tsx` / `state/activeJobs.ts` / `api/client.ts` | 基本版は `'support-basic'`、業界版は `'support-vertical'` で別々に覚える。つなぐ前に `fetchJobStatus(id, 'support')` で存在を確かめる |
 
 ### 主要機能一覧
 
 | 機能 | 実装 | 説明 |
 |---|---|---|
-| ジョブ起動 | `submit(params)` | `startQuery()` → `dispatch('started')` → `subscribeStream()` |
-| SSE 購読 | `subscribeStream(..., 'support')` | 解除関数を `unsubscribeRef` に保持 |
+| ジョブ起動 | `submit(params)` | `startQuery()` → `rememberJob()` → `dispatch('started')` → `subscribe()` |
+| SSE 購読 | `subscribe(jobId)` → `subscribeStream(..., 'support')` | 前回の購読を切ってから張る。解除関数を `unsubscribeRef` に保持 |
+| つなぎ直し | マウント時の `useEffect` | `recallJob()` → `fetchJobStatus()` → `dispatch('started')` → `subscribe()`。404 なら `forgetJob()` |
 | 多重購読の防止 | `unsubscribeRef.current?.()` | **新しい送信の直前**に前回の購読を切る |
 | HITL 応答 | `respond(approve)` | `confirmIntervention()` → `dispatch('confirm_sent')` |
 | 二重送信の防止 | `running` prop | `state.phase === 'running'` を `QueryForm` へ渡す |
@@ -283,6 +286,7 @@ stateDiagram-v2
 | # | 目的 | 依存配列 | クリーンアップ | 備考 |
 |---|---|---|---|---|
 | 1 | 業界プロファイル一覧の取得 | `[showVertical, loadVerticals]` | `() => unsubscribeRef.current?.()` | **基本版（`showVertical=false`）では取得せず、クリーンアップだけ返す** |
+| 3 | 前回のジョブへのつなぎ直し（2026-12-21〜） | `[jobKind, subscribe]` | `cancelled = true` ＋ `unsubscribeRef.current?.()` | 覚えていなければクリーンアップだけ返す。存在確認（`fetchJobStatus`）のあとで購読し、404 なら `forgetJob`。`cancelled` は、確認が返る前にアンマウントされたときに購読しないため |
 
 取得の本体は `useCallback` に切り出してある。`MetaErrorBanner` の「再取得」からも
 同じ関数を呼ぶためで、`useEffect` の中に直書きすると再取得の経路が作れない。
@@ -339,7 +343,8 @@ useEffect(() => {
 | 2 | `useEffect` のクリーンアップ | **アンマウント時**（タブ切替）に切る |
 
 `App.tsx` が `key={tab}` を与えているため、基本版 ⇄ Support の切替では
-このパネル自体が作り直され、reducer 状態も初期化される。
+このパネル自体が作り直され、reducer 状態も初期化される。作り直したあと、§4.1 #3 が
+覚えていたジョブ（基本版と業界版は別）につなぎ直し、イベントの先頭からのリプレイで状態を組み立て直す。
 
 ### 4.3 データフロー図
 
@@ -370,7 +375,8 @@ class User,Form,Unsub,Start,JobId,Started,Sub,Ev,Red,UI,Fail default
 |---|---|---|---|---|
 | `fetchVerticals` | GET | `/api/verticals` | 業界プロファイル一覧 | **`variant === 'vertical'` のときだけ**。失敗は `MetaErrorBanner` へ |
 | `startQuery` | POST | `/api/support/query` | ジョブ起動（202） | フォーム送信時 |
-| `subscribeStream` | GET(SSE) | `/api/support/stream/{job_id}` | ステップ進捗の購読 | 起動成功後 |
+| `subscribeStream` | GET(SSE) | `/api/support/stream/{job_id}` | ステップ進捗の購読 | 起動成功後・つなぎ直しのとき |
+| `fetchJobStatus` | GET | `/api/support/result/{job_id}` | つなぐ前の存在確認（404 なら覚えた `job_id` を捨てる） | マウント時に覚えた `job_id` があるとき |
 | `confirmIntervention` | POST | `/api/support/confirm/{job_id}` | HITL CONFIRM への承認/拒否 | モーダルのボタン押下 |
 
 `subscribeStream` の第 4 引数 `kind` に **`'support'`** を渡す（Review は `'review'`）。
@@ -583,3 +589,4 @@ class S,V,R,Go,Err,Fail,Stream,I,M,D default
 | 1.7 | 2026-09-24 | `a_react_page_md_format.md` v1.1 に追随（2026-09-24）。概要に「各責務対応のモジュール」（主な責務と 1:1）を追加し、`## 1.` を「アーキテクチャ構成図」として **1.1 システム全体での位置づけ（3 層）** と 1.2 コンポーネントツリー図の 2 枚構成にした。Mermaid の `classDef subgraphStyle` の欠落を補った |
 | 1.8 | 2026-10-10 | テストの所在を `backend/tests/` からリポジトリ直下の `tests/` へ移したのに追随（パス・コマンド・import の表記） |
 | 1.9 | 2026-10-12 | 実装と突き合わせ: §4.1 から 2026-09-23 に `App` へ移した「モデル選択肢・既定モデルの取得」の行を削除（コードには無い）。§5.2.1（SSE の張り直し）を追加。§9 のテスト件数を実測へ更新（`queryParams` 25 → 27・全体 18 ファイル / 266 件 → 26 ファイル / 346 件。`api/client.test.ts` を追加）し、新設した `state/*.md` へリンク。§3.3 とツリー図に `model` prop を追加。変更履歴の 1.1b を日付順の位置へ移した |
+| 1.10 | 2026-12-21 | タブ切替・ページの再読み込みのあとに、実行中・完了したジョブへつなぎ直すようにした（起動したら `rememberJob('support-basic' | 'support-vertical')`、マウント時に `recallJob` → `fetchJobStatus` → 再購読。404 なら `forgetJob`）。購読を `subscribe()` に切り出した。[`job_store.md`](../../backend/app/core/docs/job_store.md) |

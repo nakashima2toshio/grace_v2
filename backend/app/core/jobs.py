@@ -4,7 +4,18 @@
 1 リクエスト = 1 ジョブ。ジョブはワーカースレッドで**実行関数（runner）**を呼び、
 進捗イベントを蓄積する。SSE 購読者はイベント列を先頭から追いかける
 （再接続・途中購読でも全イベントをリプレイできる）。ローカル開発用の
-シングルプロセス前提で、永続化はしない。
+シングルプロセス前提。
+
+## 保存（2026-12-21〜・設計: `backend/app/core/docs/job_store.md`）
+
+`JobManager(store=JobStore(...))` にすると、ジョブの記録・進捗・結果を SQLite に書く。
+再起動のあとも `get()` が保存から読み出し、`recover()`（アプリの起動時に 1 回）が
+実行中のまま止まったジョブを「中断」（`failed`）として閉じる。`store=None` なら保存しない。
+
+GRACE-Support ⑥ の承認だけは、スレッドを止めて待たない（段階 B）。runner が
+`DeferredAction` を返したら、承認待ちを置いて（保存先があれば保存もして）スレッドを終える。
+承認・拒否・期限切れのどれか 1 つが来たときに、承認待ちを**取り出せた 1 回だけ**
+`resume_support_action()` で ⑥ を閉じる（アクションの実行は最多 1 回）。
 
 ## runner 注入方式（設計: `backend/app/core/docs/core_process_flow.md` §3.2）
 
@@ -31,19 +42,28 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
-from backend.app.core.intervention_bridge import InterventionBridge
+from backend.app.core.intervention_bridge import (
+    DEFAULT_CONFIRM_TIMEOUT,
+    InterventionBridge,
+)
+from backend.app.core.job_store import JobStore, StoredCheckpoint, StoredJob
 from backend.app.core.support_agent import (
     ConfirmFn,
+    DeferredAction,
     EmitFn,
     SupportEvent,
     result_to_dict,
+    resume_support_action,
     run_support_agent_core,
 )
 
 logger = logging.getLogger(__name__)
 
-# 完了済みジョブをメモリに保持する上限（超えたら古い完了ジョブから破棄）
+# 完了済みジョブをメモリに保持する上限（超えたら古い完了ジョブから破棄）。保存の上限も同じ。
 MAX_FINISHED_JOBS = 50
+
+# 再起動の時点で実行中だったジョブに足すイベントの文（`recover()`）
+INTERRUPTED_MESSAGE = "❌ サーバーが再起動したため、この実行は中断しました。もう一度実行してください。"
 
 # ジョブの実行関数。戻り dict がそのまま `Job.result` になる（None = 失敗）。
 JobRunner = Callable[[Any, EmitFn, ConfirmFn], Optional[Dict[str, Any]]]
@@ -147,20 +167,42 @@ class Job:
     finished_at: Optional[float] = None
     cond: threading.Condition = field(default_factory=threading.Condition)
     bridge: Optional[InterventionBridge] = None
+    store: Optional[JobStore] = None   # 保存先（None なら保存しない）
 
     def emit(self, event: SupportEvent) -> None:
-        """コアからの進捗イベントを蓄積し、SSE 購読者を起こす。"""
-        record = {"seq": len(self.events), "ts": time.time(), **asdict(event)}
+        """コアからの進捗イベントを蓄積し、SSE 購読者を起こす（保存先があれば書く）。"""
         with self.cond:
+            record = {"seq": len(self.events), "ts": time.time(), **asdict(event)}
             self.events.append(record)
+            if self.store is not None:
+                self.store.append_event(self.job_id, record)
             self.cond.notify_all()
 
     def finish(self, status: str, result: Optional[Dict[str, Any]] = None) -> None:
         with self.cond:
-            self.status = status
+            finished_at = time.time()
+            # 先に保存し、あとでメモリを書き換える。`done`（= status が running 以外）は
+            # 錠を取らずに読まれるので、逆順だと「終わったのに保存はまだ実行中」の隙ができる。
+            if self.store is not None:
+                self.store.finish(
+                    self.job_id, status, result, finished_at, keep=MAX_FINISHED_JOBS
+                )
             self.result = result
-            self.finished_at = time.time()
+            self.finished_at = finished_at
+            self.status = status
             self.cond.notify_all()
+
+    @classmethod
+    def from_stored(cls, stored: StoredJob, store: Optional[JobStore]) -> "Job":
+        """保存から読み出した 1 件を `Job` に組み立てる（runner は無い）。
+
+        `params` は保存した dict のまま（型は戻さない。読み出したジョブを実行し直すことはない）。
+        """
+        return cls(
+            job_id=stored.job_id, params=stored.params, kind=stored.kind,
+            status=stored.status, events=list(stored.events), result=stored.result,
+            created_at=stored.created_at, finished_at=stored.finished_at, store=store,
+        )
 
     @property
     def done(self) -> bool:
@@ -188,12 +230,29 @@ class Job:
             yield event
 
 
-class JobManager:
-    """ジョブの生成・参照・HITL 応答の注入を担う（インメモリ・スレッドセーフ）。"""
+@dataclass
+class _Parked:
+    """GRACE-Support ⑥ の承認待ち（段階 B）。メモリ上の写し。保存先にも同じものを置く。"""
 
-    def __init__(self):
+    intervention_id: str
+    deadline: float
+    payload: Dict[str, Any]
+    timer: Optional[threading.Timer] = None
+
+
+class JobManager:
+    """ジョブの生成・参照・HITL 応答の注入を担う（スレッドセーフ）。
+
+    Args:
+        store: 保存先。None なら保存しない（メモリだけ。再起動で消える）。
+    """
+
+    def __init__(self, store: Optional[JobStore] = None):
         self._jobs: Dict[str, Job] = {}
         self._lock = threading.Lock()
+        self.store = store
+        # ⑥ の承認待ち（job_id → _Parked）。取り出しは _lock の中で 1 回だけ
+        self._parked: Dict[str, _Parked] = {}
 
     def start(
         self,
@@ -217,9 +276,12 @@ class JobManager:
             kind = kind or "custom"
 
         job = Job(
-            job_id=uuid.uuid4().hex[:12], params=params, kind=kind, runner=runner
+            job_id=uuid.uuid4().hex[:12], params=params, kind=kind, runner=runner,
+            store=self.store,
         )
         job.bridge = InterventionBridge(emit=job.emit)
+        if self.store is not None:
+            self.store.save_job(job.job_id, kind, params, job.created_at)
         with self._lock:
             self._gc_finished_locked()
             self._jobs[job.job_id] = job
@@ -230,8 +292,53 @@ class JobManager:
         return job
 
     def get(self, job_id: str) -> Optional[Job]:
+        """ジョブを返す。メモリに無ければ保存から読み出し、以後は同じものを返す。"""
         with self._lock:
-            return self._jobs.get(job_id)
+            job = self._jobs.get(job_id)
+            if job is not None or self.store is None:
+                return job
+            stored = self.store.load(job_id)
+            if stored is None:
+                return None
+            job = Job.from_stored(stored, self.store)
+            self._jobs[job_id] = job
+            return job
+
+    def recover(self) -> "RecoverSummary":
+        """アプリの起動時に 1 回呼ぶ。実行中のまま止まったジョブを中断として閉じる。
+
+        何も実行しない（runner の続きも、アクションも呼ばない）。
+        """
+        summary = RecoverSummary()
+        if self.store is None:
+            return summary
+        error = asdict(SupportEvent(type="error", message=INTERRUPTED_MESSAGE))
+        report = self.store.recover(error)
+        summary.interrupted = list(report.interrupted)
+        for cp in report.waiting:
+            if self._restore_parked(cp) is not None:
+                summary.rearmed.append(cp.job_id)
+        for cp in report.expired:
+            job = self._restore_parked(cp, arm=False)
+            if job is None:
+                continue
+            parked = self._take_parked(cp.job_id, cp.intervention_id)
+            if parked is not None:
+                self._resume(job, parked, "timeout")
+                summary.expired.append(cp.job_id)
+        return summary
+
+    def _restore_parked(self, cp: StoredCheckpoint, arm: bool = True) -> Optional[Job]:
+        """保存していた ⑥ の承認待ちを、メモリの承認待ちとして戻す。"""
+        job = self.get(cp.job_id)
+        if job is None:
+            return None
+        parked = _Parked(cp.intervention_id, cp.deadline, cp.payload)
+        with self._lock:
+            self._parked[cp.job_id] = parked
+        if arm:
+            self._arm_timer(cp.job_id, parked)
+        return job
 
     def confirm(
         self,
@@ -248,15 +355,24 @@ class JobManager:
         job = self.get(job_id)
         if job is None:
             return "not_found"
-        if job.bridge is None or not job.bridge.resolve(
+        if job.bridge is not None and job.bridge.resolve(
             intervention_id, approve, selected_option
         ):
+            return "resolved"
+        # GRACE-Support ⑥ の承認待ち（段階 B）。取り出せた 1 回だけが実行する
+        parked = self._take_parked(job_id, intervention_id)
+        if parked is None:
             return "not_waiting"
+        self._start_resume(job, parked, "approve" if approve else "reject")
         return "resolved"
 
     def _run(self, job: Job) -> None:
         try:
             result = job.runner(job.params, job.emit, job.bridge.resolver)
+            if isinstance(result, DeferredAction):
+                # ⑥ の承認待ち: 置いてスレッドを終える（ジョブは running のまま）
+                self._park(job, result.payload)
+                return
         except Exception as e:  # Qdrant 未起動・LLM タイムアウト等をイベントで配信
             logger.exception(f"{job.kind} job {job.job_id} failed")
             job.emit(SupportEvent(
@@ -280,6 +396,116 @@ class JobManager:
         for job in finished[: max(0, len(finished) - MAX_FINISHED_JOBS)]:
             self._jobs.pop(job.job_id, None)
 
+    # ------------------------------------------------------------------
+    # GRACE-Support ⑥ の承認待ち（段階 B）
+    # ------------------------------------------------------------------
+
+    def _park(self, job: Job, payload: Dict[str, Any]) -> None:
+        """承認待ちを置き（保存先にも書き）、承認ダイアログのイベントを出し、期限の見張りを付ける。
+
+        期限は**ここ（承認待ちに入った時刻）から**数える。再起動しても延びない。
+        保存してからイベントを出す（イベントを見てすぐ承認されても、承認待ちが見つかるように）。
+        """
+        dialog = payload["intervention"]
+        timeout = float(dialog.get("timeout_seconds") or DEFAULT_CONFIRM_TIMEOUT)
+        parked = _Parked(
+            intervention_id=uuid.uuid4().hex[:12],
+            deadline=time.time() + timeout,
+            payload=payload,
+        )
+        with self._lock:
+            self._parked[job.job_id] = parked
+        if self.store is not None:
+            self.store.save_checkpoint(
+                job.job_id, parked.intervention_id, parked.deadline, payload
+            )
+        job.emit(SupportEvent(
+            type="intervention",
+            step="action",
+            status="waiting",
+            message=dialog.get("message", ""),
+            data={
+                "intervention_id": parked.intervention_id,
+                "level": dialog.get("level"),
+                "reason": dialog.get("reason"),
+                "options": dialog.get("options"),
+                "confidence_score": dialog.get("confidence_score"),
+                "timeout_seconds": timeout,
+                "deadline": parked.deadline,
+            },
+        ))
+        self._arm_timer(job.job_id, parked)
+
+    def _arm_timer(self, job_id: str, parked: _Parked) -> None:
+        """期限が来たらタイムアウトとして閉じる見張りを付ける（取り出せたときだけ閉じる）。"""
+        delay = max(0.0, parked.deadline - time.time())
+        timer = threading.Timer(delay, self._expire, args=(job_id, parked.intervention_id))
+        timer.daemon = True
+        parked.timer = timer
+        timer.start()
+
+    def _expire(self, job_id: str, intervention_id: str) -> None:
+        parked = self._take_parked(job_id, intervention_id)
+        job = self.get(job_id)
+        if parked is None or job is None:
+            return  # 先に承認・拒否が来ていた
+        self._resume(job, parked, "timeout")
+
+    def _take_parked(self, job_id: str, intervention_id: str) -> Optional[_Parked]:
+        """承認待ちを取り出して消す（メモリと保存先の両方）。取り出せた 1 回だけが受け取る。"""
+        with self._lock:
+            parked = self._parked.get(job_id)
+            if parked is None or parked.intervention_id != intervention_id:
+                return None
+            del self._parked[job_id]
+        if parked.timer is not None and parked.timer is not threading.current_thread():
+            parked.timer.cancel()
+        if self.store is not None:
+            self.store.take_checkpoint(job_id, intervention_id)
+        return parked
+
+    def _start_resume(self, job: Job, parked: _Parked, decision: str) -> None:
+        thread = threading.Thread(
+            target=self._resume, args=(job, parked, decision),
+            name=f"{job.kind}-resume-{job.job_id}", daemon=True,
+        )
+        thread.start()
+
+    def _resume(self, job: Job, parked: _Parked, decision: str) -> None:
+        """⑥ だけを閉じてジョブを終える（AI は呼ばない）。
+
+        実行の途中で落ちたら `failed`。承認待ちは取り出し済みなので、もう一度は実行しない
+        （外へ 2 回送るより、有人で確かめるほうが安全）。
+        """
+        try:
+            result = resume_support_action(
+                parked.payload, decision, job.emit, intervention_id=parked.intervention_id
+            )
+        except Exception as e:
+            logger.exception(f"{job.kind} job {job.job_id} action failed")
+            job.emit(SupportEvent(
+                type="error",
+                message=f"❌ アクションの実行に失敗しました: {type(e).__name__}: {e}",
+                data={"hint": "実行されたか分からないため、もう一度は実行しません。有人で確認してください。"},
+            ))
+            job.finish("failed")
+            return
+        job.finish("completed", result)
+
+
+@dataclass
+class RecoverSummary:
+    """`JobManager.recover()` の結果（起動ログ用）。
+
+    - `interrupted`: 中断（`failed`）にした `job_id`
+    - `rearmed`: 期限内の承認待ちとして、期限の見張りを付け直した `job_id`
+    - `expired`: 期限切れの承認待ちとして、タイムアウトで閉じた `job_id`
+    """
+
+    interrupted: List[str] = field(default_factory=list)
+    rearmed: List[str] = field(default_factory=list)
+    expired: List[str] = field(default_factory=list)
+
 
 # =============================================================================
 # Support の runner（既定登録）
@@ -293,7 +519,11 @@ def _support_runner(
     従来 `JobManager._run` に直書きされていた処理を切り出したもの。
     `identity` は当初 `None` 固定だったが、画面から本人確認の識別子を
     渡せるようにしたため `params.identity` を素通しする（未指定なら None）。
+
+    ⑥ で承認が要るときは待たずに `DeferredAction` を返す（段階 B。`JobManager._park` が受け取る）。
+    0-(A) の話題の選択は今どおり `confirm`（`InterventionBridge`）で待つ。
     """
+    deferred: List[Dict[str, Any]] = []
     result = run_support_agent_core(
         params.query,
         verbose=params.verbose,
@@ -305,8 +535,13 @@ def _support_runner(
         identity=params.identity,
         emit=emit,
         confirm=confirm,
+        defer_action=deferred.append,
     )
-    return result_to_dict(result) if result is not None else None
+    if result is None:
+        return None
+    if deferred:
+        return DeferredAction(deferred[0])
+    return result_to_dict(result)
 
 
 register_runner(JobParams, _support_runner, "support")
@@ -315,5 +550,6 @@ register_runner(JobParams, _support_runner, "support")
 # 後方互換エイリアス。既存 import（`from ... import SupportJob`）を壊さない。
 SupportJob = Job
 
-# アプリ全体で共有するシングルトン（ローカル・シングルプロセス前提）
-job_manager = JobManager()
+# アプリ全体で共有するシングルトン（ローカル・シングルプロセス前提）。
+# 保存先は環境変数 GRACE_JOB_DB（既定 logs/jobs.sqlite3・空なら保存しない）。
+job_manager = JobManager(store=JobStore.from_env())

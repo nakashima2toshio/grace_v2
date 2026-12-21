@@ -1,6 +1,6 @@
 # README_frontend.md - frontend/ 責務・構成・モジュール構造
 
-**Version 3.12** | 最終更新: 2026-12-21
+**Version 3.13** | 最終更新: 2026-12-21
 
 `frontend/`（Vite + React 18 + TypeScript）の**入口文書**である。
 前半（§1〜§7）で frontend の責務・構成・モジュール構造・データの流れを説明し、
@@ -167,7 +167,7 @@ GRACE のローカル開発用 Web UI。**唯一のエージェント実行入�
 | アクションの実行・安全側への倒し方（承認タイムアウト時は実行しない） | `support_actions.py`（`ActionBackend`）・`InterventionBridge` |
 | 業界プロファイル / ルールセットの定義 | `backend/app/core/verticals.py` / `rulesets.py`（frontend は `GET` で取得して選ばせるだけ） |
 | モデル名・単価・選択肢の決定 | `config.py::ModelConfig`（`SELECTABLE_MODELS` / `MODEL_PRICING` / Embedding は `EMBEDDING_MODEL`）。frontend は `GET /api/model` / `GET /api/models` が返した値をそのまま出す。**既定モデル名を frontend に書かない・モデル名を変換しない**（`state/modelLabel.ts` 冒頭・CLAUDE.md R1） |
-| 永続化 | 無し。frontend はブラウザストレージも使わない（§7.4） |
+| 永続化 | ジョブは backend が保存する（`backend/app/core/job_store.py`）。frontend は実行中ジョブの `job_id` だけを `sessionStorage` に置く（§7.4） |
 
 > frontend は **「決める」のではなく「見せて、選ばせて、返す」** 層である。
 > 判断が必要な箇所（送信ペイロードの組み立て・表示文言・キー操作）は
@@ -216,7 +216,7 @@ frontend/
     ├── types.ts              # API スキーマの型（backend/app/schemas.py と 1:1・437 行）
     ├── styles.css            # グローバル CSS（1,348 行）
     ├── api/
-    │   └── client.ts         # fetch / EventSource を包む唯一の通信層（369 行）
+    │   └── client.ts         # fetch / EventSource を包む唯一の通信層（383 行）
     ├── components/           # 19 コンポーネント（.tsx）+ ReviewForm の例文テスト
     ├── state/                # 判断ロジックの純関数・reducer・ストア（23 モジュール）+ テスト
     └── markdown/
@@ -469,6 +469,7 @@ sequenceDiagram
 | 入力ファイル | `fetchInputFiles` | `GET /api/files?dir=` |
 | データ準備ジョブ | `startChunking` / `startQaGeneration` / `startRegister` / `startDelete` | `POST /api/chunking/run` / `POST /api/qa/generate` / `POST /api/qdrant/register` / `POST /api/qdrant/delete` |
 | データ準備（共通） | `confirmDataIntervention` / `fetchDataJobStatus` | `POST /api/data/confirm/{job_id}` / `GET /api/data/result/{job_id}` |
+| つなぎ直しの存在確認（Support / Review） | `fetchJobStatus` | `GET /api/{support\|review}/result/{job_id}` |
 
 > ⚠️ **バックエンドの API スキーマを変えたら `src/types.ts` も必ず追随させる。**
 > Python 側が全部緑でも型エラー 1 個でマージは止まる（CLAUDE.md §4）。
@@ -516,14 +517,16 @@ result の型が違うため**無理にジェネリック化しない**方針で
 | 失われるもの | 補うモジュール | 保持するもの |
 |---|---|---|
 | フォームの入力（`useState`） | `state/formMemory.ts` | `QueryForm` / `ReviewForm` の入力（**モデルは含まない** — ヘッダー側が持つ） |
-| 実行中ジョブの `job_id` | `state/activeJobs.ts` | データ準備ジョブの `job_id`。再マウント時に SSE を購読し直し、承認待ちを見失わない |
+| 実行中ジョブの `job_id` | `state/activeJobs.ts` | GRACE-Support（基本版・業界版）・GRACE-Review・データ準備ジョブの `job_id`（Review は文書も）。再マウント・再読み込みのときに SSE を購読し直し、承認待ちを見失わない |
 | モデルの選択 | `App` の state（`headerModel.ts`） | スロットごとの選択。`App` はアンマウントされない |
 
-### 7.4 ブラウザストレージは使わない
+### 7.4 ブラウザストレージ
 
-`formMemory` / `activeJobs` はどちらも**メモリ上のみ**で、`localStorage` / `sessionStorage` にはしない
-（起動直後は既定値から始まるほうが分かりやすい／サーバ再起動で消えたジョブを復元しようとしない）。
+`formMemory` は**メモリ上のみ**で、`localStorage` / `sessionStorage` にはしない（起動直後は既定値から始まるほうが分かりやすい）。
 ページをリロードすれば初期状態に戻る。
+
+`activeJobs` だけは 2026-12-21 から **`sessionStorage`**（ブラウザのタブごと。閉じると消える）に置く。ジョブを backend が保存するようになり
+（[`job_store.md`](../../backend/app/core/docs/job_store.md)）、サーバーを再起動しても同じ `job_id` で引けるため。書けないときはメモリだけで覚える。
 
 ### 7.5 所要時間
 
@@ -542,10 +545,10 @@ result の型が違うため**無理にジェネリック化しない**方針で
 | 文書 | 対象 | 実装行数 | 版 | 重要度 |
 |---|---|---:|---|:--:|
 | `App.md` | `App.tsx` — タブ切替・パネルの振り分け・ヘッダーのモデル選択 | 174 | 1.8 | ★★ |
-| `SupportPanel.md` | `components/SupportPanel.tsx` — 基本版 / GRACE-Support 共用 | 192 | 1.9 | ★★★ |
-| `ReviewPanel.md` | `components/ReviewPanel.tsx` — GRACE-Review 本体 | 224 | 1.10 | ★★★ |
+| `SupportPanel.md` | `components/SupportPanel.tsx` — 基本版 / GRACE-Support 共用 | 228 | 1.10 | ★★★ |
+| `ReviewPanel.md` | `components/ReviewPanel.tsx` — GRACE-Review 本体 | 266 | 1.11 | ★★★ |
 | `DataPanel.md` | `components/DataPanel.tsx` — データ管理タブの枠（サブタブ） | 111 | 1.6 | ★★ |
-| `DataJobPanel.md` | `components/DataJobPanel.tsx` — チャンキング / Q/A 作成 / 登録ジョブ | 739 | 1.12 | ★★★ |
+| `DataJobPanel.md` | `components/DataJobPanel.tsx` — チャンキング / Q/A 作成 / 登録ジョブ | 739 | 1.13 | ★★★ |
 | `CollectionPanel.md` | `components/CollectionPanel.tsx` — コレクション管理 | 413 | 1.6 | ★★ |
 
 ### 8.2 入力・モーダル
@@ -587,7 +590,7 @@ result の型が違うため**無理にジェネリック化しない**方針で
 | 文書 | 対象 | 版 |
 |---|---|---|
 | [`state/*.md`](state/)（23 本） | `src/state/*.ts`（§10 の全モジュール） | 1.0 |
-| [`api/client.md`](api/client.md) | `src/api/client.ts` — backend との通信の全関数・SSE の張り直し | 1.0 |
+| [`api/client.md`](api/client.md) | `src/api/client.ts` — backend との通信の全関数・SSE の張り直し | 1.1 |
 | [`markdown/parseMarkdown.md`](markdown/parseMarkdown.md) | `src/markdown/parseMarkdown.ts` — 回答本文の Markdown パーサ（描画は `Markdown.md`） | 1.0 |
 
 ---
@@ -627,7 +630,7 @@ result の型が違うため**無理にジェネリック化しない**方針で
 | **モデル選択** | `headerModel.ts` | 126 | ヘッダーのモデルセレクタ（タブごとのスロット・`chunking_model` / `qa_model` を既定に使う・論理層の注記） |
 | | `modelLabel.ts` | 42 | 見出し文字列・**単価つき**選択肢のラベル・Embedding の表示（`embeddingLabel`） |
 | **ストア** | `formMemory.ts` | 123 | タブ切替時の入力退避と復元（モデルは含まない） |
-| | `activeJobs.ts` | 45 | 実行中データジョブの `job_id` 保持（再マウント時の再購読） |
+| | `activeJobs.ts` | 147 | 実行中ジョブの `job_id` 保持（`sessionStorage`。再マウント・再読み込み時の再購読） |
 | **表示用の派生値** | `citations.ts` | 76 | 出典文字列（`[社内]` / `[Web]`）の解析 |
 | | `highlight.ts` | 117 | 原文を非該当テキストと指摘スパンへ分割（XSS 回避のためデータだけ作る）。原文ペインの見出し（`documentViewHeading`） |
 | | `staleResult.ts` | 28 | GRACE-Review の結果が入力欄の文書のものか（例文ボタンで差し替えて未実行なら古い） |
@@ -653,11 +656,11 @@ result の型が違うため**無理にジェネリック化しない**方針で
 
 ## 11. テスト件数（実測）
 
-**2026-10-12 に `cd frontend && npx vitest run` を実行した実測値（2026-10-08 から変化なし）。記憶で書かないこと。**
+**2026-12-21 に `cd frontend && npx vitest run` を実行した実測値（`activeJobs.test.ts` が 8 → 16 件）。記憶で書かないこと。**
 
 ```
 Test Files  26 passed (26)
-     Tests  346 passed (346)
+     Tests  354 passed (354)
 ```
 
 | テストファイル | 件数 |
@@ -682,7 +685,7 @@ Test Files  26 passed (26)
 | `state/submitKey.test.ts` | 10 |
 | `state/timelineAnnounce.test.ts` | 9 |
 | `state/selectionKeys.test.ts` | 9 |
-| `state/activeJobs.test.ts` | 8 |
+| `state/activeJobs.test.ts` | 16 |
 | `state/streamWatch.test.ts` | 8 |
 | `api/client.test.ts` | 6 |
 | `state/jobReducer.test.ts` | 7 |
@@ -794,3 +797,4 @@ rm docs/state/_ex.ts
 | 3.10 | 2026-10-14 | 番号なしの「概要」を新設し、主な責務（6）・各責務対応のモジュール（1 対 1）・3 層のアーキテクチャ構成図を置いた（a_cross_doc_md_format.md §1.2 の共通骨格。既存の §1〜§14 の番号は変えていない） |
 | 3.11 | 2026-12-20 | 怪しい文の警告の表示に追随（`AnswerCard.md` 1.5・`ReviewPanel.md` 1.10） |
 | 3.12 | 2026-12-21 | `AnswerCard` の業界のナレッジが無いときの警告（`scope_warning`）に追随（行数・Ver） |
+| 3.13 | 2026-12-21 | ジョブの保存にあわせ、`activeJobs` の置き場所が `sessionStorage` になったこと（§7.4）、GRACE-Support / GRACE-Review もつなぎ直すこと、`fetchJobStatus` を足したこと、行数・Ver・テスト件数（354 件）を追随させた |

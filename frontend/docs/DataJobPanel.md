@@ -1,6 +1,6 @@
 # DataJobPanel.tsx - チャンキング / Qdrant 登録の実行パネル ドキュメント
 
-**Version 1.12** | 最終更新: 2026-10-12
+**Version 1.13** | 最終更新: 2026-12-21
 
 ---
 
@@ -337,7 +337,7 @@ void fetchDataJobStatus(remembered)
 | なぜ再購読だけで復元できるのか | `Job.stream_events()` は**常に index 0 からリプレイする**（`backend/app/core/jobs.py`）。購読し直せばステップもログも承認待ちも戻る |
 | なぜ React の state ではないのか | 覚えたいのは「アンマウントされても消えない」情報なので、state では目的を果たせない |
 | **なぜ SSE の前に存在確認するのか** | 完了ジョブは 50 件で GC される（`MAX_FINISHED_JOBS`）。消えた `job_id` に `EventSource` でつなぐと `onerror` が発火し、**「切断されました」という誤ったエラー**になる。先に `GET /api/data/result/{job_id}` を叩き、404 なら黙って忘れる |
-| なぜ `sessionStorage` にしないのか | 復元先のジョブがサーバ再起動で消えている可能性があり、かえって不整合を招く |
+| なぜ `sessionStorage` に置くのか（2026-12-21〜） | ページを再読み込みしても戻れるようにするため。以前はサーバー再起動でジョブが消え、かえって不整合を招くのでメモリだけにしていた。いまはジョブをサーバー側で保存するので（`backend/app/core/job_store.py`）、再起動のあとも同じ `job_id` で引ける。再起動の時点で実行中だったジョブは「中断」として終わっている（データ準備は続きから走らせない） |
 
 > 完了後も記憶を残すのは意図的。タブを離れて戻ったときに**結果カードが見える**。
 
@@ -603,3 +603,4 @@ LLM 用途（Anthropic Claude）とは別系統なので、画面から切り替
 | 1.10 | 2026-10-08 | 「Q/A 生成のモデル既定」の表の `qa` を実装（`QaGenerationRequest.model`）どおり `claude-sonnet-5` → `claude-sonnet-5-5` へ是正 |
 | 1.11 | 2026-10-09 | Q/A 生成フォームから「1 回の生成で渡すチャンク数」（`batchChunks`）を削除。`QAPipeline` は同期でも Celery でもチャンク 1 件 = LLM 呼び出し 1 回で、この値を一度も使っていなかった（API の `batch_chunks` も同時に削除）。`useState` は 21 → 20。「並列タスク数」のラベルを「並列タスク数（ワーカーの -c）」とし、実際の並列数はワーカー起動時の `-c` で決まる旨の注記を足した |
 | 1.12 | 2026-10-12 | テスト件数を 2026-10-12 の `npx vitest run` の実測へ更新（`dataParams` 34 → 35）。§5.2 に SSE の張り直し（2026-10-08 に移植した `subscribeStream` の挙動）の注記を追加 |
+| 1.13 | 2026-12-21 | `activeJobs` の置き場所が `sessionStorage` になったのに追随し、§ の論点「なぜ `sessionStorage` にしないのか」を書き直した（ジョブをサーバー側で保存するようになったため。[`job_store.md`](../../backend/app/core/docs/job_store.md)） |

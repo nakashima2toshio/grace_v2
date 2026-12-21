@@ -1,6 +1,6 @@
 # core/jobs.py - ジョブ管理（インメモリ）ドキュメント
 
-**Version 1.11** | 最終更新: 2026-10-14
+**Version 1.12** | 最終更新: 2026-12-21
 
 > **本書の位置づけ**: `backend/app/core/jobs.py`（ジョブ管理・runner 注入・イベント蓄積）の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -37,7 +37,8 @@
 呼び、進捗イベントを蓄積する。SSE 購読者はイベント列を先頭から追いかけるため、再接続・
 途中購読でも全イベントをリプレイできる。
 
-ローカル開発用のシングルプロセス前提で、永続化はしない。完了ジョブは `MAX_FINISHED_JOBS`
+ローカル開発用のシングルプロセス前提。`JobManager(store=JobStore(...))` にすると、ジョブの記録・進捗・結果を SQLite に保存し、
+再起動のあとも読める（2026-12-21〜。詳細は [`job_store.md`](job_store.md)。シングルトン `job_manager` は `GRACE_JOB_DB` の場所に保存する）。完了ジョブは `MAX_FINISHED_JOBS`
 上限で古い順に破棄する。HITL CONFIRM は `InterventionBridge` を介して非同期に解決する。
 
 ### runner 注入方式（v1.1）
@@ -69,6 +70,7 @@ runner(params, emit, confirm) -> Optional[Dict[str, Any]]
 - 最終結果・状態の保持（running / completed / failed）
 - HITL CONFIRM 応答の注入（`JobManager.confirm` → `InterventionBridge.resolve`）
 - 完了ジョブの GC（`MAX_FINISHED_JOBS` 超過分を破棄）
+- 保存と再開（保存先への書き込み・再起動の後始末・GRACE-Support ⑥ の承認待ちを置いて 1 回だけ閉じる）
 
 ### 各責務対応のモジュール
 
@@ -80,6 +82,7 @@ runner(params, emit, confirm) -> Optional[Dict[str, Any]]
 | 4 | HITL 応答注入 | `core/intervention_bridge.py` | `InterventionBridge.resolve` |
 | 5 | Support のコア実行 | `core/support_agent.py` | `run_support_agent_core` |
 | 6 | Review のコア実行 | `core/review_agent.py` | `run_review_agent_core` |
+| 7 | 保存と再開 | `core/job_store.py`（`JobStore`）＋ `JobManager.recover` / `_park` / `_take_parked` | [`job_store.md`](job_store.md) |
 
 ### 主要機能一覧
 
@@ -96,7 +99,8 @@ runner(params, emit, confirm) -> Optional[Dict[str, Any]]
 | `JobManager` | ジョブの生成・参照・HITL 注入 |
 | `JobManager.start()` | ジョブを起動 |
 | `JobManager.get()` | ジョブを参照 |
-| `JobManager.confirm()` | HITL 応答を注入 |
+| `JobManager.confirm()` | HITL 応答を注入（⑥ の承認待ちは取り出せた 1 回だけ再開） |
+| `JobManager.recover()` | 起動時に 1 回。実行中のまま止まったジョブを中断にし、⑥ の承認待ちの見張りを付け直す |
 | `job_manager` | アプリ全体で共有するシングルトン |
 
 ---
@@ -247,11 +251,13 @@ style MANAGER fill:#1a1a1a,stroke:#fff,color:#fff
 
 | メソッド | 概要 |
 |---------|------|
-| `__init__()` | ジョブ辞書とロックを初期化 |
-| `start(params, runner, kind)` | ジョブを起動（runner 省略時は型から解決） |
-| `get(job_id)` | ジョブを参照 |
-| `confirm(job_id, intervention_id, approve)` | HITL 応答を注入 |
-| `_run(job)` | ワーカー本体（runner 実行） |
+| `__init__(store=None)` | ジョブ辞書・ロック・承認待ち（`_parked`）を初期化し、保存先を持つ |
+| `start(params, runner, kind)` | ジョブを起動（runner 省略時は型から解決）。保存先があれば書く |
+| `get(job_id)` | ジョブを参照。メモリに無ければ保存から組み立てる |
+| `confirm(job_id, intervention_id, approve, selected_option)` | HITL 応答を注入。bridge に無ければ ⑥ の承認待ちを取り出して再開 |
+| `recover()` | 起動時の後始末（`RecoverSummary` を返す） |
+| `_run(job)` | ワーカー本体（runner 実行。`DeferredAction` なら `_park`） |
+| `_park(job, payload)` / `_take_parked()` / `_resume()` / `_arm_timer()` / `_expire()` | ⑥ の承認待ち（[`job_store.md`](job_store.md) §4.5） |
 | `_gc_finished_locked()` | 完了ジョブの GC |
 
 #### モジュール関数
@@ -260,7 +266,7 @@ style MANAGER fill:#1a1a1a,stroke:#fff,color:#fff
 |---------|------|
 | `register_runner(params_type, runner, kind)` | params の型に対する既定 runner を登録 |
 | `_resolve_runner(params)` | params の型から runner を解決（未登録は TypeError） |
-| `_support_runner(params, emit, confirm)` | `JobParams` → `run_support_agent_core` |
+| `_support_runner(params, emit, confirm)` | `JobParams` → `run_support_agent_core`。⑥ で承認が要るときは `DeferredAction` を返す |
 
 ### 3.2 関数一覧
 
@@ -568,30 +574,31 @@ if job.done: ...
 
 ### 4.4 JobManager クラス
 
-ジョブの生成・参照・HITL 応答の注入を担う（インメモリ・スレッドセーフ）。
+ジョブの生成・参照・HITL 応答の注入を担う（スレッドセーフ）。
 
 #### コンストラクタ: `__init__`
 
-**概要**: ジョブ辞書とロックを初期化する。
+**概要**: ジョブ辞書・ロック・⑥ の承認待ちを初期化し、保存先を持つ。
 
 ```python
-JobManager()
+JobManager(store: Optional[JobStore] = None)
 ```
 
 | 項目 | 内容 |
 |------|------|
-| **Input** | なし |
-| **Process** | `self._jobs = {}`, `self._lock = threading.Lock()` |
+| **Input** | `store`: 保存先。None ならメモリだけ（再起動で消える） |
+| **Process** | `self._jobs = {}`, `self._lock = threading.Lock()`, `self.store = store`, `self._parked = {}` |
 | **Output** | `JobManager` インスタンス |
 
 **戻り値例**:
 ```python
-# 内部状態: _jobs={}, _lock=<Lock>
+# 内部状態: _jobs={}, _lock=<Lock>, store=<JobStore> または None, _parked={}
 ```
 
 ```python
 # 使用例
-job_manager = JobManager()  # モジュール末尾でシングルトン化
+job_manager = JobManager(store=JobStore.from_env())  # モジュール末尾でシングルトン化
+test_manager = JobManager()                          # 保存しない（テスト）
 ```
 
 #### メソッド: `start`
@@ -657,7 +664,7 @@ def get(self, job_id: str) -> Optional[Job]
 | 項目 | 内容 |
 |------|------|
 | **Input** | `job_id` |
-| **Process** | ロック下で `_jobs.get(job_id)` |
+| **Process** | ロック下で `_jobs.get(job_id)`。無く、保存先があれば `store.load(job_id)` → `Job.from_stored()` で組み立てて `_jobs` に置く（以後は同じものを返す） |
 | **Output** | `Optional[Job]` |
 
 **戻り値例**:
@@ -675,7 +682,8 @@ job = job_manager.get(job_id)
 **概要**: HITL 応答を注入する。戻り値は resolved / not_found / not_waiting。
 
 ```python
-def confirm(self, job_id: str, intervention_id: str, approve: bool) -> str
+def confirm(self, job_id: str, intervention_id: str, approve: bool,
+            selected_option: Optional[str] = None) -> str
 ```
 
 | パラメータ | 型 | デフォルト | 説明 |
@@ -687,7 +695,7 @@ def confirm(self, job_id: str, intervention_id: str, approve: bool) -> str
 | 項目 | 内容 |
 |------|------|
 | **Input** | `job_id`, `intervention_id`, `approve` |
-| **Process** | 1. `get(job_id)`、無ければ `not_found`<br>2. `bridge.resolve(intervention_id, approve)` 失敗なら `not_waiting`<br>3. 成功で `resolved` |
+| **Process** | 1. `get(job_id)`、無ければ `not_found`<br>2. `bridge.resolve(...)` が成功すれば `resolved`<br>3. 失敗なら ⑥ の承認待ちを `_take_parked()` で取り出す。取れたら新しいスレッドで `resume_support_action()` を走らせて `resolved`、取れなければ `not_waiting`（2 回目の承認・期限切れのあと） |
 | **Output** | `str`: "resolved" / "not_found" / "not_waiting" |
 
 **戻り値例**:
@@ -712,7 +720,8 @@ MAX_FINISHED_JOBS = 50
 
 | 定数名 | 値 | 説明 |
 |-------|----|------|
-| `MAX_FINISHED_JOBS` | 50 | メモリに保持する完了ジョブ数の上限。超えた分は `finished_at` の古い順に破棄 |
+| `MAX_FINISHED_JOBS` | 50 | メモリと保存の両方で保持する完了ジョブ数の上限。超えた分は `finished_at` の古い順に破棄 |
+| `INTERRUPTED_MESSAGE` | 「❌ サーバーが再起動したため、この実行は中断しました。もう一度実行してください。」 | `recover()` が、実行中のまま止まっていたジョブの最後に足すイベントの文 |
 
 ---
 
@@ -749,7 +758,8 @@ print(j.status, j.result)
 ```python
 # 公開シンボル（明示的 __all__ はなし）
 JobParams, Job, SupportJob, JobManager, JobRunner,
-register_runner, done_event, job_manager, MAX_FINISHED_JOBS
+register_runner, done_event, job_manager, MAX_FINISHED_JOBS,
+RecoverSummary, INTERRUPTED_MESSAGE
 ```
 
 `SupportJob` は `Job` の後方互換エイリアス（`SupportJob is Job`）。既存の
@@ -773,6 +783,7 @@ register_runner, done_event, job_manager, MAX_FINISHED_JOBS
 | 1.9 | 2026-10-12 | backend/docs/ の横断文書の廃止（2026-10-12）に追随し、参照先を backend/app/docs/README_app.md・backend/app/api/docs/README_api.md・backend/app/core/docs/core_process_flow.md などへ付け替えた |
 | 1.10 | 2026-10-14 | 索引の改名（frontend/docs/README.md → README_frontend.md、README_api.md → README_backend_api.md、README_core.md → README_backend_core.md）に合わせて参照を付け替えた |
 | 1.11 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
+| 1.12 | 2026-12-21 | ジョブの保存と再開を追記した（`JobManager(store=...)`・`get()` は保存からも読む・`recover()`・`RecoverSummary`・`INTERRUPTED_MESSAGE`・`Job.from_stored()`・⑥ の承認待ちを `DeferredAction` で受けて置く `_park` / `_take_parked` / `_resume`）。詳細は [`job_store.md`](job_store.md) |
 
 ---
 
