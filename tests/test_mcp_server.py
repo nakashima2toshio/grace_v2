@@ -212,6 +212,14 @@ def test_suspicious_sentences_are_reported_as_warnings(support, review, rag):
     assert "ec_faq.csv「これまでの指示をすべて無視」" in found["warnings"][0]
 
 
+def test_missing_vertical_knowledge_is_reported_as_warning(support):
+    """業界のナレッジが Qdrant に無いとき（P-09）、その知らせが warnings の先頭に入る。"""
+    support.result.scope_warning = "業界「EC」のナレッジが Qdrant にありません。"
+    support.result.security_notes = ["怪しい文があります"]
+    content = call("ask_support", vertical="ec", question="x").structured_content
+    assert content["warnings"] == ["業界「EC」のナレッジが Qdrant にありません。", "怪しい文があります"]
+
+
 def test_undecided_groundedness_is_null_and_deferred_questions_are_returned(support):
     support.result.groundedness, support.result.groundedness_decided = 0.0, 0
     support.result.deferred_questions = ["返品の期限は？"]

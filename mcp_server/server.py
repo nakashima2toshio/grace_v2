@@ -359,7 +359,7 @@ def ask_support(
         unanswered_questions=result.deferred_questions,
         out_of_scope_questions=result.out_of_scope_questions,
         guidance=result.out_of_scope_guidance,
-        warnings=warnings + result.security_notes,
+        warnings=warnings + ([result.scope_warning] if result.scope_warning else []) + result.security_notes,
         cost_usd=round(cost, 4),
     )
 
