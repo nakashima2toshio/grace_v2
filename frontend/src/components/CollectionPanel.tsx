@@ -16,6 +16,7 @@ import {
   fetchQdrantHealth,
   startDelete,
   subscribeStream,
+  type StreamSubscription,
 } from '../api/client';
 import { forgetJob, recallJob, rememberJob } from '../state/activeJobs';
 import { dataReducer, initialDataState, stepIdsFor, stepLabelsFor } from '../state/dataReducer';
@@ -45,7 +46,7 @@ export function CollectionPanel() {
   // 開始・完了時刻。完了の記録は phase の決着を見て自動で入る（useJobTiming）。
   const [timing, beginTiming] = useJobTiming(state.phase);
   const [confirming, setConfirming] = useState(false);
-  const unsubscribeRef = useRef<(() => void) | null>(null);
+  const unsubscribeRef = useRef<StreamSubscription | null>(null);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -169,6 +170,7 @@ export function CollectionPanel() {
       try {
         await confirmDataIntervention(state.jobId, state.intervention.intervention_id, approve);
         dispatch({ type: 'confirm_sent' });
+        unsubscribeRef.current?.refresh();   // 切断に気づいていなくても、結果をすぐ受け取る
       } catch (error) {
         dispatch({
           type: 'failed',

@@ -1,6 +1,6 @@
 # DataJobPanel.tsx - チャンキング / Qdrant 登録の実行パネル ドキュメント
 
-**Version 1.13** | 最終更新: 2026-12-21
+**Version 1.14** | 最終更新: 2026-12-22
 
 ---
 
@@ -393,7 +393,7 @@ const selectFile = (path: string) => {
 | `startQaGeneration` | POST | `/api/qa/generate` | Q/A 生成ジョブの起動 |
 | `startRegister` | POST | `/api/qdrant/register` | 登録ジョブの起動 |
 | `subscribeStream` | GET(SSE) | `/api/data/stream/{job_id}` | 進捗の購読（`kind='data'`） |
-| `confirmDataIntervention` | POST | `/api/data/confirm/{job_id}` | HITL 応答 |
+| `confirmDataIntervention` | POST | `/api/data/confirm/{job_id}` | HITL 応答。送ったら `unsubscribeRef.current?.refresh()` でつなぎ直す |
 
 ### 5.2 SSE イベント種別
 
@@ -604,3 +604,4 @@ LLM 用途（Anthropic Claude）とは別系統なので、画面から切り替
 | 1.11 | 2026-10-09 | Q/A 生成フォームから「1 回の生成で渡すチャンク数」（`batchChunks`）を削除。`QAPipeline` は同期でも Celery でもチャンク 1 件 = LLM 呼び出し 1 回で、この値を一度も使っていなかった（API の `batch_chunks` も同時に削除）。`useState` は 21 → 20。「並列タスク数」のラベルを「並列タスク数（ワーカーの -c）」とし、実際の並列数はワーカー起動時の `-c` で決まる旨の注記を足した |
 | 1.12 | 2026-10-12 | テスト件数を 2026-10-12 の `npx vitest run` の実測へ更新（`dataParams` 34 → 35）。§5.2 に SSE の張り直し（2026-10-08 に移植した `subscribeStream` の挙動）の注記を追加 |
 | 1.13 | 2026-12-21 | `activeJobs` の置き場所が `sessionStorage` になったのに追随し、§ の論点「なぜ `sessionStorage` にしないのか」を書き直した（ジョブをサーバー側で保存するようになったため。[`job_store.md`](../../backend/app/core/docs/job_store.md)） |
+| 1.14 | 2026-12-22 | 承認・拒否を送った直後に、購読をつなぎ直すようにした（`StreamSubscription.refresh()`。承認待ちのあいだに backend が再起動すると切断が画面へ伝わらず、結果が出るまで約 40 秒「実行中…」のままだった。[`api/client.md`](api/client.md) §3.2） |

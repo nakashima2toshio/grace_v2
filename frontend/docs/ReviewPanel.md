@@ -1,6 +1,6 @@
 # ReviewPanel.tsx - 文書 → 指摘 パネル ドキュメント
 
-**Version 1.11** | 最終更新: 2026-12-21
+**Version 1.12** | 最終更新: 2026-12-22
 
 ---
 
@@ -24,7 +24,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| ファイル | `frontend/src/components/ReviewPanel.tsx`（219 行） |
+| ファイル | `frontend/src/components/ReviewPanel.tsx`（268 行） |
 | 種別 | **コンテナコンポーネント**（reducer・副作用・API 呼び出しを束ねる） |
 | 親 | `App.tsx`（`tab === 'review'` のとき） |
 | 子 | `ReviewForm` / `ReviewTimeline` / `DocumentView` / `FindingList`（`FindingSummaryBar`）/ `ConfirmModal` / `MetaErrorBanner` / `JobClock` |
@@ -70,7 +70,7 @@ GRACE-Review（**文書 → 指摘**）のタブ本体。
 | ジョブ起動 | `submit(params)` | `startReview()` → `rememberJob('review', id, 文書)` → `dispatch('started')` → `subscribe()`（`subscribeStream(..., 'review')`） |
 | つなぎ直し | マウント時の `useEffect` | `recallJob()` → `fetchJobStatus(id, 'review')` → `recallJobContext()` の文書で `dispatch('started')` → `subscribe()`。404 なら `forgetJob()` |
 | 多重購読の防止 | `unsubscribeRef.current?.()` | **新しい送信の直前**に前回の購読を切る |
-| HITL 応答 | `respond(approve)` | `confirmReviewIntervention()` → `dispatch('confirm_sent')` |
+| HITL 応答 | `respond(approve)` | `confirmReviewIntervention()` → `dispatch('confirm_sent')` → `unsubscribeRef.current?.refresh()`（結果をすぐ受け取るため、つなぎ直す） |
 | 指摘の選択 | `select(findingId)` | `dispatch('select_finding')`。左右ペインで共有 |
 | メタ取得失敗の可視化 | `metaErrorMessage()` + `MetaErrorBanner` | **握りつぶさない**。`onRetry` で再取得 |
 | 所要時間の表示 | `useJobTiming(state.phase)` | 開始は押下時、完了は phase の決着で自動記録 |
@@ -216,7 +216,7 @@ export function ReviewPanel({
 | `confirming` | `boolean` | `false` | `respond()` の前後 | 承認送信中 |
 | `draftDocument` | `string \| null` | `null` | `ReviewForm` の `onDocumentChange` | いま入力欄にある文書。`isResultStale` に渡す（`null` = まだ受け取っていない） |
 | `timing` | `JobTiming` | `EMPTY_TIMING` | `beginTiming()` / `observeTiming()` | `useJobTiming(state.phase)` が返す |
-| `unsubscribeRef` | `useRef<(() => void) \| null>` | `null` | 購読開始時 | SSE 解除関数（**再レンダリングで消えないよう ref**） |
+| `unsubscribeRef` | `useRef<StreamSubscription \| null>` | `null` | 購読開始時 | SSE 解除関数（**再レンダリングで消えないよう ref**） |
 
 ### 3.2 reducer state（`useReducer(reviewReducer, initialReviewState)`）
 
@@ -436,6 +436,7 @@ sequenceDiagram
     P->>C: confirmReviewIntervention(jobId, interventionId, true)
     C->>B: POST /api/review/confirm/{job_id}
     P->>P: dispatch('confirm_sent')
+    P->>C: refresh()（つなぎ直す。渡し済みの分は seq で読み飛ばす）
     B-->>C: data: {type:"result"} → data: {type:"done"}
     C->>C: source.close()
     C-->>P: dispatch('event') → phase='completed'
@@ -571,7 +572,7 @@ class S,V,R,Go,Err,Fail,Stream,I,M,D,Sel default
 | `src/state/highlight.test.ts` | 原文ハイライトの算出 | 18 |
 | `src/state/citations.test.ts` | 出典の派生値 | 13 |
 | `src/state/elapsed.test.ts` / `serverTiming.test.ts` | 所要時間・サーバ時刻 | 22 / 16 |
-| `src/api/client.test.ts` | SSE の張り直し（[`api/client.md`](api/client.md)） | 6 |
+| `src/api/client.test.ts` | SSE の張り直し（[`api/client.md`](api/client.md)） | 9 |
 
 `tests/test_review_api.py` ほか Review 系の pytest が呼び先の API を押さえる
 （`uv run pytest tests`）。
@@ -605,3 +606,4 @@ class S,V,R,Go,Err,Fail,Stream,I,M,D,Sel default
 | 1.9 | 2026-12-17 | 打ち切りの警告に「費用の上限」を足した（LLM 代の上限でも打ち切るようになったため） |
 | 1.10 | 2026-12-20 | `security_notes` の警告の表示を追加 |
 | 1.11 | 2026-12-21 | タブ切替・ページの再読み込みのあとに、実行中・完了したジョブへつなぎ直すようにした（起動したら `rememberJob('review', id, {document, documentTitle})`、マウント時に `recallJob` → `fetchJobStatus` → 覚えた文書で `dispatch('started')` → 再購読。404 なら `forgetJob`）。購読を `subscribe()` に切り出した。[`job_store.md`](../../backend/app/core/docs/job_store.md) |
+| 1.12 | 2026-12-22 | 承認・拒否を送った直後に、購読をつなぎ直すようにした（`StreamSubscription.refresh()`。承認待ちのあいだに backend が再起動すると切断が画面へ伝わらず、結果が出るまで約 40 秒「実行中…」のままだった。[`api/client.md`](api/client.md) §3.2） |
