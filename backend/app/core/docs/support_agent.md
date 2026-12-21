@@ -1,6 +1,6 @@
 # core/support_agent.py - GRACE-Support コアサービス ドキュメント
 
-**Version 1.18** | 最終更新: 2026-12-21
+**Version 1.19** | 最終更新: 2026-12-21
 
 > **本書の位置づけ**: `backend/app/core/support_agent.py`（GRACE-Support のコアパイプライン（`run_support_agent_core`））の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -54,6 +54,7 @@ LLM は Anthropic Claude、Embedding は Gemini（検索）。挙動は
 - HITL CONFIRM の解決（Web=InterventionBridge 承認待ち。`AUTO_PROCEED` はテスト用）
 - 副作用アクションの本人確認 → CONFIRM → バックエンド実行の統括
 - KPI 計測用メタデータ（強制エスカレ・本人確認・情報なし検知・Web再利用）の付与
+- ⑥ の承認待ちを保存して終わり、あとで ⑥ だけを閉じる（ジョブの runner が `defer_action` を渡したときだけ）
 
 ### 各責務対応のモジュール
 
@@ -66,6 +67,7 @@ LLM は Anthropic Claude、Embedding は Gemini（検索）。挙動は
 | 7 | 検証用の出典本文集約 | `core/gates.py` | `_collect_source_texts` / `_web_source_texts`（P-01） |
 | 5 | HITL 承認の解決 | `core/intervention_bridge.py` | Web の `resolver` を `confirm` に渡す |
 | 6 | Plan/Execute/検証/アクション | `grace` / `support_actions.py` | planner/executor/verifier/backend |
+| 8 | ⑥ の承認待ちの保存と再開 | `support_agent.py`（`DeferredAction` / `resume_support_action`）＋ `jobs.py` | [`job_store.md`](job_store.md) §4.5 |
 
 ### 主要機能一覧
 
@@ -77,6 +79,8 @@ LLM は Anthropic Claude、Embedding は Gemini（検索）。挙動は
 | `result_to_dict()` | `SupportResult` を JSON 化可能な dict へ変換 |
 | `run_support_agent_core()` | コアパイプライン本体（イベント発行型） |
 | `_perform_action()` | 本人確認 → HITL CONFIRM → バックエンド実行 |
+| `DeferredAction` | ⑥ の承認を待たずに保存して終わるときの runner の戻り値 |
+| `resume_support_action()` | 保存した ⑥ の承認待ちを、承認・拒否・期限切れに応じて閉じる（AI は呼ばない） |
 | `AUTO_PROCEED` | 無条件承認レスポンス（テスト用。Web では使用禁止） |
 | `STEP_IDS` | パイプラインのステップ ID 一覧（UI タイムライン対応） |
 
@@ -238,7 +242,8 @@ class QuestionCluster:
 
 | 関数名 | 概要 |
 |-------|------|
-| `_perform_action(action, handler, backend, identity_verifier, identity, emit_log)` | 本人確認 → HITL CONFIRM → バックエンド実行 |
+| `_perform_action(action, handler, backend, identity_verifier, identity, emit_log, defer)` | 本人確認 → HITL CONFIRM → バックエンド実行（`defer` があれば承認を待たずに返す） |
+| `resume_support_action(payload, decision, emit, intervention_id)` | 保存した ⑥ の承認待ちを閉じる（§4.5） |
 
 #### パイプライン
 
@@ -513,6 +518,7 @@ def run_support_agent_core(
     identity: Optional[Dict[str, str]] = None,
     emit: Optional[EmitFn] = None,
     confirm: Optional[ConfirmFn] = None,
+    defer_action: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> Optional[SupportResult]
 ```
 
@@ -527,11 +533,12 @@ def run_support_agent_core(
 | `identity` | Optional[Dict[str, str]] | None | 本人確認用の識別子 |
 | `emit` | Optional[EmitFn] | None | 進捗イベントのコールバック（None=通知なし） |
 | `confirm` | Optional[ConfirmFn] | None | HITL 解決コールバック（None=無条件承認。テスト・スクリプト用） |
+| `defer_action` | Optional[Callable[[Dict], None]] | None | ⑥ の承認待ちを保存して終わるときの受け取り先。渡すのはジョブの runner（`jobs._support_runner`）だけ。渡すと ⑥ で承認が要るとき待たずに残りを終え、`result` イベントの代わりに `defer_action(payload)` を呼ぶ（⑥ の finished も出さない。§4.5） |
 
 | 項目 | 内容 |
 |------|------|
 | **Input** | `query`, `verbose`, `use_web`, `do_action`, `dry_run`, `vertical`, `identity`, `emit`, `confirm` |
-| **Process** | 1. `ANTHROPIC_API_KEY` チェック（未設定なら error イベント→None）<br>2. **`config = copy.deepcopy(get_config())`（P-08・リクエスト単位の設定分離）**、planner/executor/verifier/handler を生成、意図分類・情報なし判定をメモ化配線<br>3. 0-(A) `refine_question()` で話題・観点に整理（失敗したら元の文のまま）→ 担当範囲で分ける → 範囲内の話題が 2 つ以上なら HITL で選択（拒否・タイムアウトは元の文のまま 1 問）<br>4. S1 業界プロファイル適用（検索スコープ・方針・Web優先ドメインを config へ注入。§4.4.1）<br>5. ①Plan（`create_plan_for_topic(adopted_topic)`）→ ②Execute（Web 検索とその理由を `web_searches` で受け取る）<br>6. ③Groundedness（**出典本文を渡す**・P-01） → ④回答ゲート＋強制エスカレ（エスカレ語は**原文**で照合）＋④救済<br>7. ⑤Web フォールバック（escalate かつ非強制時。採用した話題の観点ごとの `web_query` で検索。重複時は再検証のみ）<br>8. ④'情報なし回答検知（Webのみ出典は強制判定）<br>9. ⑥アクションの決定（アクション語は**原文**で照合）→本人確認→HITL CONFIRM→アクション実行<br>10. KPI メタ付与→`result` イベント発行 |
+| **Process** | 1. `ANTHROPIC_API_KEY` チェック（未設定なら error イベント→None）<br>2. **`config = copy.deepcopy(get_config())`（P-08・リクエスト単位の設定分離）**、planner/executor/verifier/handler を生成、意図分類・情報なし判定をメモ化配線<br>3. 0-(A) `refine_question()` で話題・観点に整理（失敗したら元の文のまま）→ 担当範囲で分ける → 範囲内の話題が 2 つ以上なら HITL で選択（拒否・タイムアウトは元の文のまま 1 問）<br>4. S1 業界プロファイル適用（検索スコープ・方針・Web優先ドメインを config へ注入。§4.4.1）<br>5. ①Plan（`create_plan_for_topic(adopted_topic)`）→ ②Execute（Web 検索とその理由を `web_searches` で受け取る）<br>6. ③Groundedness（**出典本文を渡す**・P-01） → ④回答ゲート＋強制エスカレ（エスカレ語は**原文**で照合）＋④救済<br>7. ⑤Web フォールバック（escalate かつ非強制時。採用した話題の観点ごとの `web_query` で検索。重複時は再検証のみ）<br>8. ④'情報なし回答検知（Webのみ出典は強制判定）<br>9. ⑥アクションの決定（アクション語は**原文**で照合）→本人確認→HITL CONFIRM→アクション実行（`defer_action` があれば承認を待たずに承認待ちの文を入れる）<br>10. KPI メタ付与→`result` イベント発行（`defer_action` で承認待ちにしたときは発行せず `defer_action(payload)`） |
 | **Output** | `Optional[SupportResult]`: 成功時は結果、APIキー未設定時は `None` |
 
 **戻り値例**:
@@ -624,6 +631,7 @@ def _perform_action(
     identity_verifier=None,
     identity: Optional[Dict[str, str]] = None,
     emit_log: Optional[Callable[[str], None]] = None,
+    defer: Optional[Callable[[ActionDecision], str]] = None,
 ) -> str
 ```
 
@@ -635,11 +643,12 @@ def _perform_action(
 | `identity_verifier` | 任意 | None | 本人確認器（None なら本人確認スキップ） |
 | `identity` | Optional[Dict[str, str]] | None | 提示された識別子 |
 | `emit_log` | Optional[Callable[[str], None]] | None | ログ出力先（None なら print） |
+| `defer` | Optional[Callable[[ActionDecision], str]] | None | 承認が要るとき、待たずに `defer(decision)` を呼んでその戻り値（承認待ちの文）を返す。実行もしない（段階 B） |
 
 | 項目 | 内容 |
 |------|------|
-| **Input** | `action`, `handler`, `backend`, `identity_verifier`, `identity`, `emit_log` |
-| **Process** | 1. 本人確認（未確認なら有人へ引き継ぎメッセージを返す）<br>2. `action.requires_confirmation` かつ `backend.has_side_effects`（属性が無ければ True＝安全側）のときだけ `ActionDecision(CONFIRM)` を `handler.handle()`。dry-run（副作用なし）では承認を省いてログに残す<br>3. 非承認: timeout→エスカレ / それ以外→キャンセル<br>4. 承認（または承認不要）: `backend.execute(action_type, args)` |
+| **Input** | `action`, `handler`, `backend`, `identity_verifier`, `identity`, `emit_log`, `defer` |
+| **Process** | 1. 本人確認（未確認なら有人へ引き継ぎメッセージを返す）<br>2. `action.requires_confirmation` かつ `backend.has_side_effects`（属性が無ければ True＝安全側）のときだけ `ActionDecision(CONFIRM)` を `handler.handle()`（`defer` があれば `handler` を呼ばずに `defer(decision)` を返す）。dry-run（副作用なし）では承認を省いてログに残す<br>3. 非承認: timeout→エスカレ / それ以外→キャンセル<br>4. 承認（または承認不要）: `backend.execute(action_type, args)` |
 | **Output** | `str`: 実行結果／引き継ぎ／タイムアウト／キャンセルのメッセージ |
 
 **戻り値例**:
@@ -653,6 +662,33 @@ msg = _perform_action(action, handler, backend,
                       identity_verifier=verifier, identity={"order_id": "A1"})
 print(msg)
 ```
+
+#### `DeferredAction` / `resume_support_action`（2026-12-21〜）
+
+⑥ の承認を、スレッドを止めて待たずに**保存して終わる**ための 2 つ。ジョブの runner（`jobs._support_runner`）が `run_support_agent_core(defer_action=...)` を呼び、
+承認が要ると `DeferredAction(payload)` を返す。`JobManager` がそれを保存し、承認・拒否・期限切れのどれかが来たときに 1 回だけ `resume_support_action()` を呼ぶ。
+`payload` のキー・IPO・使用例は [`job_store.md`](job_store.md) §8.1（例 2）と §8.5。
+
+```python
+@dataclass
+class DeferredAction:
+    payload: Dict[str, Any]
+
+def resume_support_action(
+    payload: Dict[str, Any],
+    decision: str,                      # "approve" / "reject" / "timeout"
+    emit: Optional[EmitFn] = None,
+    intervention_id: str = "",
+) -> Dict[str, Any]
+```
+
+| decision | 出すイベント | `action_result` |
+|---|---|---|
+| `approve` | `intervention`（resolved・proceed）→ log → ⑥ finished → result | `create_action_backend(dry_run=保存した値).execute(...)` の文 |
+| `reject` | `intervention`（resolved・cancel）→ log → ⑥ finished → result | 「アクション '…' はキャンセルされました」 |
+| `timeout` | `intervention`（timeout）→ log → ⑥ finished → result | 「承認待ちがタイムアウトしたため '…' は実行せず、有人対応へエスカレーションします」 |
+
+文は `_perform_action` と同じにしてある（画面・評価が同じ文を前提にしている）。
 
 ---
 
@@ -738,6 +774,9 @@ SupportEvent
 SupportResult
 result_to_dict
 run_support_agent_core
+DeferredAction
+resume_support_action
+PENDING_ACTION_MESSAGE
 AUTO_PROCEED
 STEP_IDS
 EmitFn        # type alias: Callable[[SupportEvent], None]
@@ -768,6 +807,7 @@ ConfirmFn     # type alias: Callable[[InterventionRequest], InterventionResponse
 | 1.16 | 2026-12-19 | ② の `execute(plan)` から引数 `allow_react` を外し、`executor.react_enabled` が真のとき、行った検索を実行ログに出すようにしたのに追随 |
 | 1.17 | 2026-12-20 | `SupportResult` に `security_notes` / `injection_detected` を追加。登録した文書に AI への命令のような文があれば有人へ回す（`grace/docs/untrusted.md`） |
 | 1.18 | 2026-12-21 | 業界のコレクションが Qdrant に無いときの警告 `scope_warning`（`_scope_warning()`。P-09）を追加 |
+| 1.19 | 2026-12-21 | ⑥ の承認を待たずに保存して終わる経路を追記した（`run_support_agent_core(defer_action=...)`・`_perform_action(defer=...)`・`DeferredAction`・`resume_support_action()`・`PENDING_ACTION_MESSAGE`）。ジョブの runner だけが使う。詳細は [`job_store.md`](job_store.md) §4.5 |
 
 ---
 

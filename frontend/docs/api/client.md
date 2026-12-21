@@ -1,6 +1,6 @@
 # client.ts - backend API クライアント ドキュメント
 
-**Version 1.0** | 最終更新: 2026-10-12
+**Version 1.1** | 最終更新: 2026-12-21
 
 ---
 
@@ -19,7 +19,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| ファイル | `frontend/src/api/client.ts`（369 行） |
+| ファイル | `frontend/src/api/client.ts`（383 行） |
 | 種別 | 純ロジック（API クライアント。`fetch` / `EventSource` を包む） |
 | 利用元 | `App.tsx`（モデル情報）/ `components/SupportPanel.tsx` / `ReviewPanel.tsx` / `DataJobPanel.tsx` / `CollectionPanel.tsx` |
 | 対応バックエンド | `backend/app/api/`（`support.py` / `review.py` / `meta.py` / `qdrant.py` / `data.py`）。Vite の dev サーバが `/api` を `http://127.0.0.1:8000` へ転送する |
@@ -41,7 +41,7 @@ SSE の購読関数 `subscribeStream` は 1 本を共用する。
 |---|---|---|---|
 | 1 | エラーの変換 | `requireOk`（非公開） | `response.ok` でなければ本文（無ければ `statusText`）を入れて投げる。`state/metaFetch.ts` がこの形を読む |
 | 2 | 起動と承認の応答 | `startQuery` / `confirmIntervention` / `startReview` / `confirmReviewIntervention` / `startChunking` / `startQaGeneration` / `startRegister` / `startDelete` / `confirmDataIntervention` | 起動は `{ job_id, stream_url }` を返す。削除は HTTP DELETE ではなく POST（承認を経ずに消える経路を作らない） |
-| 3 | 取得 | `fetchModels` / `fetchModelInfo` / `fetchVerticals` / `fetchRuleSets` / `fetchQdrantHealth` / `fetchCollections` / `fetchCollectionDetail` / `fetchCollectionPoints` / `fetchInputFiles` / `fetchDataJobStatus` | パスの部品は `encodeURIComponent` する |
+| 3 | 取得 | `fetchModels` / `fetchModelInfo` / `fetchVerticals` / `fetchRuleSets` / `fetchQdrantHealth` / `fetchCollections` / `fetchCollectionDetail` / `fetchCollectionPoints` / `fetchInputFiles` / `fetchDataJobStatus` / `fetchJobStatus` | パスの部品は `encodeURIComponent` する |
 | 4 | 進捗の購読 | `subscribeStream` | 判断は `state/streamWatch.ts`。戻り値の解除関数をアンマウント・再送信で呼ぶ |
 
 ---
@@ -108,6 +108,7 @@ style Ext fill:#1a1a1a,stroke:#fff,color:#fff
 | | `startDelete(collections: string[])` | `POST /api/qdrant/delete` | 同上（**必ず**承認待ちが起きる） |
 | | `confirmDataIntervention(jobId, interventionId, approve)` | `POST /api/data/confirm/{job_id}` | `{ status }`（3 種共通） |
 | | `fetchDataJobStatus(jobId)` | `GET /api/data/result/{job_id}` | `DataJobStatusResponse` |
+| エージェント | `fetchJobStatus(jobId, kind: 'support' \| 'review')` | `GET /api/{kind}/result/{job_id}` | `{ job_id, status }`（`status` は `running` / `completed` / `failed`。404 は例外） |
 
 ```ts
 export function subscribeStream(
@@ -121,6 +122,7 @@ export function subscribeStream(
 > 📌 `fetchDataJobStatus` は**再購読の前に「ジョブがまだ在るか」を確かめる**ために使う。`JobManager` は完了ジョブを 50 件までしか
 > 持たない（`MAX_FINISHED_JOBS`）ので、古い `job_id` は 404 になる。SSE で直接つなぐと 404 が `onerror` として届き、
 > 「切断されました」という誤ったエラーになる（`DataJobPanel` / `CollectionPanel` の再マウント時。`state/activeJobs.ts`）。
+> `fetchJobStatus` は同じことを GRACE-Support / GRACE-Review のパネル（`SupportPanel` / `ReviewPanel`）で行う（2026-12-21〜）。
 
 ---
 
@@ -253,3 +255,4 @@ onEvent done
 | バージョン | 日付 | 変更内容 |
 |---|---|---|
 | 1.0 | 2026-10-12 | 新規作成（`a_react_page_md_format.md` §2.4 の軽量構成）。以前は README §6 と各パネル文書が実質の記述で、個別文書を持っていなかった。使用例 2 本は偽の `fetch` / `EventSource` を差し込んで esbuild + node で実行して確かめた |
+| 1.1 | 2026-12-21 | `fetchJobStatus(jobId, 'support' | 'review')`（`GET /api/{kind}/result/{job_id}`）を足した。GRACE-Support / GRACE-Review のパネルがつなぎ直す前の存在確認に使う（ジョブの保存にあわせて。2026-12-21） |

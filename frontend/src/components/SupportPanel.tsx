@@ -12,10 +12,12 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import {
   confirmIntervention,
+  fetchJobStatus,
   fetchVerticals,
   startQuery,
   subscribeStream,
 } from '../api/client';
+import { forgetJob, recallJob, rememberJob } from '../state/activeJobs';
 import { interventionKind } from '../state/interventionKind';
 import { initialJobState, jobReducer } from '../state/jobReducer';
 import { metaErrorMessage } from '../state/metaFetch';
@@ -58,6 +60,8 @@ export function SupportPanel({
   const [confirming, setConfirming] = useState(false);
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const showVertical = variant === 'vertical';
+  // 実行中のジョブを覚えておく単位（基本版と業界版は別々に覚える。`state/activeJobs.ts`）
+  const jobKind = variant === 'basic' ? 'support-basic' : 'support-vertical';
 
   const loadVerticals = useCallback(() => {
     setLoadingVerticals(true);
@@ -83,29 +87,61 @@ export function SupportPanel({
     return () => unsubscribeRef.current?.();
   }, [showVertical, loadVerticals]);
 
+  const subscribe = useCallback((jobId: string) => {
+    unsubscribeRef.current?.();
+    unsubscribeRef.current = subscribeStream(
+      jobId,
+      (event) => {
+        observeTiming(event);
+        dispatch({ type: 'event', event });
+      },
+      (message) => dispatch({ type: 'failed', message }),
+      'support',
+    );
+  }, []);
+
+  // 再マウント時（タブ切替・ページの再読み込み）、前回のジョブが残っていれば購読し直す。
+  // イベントは先頭からリプレイされるので、タイムライン・承認ダイアログ・結果が戻る。
+  // **SSE へつなぐ前に存在を確かめる**（消えた job_id に直接つなぐと「切断されました」の
+  // 誤ったエラーになる。DataJobPanel と同じ形）。
+  useEffect(() => {
+    const remembered = recallJob(jobKind);
+    if (!remembered) return () => unsubscribeRef.current?.();
+
+    let cancelled = false;
+    void fetchJobStatus(remembered, 'support')
+      .then(() => {
+        if (cancelled) return;
+        dispatch({ type: 'started', jobId: remembered });
+        subscribe(remembered);
+      })
+      .catch(() => {
+        // 404（50 件を超えて消えた・保存ファイルを消した）。黙って忘れて空の画面から始める
+        if (!cancelled) forgetJob(jobKind);
+      });
+
+    return () => {
+      cancelled = true;
+      unsubscribeRef.current?.();
+    };
+  }, [jobKind, subscribe]);
+
   const submit = useCallback(async (params: QueryParams) => {
     unsubscribeRef.current?.();
     // 起動 API を待たずにここで開始時刻を打つ。ユーザーが押した瞬間が「開始」。
     beginTiming();
     try {
       const { job_id } = await startQuery(params);
+      rememberJob(jobKind, job_id);
       dispatch({ type: 'started', jobId: job_id });
-      unsubscribeRef.current = subscribeStream(
-        job_id,
-        (event) => {
-          observeTiming(event);
-          dispatch({ type: 'event', event });
-        },
-        (message) => dispatch({ type: 'failed', message }),
-        'support',
-      );
+      subscribe(job_id);
     } catch (error) {
       dispatch({
         type: 'failed',
         message: error instanceof Error ? error.message : String(error),
       });
     }
-  }, [beginTiming]);
+  }, [beginTiming, jobKind, subscribe]);
 
   const respond = useCallback(
     async (approve: boolean, selectedOption: string | null = null) => {

@@ -1,6 +1,6 @@
 # core_process_flow.md - GRACE-Support / GRACE-Review とジョブ基盤の処理フロー
 
-**Version 1.11** | 最終更新: 2026-12-20
+**Version 1.12** | 最終更新: 2026-12-21
 
 > 📝 2026-10-12 に `backend/docs/` を廃止したとき、`support_flow.md`（2,215 行）・`review_flow.md`（1,257 行）・
 > `job_runtime.md`（353 行）の**流れと設計判断**だけをここへまとめた。関数のシグネチャ・引数・戻り値は書かない
@@ -183,6 +183,7 @@ Q&A 形式の出典では答えていない内容が neutral になり、母数�
 - **副作用の無いバックエンド（dry-run）では承認を省く**（`ActionBackend.has_side_effects` が偽なら CONFIRM を出さない。`_perform_action`。2026-10-14 に grace_v2_local から移植）。
   承認待ちを見たいときは `dry_run=False` にする（Webhook を置かなければ実行は擬似のまま）。
 - 副作用は ⑥ がバックエンドを**直接呼ぶ**。`grace/tools.py` のツールにしない（executor が計画の都合で任意の位置に差し込めてしまうため）。
+- **Web のジョブでは、⑥ の承認をスレッドを止めて待たない**（2026-12-21〜）。回答の組み立てを終えてから承認待ちを保存してスレッドを終え、承認・拒否・期限切れのどれかが来たときに ⑥ だけを閉じる（AI は呼ばない）。期限内なら再起動をまたいで承認でき、2 回承認しても実行は 1 回だけ（[`job_store.md`](job_store.md) §4.5）。
 
 ### 1.6 質問の整理・複数質問と担当範囲外（0-(A)）
 
@@ -401,6 +402,7 @@ class Post,Start,Res,Br,Th,Ok,Ng,Ex,Gc default
 - `register_runner()` は import の副作用だが漏れない（params を作るにはそのモジュールを import する必要がある）。
   これで `jobs.py` は Review もデータ準備も知らずに済み、循環 import も起きない。未登録の型は `TypeError`。
 - `InterventionBridge` は、同期コールバック（`InterventionHandler.on_confirm`）と別の HTTP リクエストで届く承認を `threading.Event` でつなぐ。
+  これを使うのは **Support の 0-(A)・Review ⑦・データ管理の確認**である。Support ⑥ は Bridge で待たず、`JobManager` が承認待ちを保存して待つ（下の図の後）。
 
 ```mermaid
 %%{ init: { "theme": "base", "themeVariables": {
@@ -423,6 +425,9 @@ sequenceDiagram
     Note over B,W: 時間切れは CANCEL（timeout_reached）＝実行しない
 ```
 
+Support ⑥ の承認（2026-12-21〜）は、runner が `DeferredAction` を返して終わり、`JobManager._park()` が承認待ちを置いて `intervention`（waiting）を出す。
+`POST /confirm` は Bridge に無ければこちらを探し、取り出せた 1 回だけ `resume_support_action()` で ⑥ を閉じる。図は [`job_store.md`](job_store.md) §1.2。
+
 - 待ち時間は Bridge 生成時の指定 → `request.timeout_seconds` → `DEFAULT_CONFIRM_TIMEOUT`（300 秒）の順。
   **「返事が無い＝承認」には絶対にしない。** Web 経路に自動承認は持ち込まない。
 - 同時に待てるのは 1 ジョブ 1 件。`intervention_id` が違えば `not_waiting`（404 ではない）。`selected_option` は 0-(A) の主質問の選択にだけ使う。
@@ -442,7 +447,7 @@ SSE は失敗しても必ず `done`（`status=failed`）で閉じる。
 
 | 制約 | 影響 |
 |---|---|
-| メモリ上に保持・永続化なし | 再起動で全ジョブが消え、`job_id` は 404 |
+| 保存は SQLite の 1 ファイル（`logs/jobs.sqlite3`・2026-12-21〜） | 再起動しても結果は読める。実行中・⑥ 以外の承認待ちだったジョブは「中断」（`failed`）になり、続きは実行しない（[`job_store.md`](job_store.md) §4.4） |
 | シングルプロセス前提 | `--workers 2` 以上だと別プロセスのジョブが見えない |
 | 完了ジョブは 50 件まで（`MAX_FINISHED_JOBS`） | 古い完了ジョブから消え、結果の取得が 404 |
 | 認証なし | CORS は `localhost:5173` / `127.0.0.1:5173` だけ |
@@ -604,3 +609,4 @@ SSE は失敗しても必ず `done`（`status=failed`）で閉じる。
 | 1.9 | 2026-12-17 | §2.5 に LLM 代の上限を追加 |
 | 1.10 | 2026-12-19 | ② の呼び出しを `execute(plan)` に直した（検索を Claude に決めさせるかは設定 `executor.react_enabled`。既定 偽） |
 | 1.11 | 2026-12-20 | 怪しい文を見つけて知らせる処理（§1.4・§2.5）を追加（`grace/docs/untrusted.md`） |
+| 1.12 | 2026-12-21 | ジョブの保存と ⑥ の承認からの再開にあわせた（§1.5 に ⑥ は保存して待つことを、§3.2 に Bridge で待つのは ⑥ 以外であることを、§3.3 の制約表を「保存する・再起動で中断」に直した）。詳細は [`job_store.md`](job_store.md) |

@@ -367,3 +367,17 @@ export async function fetchDataJobStatus(jobId: string): Promise<DataJobStatusRe
   const response = await requireOk(await fetch(`/api/data/result/${jobId}`));
   return response.json();
 }
+
+/**
+ * GRACE-Support / GRACE-Review のジョブの状態を取る（`GET /api/{kind}/result/{job_id}`）。
+ *
+ * 用途は `fetchDataJobStatus` と同じで、**再購読の前に「ジョブがまだ存在するか」を確かめる**。
+ * 無ければ 404 で例外になる。中身（結果）は SSE のリプレイで受け取るので、ここでは状態だけを返す。
+ */
+export async function fetchJobStatus(
+  jobId: string,
+  kind: 'support' | 'review',
+): Promise<{ job_id: string; status: 'running' | 'completed' | 'failed' }> {
+  const response = await requireOk(await fetch(`/api/${kind}/result/${jobId}`));
+  return response.json();
+}

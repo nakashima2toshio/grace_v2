@@ -1,6 +1,6 @@
 # main.py - GRACE Web API 起動モジュール ドキュメント
 
-**Version 1.11** | 最終更新: 2026-10-14
+**Version 1.12** | 最終更新: 2026-12-21
 
 > **本書の位置づけ**: `backend/app/main.py`（FastAPI アプリの組み立て（CORS・ルーター結線））の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。ディレクトリの索引は [`README_backend_app.md`](README_backend_app.md)。
@@ -45,6 +45,7 @@ Embedding は Gemini（`gemini-embedding-001`）を用いる（鍵は `.env` の
 - ローカル開発向け CORS 許可オリジン（Vite dev サーバ）の設定
 - エージェントのルーター（`/api/support/*` / `/api/review/*`）の登録
 - メタ情報・データ準備のルーター（`/api/models` ほか / `/api/qdrant/*`・`/api/files` / `/api/chunking/run` ほか）の登録
+- 起動時に 1 回、保存したジョブの後始末をする（`lifespan` → `job_manager.recover()`。2026-12-21〜）
 
 ### 各責務対応のモジュール
 
@@ -55,6 +56,7 @@ Embedding は Gemini（`gemini-embedding-001`）を用いる（鍵は `.env` の
 | 3 | CORS 許可オリジンの設定 | `fastapi.middleware.cors` | `CORSMiddleware` で Vite dev サーバのみ許可 |
 | 4 | エージェントのルーターの登録 | `backend/app/api/support.py` / `review.py` | 各 4 本（submit/query・stream・confirm・result） |
 | 5 | メタ情報・データ準備のルーターの登録 | `backend/app/api/meta.py` / `qdrant.py` / `data.py` | 5 本 / 5 本 / 7 本（合計 25 エンドポイント） |
+| 6 | 起動時のジョブの後始末 | `backend/app/core/jobs.py`（`job_manager.recover()`） | 実行中のまま止まったジョブを中断に、⑥ の承認待ちは期限で振り分ける。何かを閉じたらログに 1 行（[`job_store.md`](../core/docs/job_store.md) §4.4） |
 
 ### 主要機能一覧
 
@@ -64,6 +66,7 @@ Embedding は Gemini（`gemini-embedding-001`）を用いる（鍵は `.env` の
 | `load_dotenv()` | `.env` から環境変数を読み込む（`python-dotenv`。ImportError 時はスキップ） |
 | `app.add_middleware(CORSMiddleware, ...)` | Vite dev サーバ向け CORS 許可設定 |
 | `app.include_router(...)` × 5 | `support` → `review` → `meta` → `qdrant` → `data` の順に結線 |
+| `lifespan(_app)` | 起動時に 1 回 `job_manager.recover()`。ログ: `[jobs] 再起動の後始末: 中断 N 件・承認待ち N 件・期限切れ N 件`（何も閉じなければ出さない） |
 
 ---
 
@@ -137,7 +140,8 @@ style EXTERNAL fill:#1a1a1a,stroke:#fff,color:#fff
 2. `load_dotenv()` が `.env` を読み込み、`ANTHROPIC_API_KEY` / `GOOGLE_API_KEY` 等を環境変数化
 3. `FastAPI(...)` で `app` を生成し、`CORSMiddleware` を追加（Vite dev サーバのみ許可）
 4. `include_router()` で 5 つのルーターを `app` に結線（各ルーターが自分の `prefix` を持つ）
-5. 起動後、クライアント（Vite/ブラウザ）からのリクエストを各ルーターへ委譲
+5. サーバーの起動時に `lifespan` が `job_manager.recover()` を 1 回呼ぶ（保存したジョブの後始末）
+6. 起動後、クライアント（Vite/ブラウザ）からのリクエストを各ルーターへ委譲
 
 ---
 
@@ -222,6 +226,7 @@ style WIRING fill:#1a1a1a,stroke:#fff,color:#fff
 | `load_dotenv()` | 呼び出し（`python-dotenv`） | `.env` から環境変数を読み込む（ImportError 時はスキップ） |
 | `app.add_middleware(CORSMiddleware, ...)` | 呼び出し | Vite dev サーバ向け CORS 許可設定 |
 | `app.include_router(<router>)` × 5 | 呼び出し | `support` / `review` / `meta` / `qdrant` / `data` を結線 |
+| `lifespan(_app)` | 関数（`asynccontextmanager`） | 起動時に `job_manager.recover()` を呼ぶ。`FastAPI(lifespan=lifespan, ...)` で渡す |
 
 ---
 
@@ -458,6 +463,7 @@ from backend.app.main import app   # uvicorn backend.app.main:app で参照さ�
 | 1.9 | 2026-10-12 | backend/docs/ の横断文書の廃止（2026-10-12）に追随し、参照先を backend/app/docs/README_app.md・backend/app/api/docs/README_api.md・backend/app/core/docs/core_process_flow.md などへ付け替えた |
 | 1.10 | 2026-10-14 | 索引の改名（frontend/docs/README.md → README_frontend.md、README_api.md → README_backend_api.md、README_core.md → README_backend_core.md）に合わせて参照を付け替えた |
 | 1.11 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
+| 1.12 | 2026-12-21 | 起動時に 1 回 `job_manager.recover()` を呼ぶ lifespan を追記した（再起動の時点で実行中だったジョブを中断として閉じ、GRACE-Support ⑥ の承認待ちの見張りを付け直す。[`job_store.md`](../core/docs/job_store.md)） |
 
 ---
 

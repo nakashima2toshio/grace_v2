@@ -1,6 +1,6 @@
 # GRACE（grace_v2）- 業界特化・自律型エージェント基盤 ドキュメント
 
-**Version 4.23** | 最終更新: 2026-12-19
+**Version 4.24** | 最終更新: 2026-12-21
 
 > 日本語 RAG に、根拠検証（groundedness）・Web 裏取り・HITL（Human-In-The-Loop）承認を組み合わせた、
 > 業界特化の自律型エージェント。`./run_dev.sh` で起動し、ブラウザ（http://localhost:5173）の 4 タブから使う。
@@ -853,7 +853,8 @@ cd frontend && npm run lint && npm test && npm run build # frontend
 | `:8000` を開いても 404 | 仕様 | UI は **:5173**。:8000 は API 専用（`/docs` は開ける） |
 | `Address already in use` | 前回の uvicorn / vite が残っている | `./run_dev.sh` は起動時に止める。手動なら `lsof -i tcp:8000` で PID を確かめて止める |
 | `uv: command not found` / `npm run dev` が失敗 | uv 未導入 / Node が 18 未満 | [7.1](#71-前提) の前提をそろえる |
-| 終わったジョブの結果が消える | 仕様（メモリ上に保持・完了 50 件まで。`jobs.py::MAX_FINISHED_JOBS`） | 永続化はしない。シングルプロセス前提 |
+| 古いジョブの結果が出ない（404） | 仕様（保存は新しい順に 50 件まで。`jobs.py::MAX_FINISHED_JOBS`・`logs/jobs.sqlite3`） | もう一度実行する。保存ファイルの場所と消し方は [`job_store.md`](backend/app/core/docs/job_store.md) §3.5 |
+| backend を再起動したら、実行中だったジョブが「サーバーが再起動したため、この実行は中断しました」で止まった | 仕様（続きは実行しない。GRACE-Support ⑥ の承認待ちだけは期限内なら残る） | もう一度実行する（[`job_store.md`](backend/app/core/docs/job_store.md) §3.4） |
 | 承認モーダルを放置すると止まる | HITL の承認待ち（既定 300 秒でタイムアウト） | 承認か拒否を押す。タイムアウトは安全側（実行しない・有人対応へ） |
 
 | 実行エラー（実行後に出る） | メタ取得エラー（実行前に出る） | 文字数上限の超過（Review） |
@@ -909,3 +910,4 @@ cd frontend && npm run lint && npm test && npm run build # frontend
 | 4.21 | 2026-11-16 | 2026-10-30 以降の実装の変更に追随した: ④ で矛盾と判定された主張があれば注意つきの answer にする（§2.2・§2.3）、強制エスカレ語・アクション語を 0-(A) が書き直す前の原文で照合する（§2.2・§3.2・§3.3）、実行メモリ・計画が名指しした Qdrant に無いコレクションを外す（§7.1・§10）、`saas_docs_anthropic` の元データの雛形 `qa_output/saas_docs.csv`（§3.1・§10）、③ の UI 用 CSV が入力を上書きしない（§5.1）。書き漏れていた `question_refiner.py` / `review_facts.py` を §6.2 に、`review_facts.py` による文字列で決まる事実の補正を §4.2 に足した。実行例を取り直した（E2E 21 件・2026-11-15。§1 の所要・§3.3・§4.3・§6.5、基本版は画面で 1 回・§2.3）。範囲外の質問は 0-(A) の LLM 化で 1 秒未満 → 7〜8 秒になった。`docs/examples/` の実行ログ 2 本も同じ実行で作り直した。画面ショット 31 枚を現在の UI（ヘッダーのモデル欄・0-(A) の表示名・既定値）で撮り直した |
 | 4.22 | 2026-12-16 | §4 の業界プロファイル表の `saas` の方針を、領域名つきの文面に直したのに追随 |
 | 4.23 | 2026-12-19 | §6.5 の Tool use・ReAct・effort の説明を、実装に合わせて直した |
+| 4.24 | 2026-12-21 | トラブルシュートの「終わったジョブの結果が消える」を、ジョブの保存（`logs/jobs.sqlite3`）に合わせて直し、再起動で「中断」になる行を足した |

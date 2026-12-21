@@ -6,10 +6,12 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import {
   confirmReviewIntervention,
+  fetchJobStatus,
   fetchRuleSets,
   startReview,
   subscribeStream,
 } from '../api/client';
+import { forgetJob, recallJob, recallJobContext, rememberJob } from '../state/activeJobs';
 import { metaErrorMessage } from '../state/metaFetch';
 import { initialReviewState, reviewReducer } from '../state/reviewReducer';
 import { isResultStale, STALE_RESULT_NOTICE } from '../state/staleResult';
@@ -62,34 +64,74 @@ export function ReviewPanel({
     return () => unsubscribeRef.current?.();
   }, [loadRulesets]);
 
+  const subscribe = useCallback((jobId: string) => {
+    unsubscribeRef.current?.();
+    unsubscribeRef.current = subscribeStream(
+      jobId,
+      (event) => {
+        observeTiming(event);
+        dispatch({ type: 'event', event });
+      },
+      (message) => dispatch({ type: 'failed', message }),
+      'review',
+    );
+  }, []);
+
+  // 再マウント時（タブ切替・ページの再読み込み）、前回のジョブが残っていれば購読し直す。
+  // 指摘のハイライトには元の文書が要るが、API の結果には入らないので、
+  // 起動のときに job_id と一緒に覚えた文書を使う（`state/activeJobs.ts`）。
+  useEffect(() => {
+    const remembered = recallJob('review');
+    if (!remembered) return () => unsubscribeRef.current?.();
+
+    let cancelled = false;
+    void fetchJobStatus(remembered, 'review')
+      .then(() => {
+        if (cancelled) return;
+        const context = recallJobContext('review');
+        dispatch({
+          type: 'started',
+          jobId: remembered,
+          document: context?.document ?? '',
+          documentTitle: context?.documentTitle ?? '',
+        });
+        subscribe(remembered);
+      })
+      .catch(() => {
+        // 404（50 件を超えて消えた・保存ファイルを消した）。黙って忘れて空の画面から始める
+        if (!cancelled) forgetJob('review');
+      });
+
+    return () => {
+      cancelled = true;
+      unsubscribeRef.current?.();
+    };
+  }, [subscribe]);
+
   const submit = useCallback(async (params: ReviewParams) => {
     unsubscribeRef.current?.();
     // 起動 API を待たずにここで開始時刻を打つ。ユーザーが押した瞬間が「開始」。
     beginTiming();
     try {
       const { job_id } = await startReview(params);
+      rememberJob('review', job_id, {
+        document: params.document,
+        documentTitle: params.document_title,
+      });
       dispatch({
         type: 'started',
         jobId: job_id,
         document: params.document,
         documentTitle: params.document_title,
       });
-      unsubscribeRef.current = subscribeStream(
-        job_id,
-        (event) => {
-          observeTiming(event);
-          dispatch({ type: 'event', event });
-        },
-        (message) => dispatch({ type: 'failed', message }),
-        'review',
-      );
+      subscribe(job_id);
     } catch (error) {
       dispatch({
         type: 'failed',
         message: error instanceof Error ? error.message : String(error),
       });
     }
-  }, [beginTiming]);
+  }, [beginTiming, subscribe]);
 
   const respond = useCallback(
     async (approve: boolean) => {

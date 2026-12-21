@@ -1,6 +1,6 @@
 # ReviewPanel.tsx - 文書 → 指摘 パネル ドキュメント
 
-**Version 1.10** | 最終更新: 2026-12-20
+**Version 1.11** | 最終更新: 2026-12-21
 
 ---
 
@@ -28,7 +28,7 @@
 | 種別 | **コンテナコンポーネント**（reducer・副作用・API 呼び出しを束ねる） |
 | 親 | `App.tsx`（`tab === 'review'` のとき） |
 | 子 | `ReviewForm` / `ReviewTimeline` / `DocumentView` / `FindingList`（`FindingSummaryBar`）/ `ConfirmModal` / `MetaErrorBanner` / `JobClock` |
-| 主な依存 | `../api/client` / `../state/reviewReducer` / `../state/metaFetch` / `../state/staleResult` / `../state/useJobTiming` |
+| 主な依存 | `../api/client` / `../state/reviewReducer` / `../state/metaFetch` / `../state/staleResult` / `../state/useJobTiming` / `../state/activeJobs` |
 | 対応バックエンド | `backend/app/core/review_agent.py`（`REVIEW_STEP_IDS`）/ `api/review.py` |
 
 GRACE-Review（**文書 → 指摘**）のタブ本体。
@@ -49,6 +49,7 @@ GRACE-Review（**文書 → 指摘**）のタブ本体。
 - ルールセット一覧を取得し、**失敗理由を `MetaErrorBanner` で伝える**
 - 指摘の選択状態（`selectedFindingId`）を持ち、左右ペインで共有する
 - 打ち切り（`truncated`）・怪しい文の警告（`security_notes`）と KPI を表示する
+- 実行中・完了したジョブを（文書と題名ごと）覚えておき、タブ切替・ページの再読み込みのあとにつなぎ直す（2026-12-21〜）
 
 ### 各責務対応のモジュール
 
@@ -60,12 +61,14 @@ GRACE-Review（**文書 → 指摘**）のタブ本体。
 | 4 | ルールセット取得と失敗通知 | `ReviewPanel.tsx` / `state/metaFetch.ts` / `MetaErrorBanner.tsx` | `fetchRuleSets`。失敗理由は `metaErrorMessage` |
 | 5 | 指摘の選択状態の共有 | `ReviewPanel.tsx` | `selectedFindingId` を `DocumentView` と `FindingList` へ渡す |
 | 6 | 打ち切り・警告・KPI の表示 | `ReviewPanel.tsx` / `FindingList.tsx`（`FindingSummaryBar`） | `truncated`・`security_notes` と件数サマリ |
+| 7 | つなぎ直し | `ReviewPanel.tsx` / `state/activeJobs.ts` / `api/client.ts` | `'review'` で覚える。指摘のハイライトに要る文書は API の結果に入らないので、`recallJobContext('review')` から戻す |
 
 ### 主要機能一覧
 
 | 機能 | 実装 | 説明 |
 |---|---|---|
-| ジョブ起動 | `submit(params)` | `startReview()` → `dispatch('started')` → `subscribeStream(..., 'review')` |
+| ジョブ起動 | `submit(params)` | `startReview()` → `rememberJob('review', id, 文書)` → `dispatch('started')` → `subscribe()`（`subscribeStream(..., 'review')`） |
+| つなぎ直し | マウント時の `useEffect` | `recallJob()` → `fetchJobStatus(id, 'review')` → `recallJobContext()` の文書で `dispatch('started')` → `subscribe()`。404 なら `forgetJob()` |
 | 多重購読の防止 | `unsubscribeRef.current?.()` | **新しい送信の直前**に前回の購読を切る |
 | HITL 応答 | `respond(approve)` | `confirmReviewIntervention()` → `dispatch('confirm_sent')` |
 | 指摘の選択 | `select(findingId)` | `dispatch('select_finding')`。左右ペインで共有 |
@@ -300,6 +303,7 @@ stateDiagram-v2
 | # | 目的 | 依存配列 | クリーンアップ | 備考 |
 |---|---|---|---|---|
 | 1 | ルールセット一覧の取得 | `[loadRulesets]` | `() => unsubscribeRef.current?.()` | **Support と違い常に取得する**（Review にタブの変種が無いため） |
+| 3 | 前回のジョブへのつなぎ直し（2026-12-21〜） | `[subscribe]` | `cancelled = true` ＋ `unsubscribeRef.current?.()` | 覚えていなければクリーンアップだけ返す。存在確認（`fetchJobStatus`）のあとで、覚えた文書と題名で `started` を出してから購読する。404 なら `forgetJob`。文書が覚えられていない（容量超過で書けず、再読み込みした）ときは空の文書で戻し、ハイライトは出ない |
 
 > 📝 **モデルの選択肢・既定モデルはここでは取得しない**（2026-09-23 以降。ヘッダーの `App` が取得する）。
 
@@ -338,7 +342,8 @@ useEffect(() => {
 | 2 | `useEffect` のクリーンアップ | **アンマウント時**（タブ切替）に切る |
 
 `App.tsx` はタブをアンマウントで切り替えるため、離れた瞬間に `EventSource` が閉じる。
-**サーバ側のジョブは走り続ける**が、ブラウザは購読をやめる（戻っても復元されない）。
+**サーバ側のジョブは走り続ける**が、ブラウザは購読をやめる。戻ると §4.1 #3 が覚えていたジョブにつなぎ直し、
+イベントの先頭からのリプレイでタイムライン・承認ダイアログ・指摘を組み立て直す（2026-12-21〜。以前は戻っても復元されなかった）。
 
 ### 4.3 データフロー図
 
@@ -371,7 +376,8 @@ class User,Form,Unsub,Begin,Start,JobId,Started,Sub,Ev,Obs,Red,UI,Fail default
 |---|---|---|---|---|
 | `fetchRuleSets` | GET | `/api/rulesets` | ルールセット一覧 | マウント時・再取得時。失敗は `MetaErrorBanner` へ |
 | `startReview` | POST | `/api/review/submit` | ジョブ起動（202） | フォーム送信時 |
-| `subscribeStream` | GET(SSE) | `/api/review/stream/{job_id}` | ステップ進捗の購読 | 起動成功後 |
+| `subscribeStream` | GET(SSE) | `/api/review/stream/{job_id}` | ステップ進捗の購読 | 起動成功後・つなぎ直しのとき |
+| `fetchJobStatus` | GET | `/api/review/result/{job_id}` | つなぐ前の存在確認（404 なら覚えた `job_id` を捨てる） | マウント時に覚えた `job_id` があるとき |
 | `confirmReviewIntervention` | POST | `/api/review/confirm/{job_id}` | HITL CONFIRM への承認/拒否 | モーダルのボタン押下 |
 
 `subscribeStream` の第 4 引数 `kind` に **`'review'`** を渡す（Support は `'support'`）。
@@ -598,3 +604,4 @@ class S,V,R,Go,Err,Fail,Stream,I,M,D,Sel default
 | 1.8 | 2026-10-12 | 実装と突き合わせ: §4.1 から 2026-09-23 に `App` へ移した「モデル選択肢・既定モデルの取得」の行を削除。v1.6 で足した `draftDocument`（`useState`）・`onDocumentChange`・`stale` を §3.1・子へ渡す props・コールバックの契約・§3.4・ツリー図へ反映（§6.2 にしか無かった）。§3.3 の「props を取らない」を `model` に訂正。行数 215 → 219。§5.2 に張り直しの注記。テスト件数を 2026-10-12 の `npx vitest run` の実測へ更新（`highlight` 13 → 18。`api/client.test.ts` を追加） |
 | 1.9 | 2026-12-17 | 打ち切りの警告に「費用の上限」を足した（LLM 代の上限でも打ち切るようになったため） |
 | 1.10 | 2026-12-20 | `security_notes` の警告の表示を追加 |
+| 1.11 | 2026-12-21 | タブ切替・ページの再読み込みのあとに、実行中・完了したジョブへつなぎ直すようにした（起動したら `rememberJob('review', id, {document, documentTitle})`、マウント時に `recallJob` → `fetchJobStatus` → 覚えた文書で `dispatch('started')` → 再購読。404 なら `forgetJob`）。購読を `subscribe()` に切り出した。[`job_store.md`](../../backend/app/core/docs/job_store.md) |

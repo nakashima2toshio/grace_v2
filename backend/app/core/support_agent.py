@@ -193,6 +193,105 @@ def result_to_dict(result: SupportResult) -> Dict[str, Any]:
 
 
 # =============================================================================
+# ⑥ の承認待ちの保存と再開（段階 B・設計: `backend/app/core/docs/job_store.md` §4.5）
+# =============================================================================
+
+# 承認待ちのあいだの action_result（保存した結果に入る。再開すると実際の結果で上書きする）
+PENDING_ACTION_MESSAGE = "承認待ちです（'{action_type}'）"
+
+# 再開のときの結果の文（`_perform_action` の文と同じにする。画面・評価が同じ文を前提にしている）
+_REJECTED_MESSAGE = "アクション '{action_type}' はキャンセルされました"
+_TIMEOUT_MESSAGE = ("承認待ちがタイムアウトしたため '{action_type}' は実行せず、"
+                    "有人対応へエスカレーションします")
+_TIMEOUT_EVENT_MESSAGE = "承認待ちがタイムアウトしました → 安全側（実行せず有人対応へ）"
+
+
+@dataclass
+class DeferredAction:
+    """⑥ の承認を待たずに、保存して終わるときの runner の戻り値。
+
+    `jobs.JobManager` が受け取り、`payload` を保存して `intervention`（waiting）を出し、
+    ジョブを `running` のまま残す（ワーカースレッドは終わる）。承認・拒否・期限切れのときに
+    `resume_support_action(payload, ...)` で ⑥ だけを閉じる。
+
+    `payload` の中身（JSON にできる値だけ）:
+        - `action`: `ActionRequest` の dict（`action_type` / `args` / `requires_confirmation`）
+        - `dry_run`: 実行先を作り直すときの値（`create_action_backend(dry_run=...)`）
+        - `backend` / `identity_checked`: ⑥ の step イベントに載せる値
+        - `intervention`: 承認ダイアログに出す値（`message` / `level` / `reason` / `options` /
+          `confidence_score` / `timeout_seconds`）
+        - `result`: ⑥ 以外を終えた `SupportResult` の dict（`action_result` は承認待ちの文）
+    """
+
+    payload: Dict[str, Any]
+
+
+def resume_support_action(
+    payload: Dict[str, Any],
+    decision: str,
+    emit: Optional[EmitFn] = None,
+    intervention_id: str = "",
+) -> Dict[str, Any]:
+    """保存した ⑥ の承認待ちを閉じる（AI は呼ばない）。
+
+    Args:
+        payload: `DeferredAction.payload`
+        decision: `"approve"`（実行する）/ `"reject"`（実行しない）/ `"timeout"`（期限切れ・実行しない）
+        emit: 進捗イベントの出し先
+        intervention_id: 承認 ID（イベントに載せる）
+
+    Returns:
+        `SupportResult` の dict（`action_result` を実際の結果で書き換えたもの）。
+        `result` イベントも出す。
+
+    ⚠️ 実行するのは `decision == "approve"` のときだけ。呼び出し側（`jobs.py`）は、
+    保存から承認待ちを**取り出せたとき 1 回だけ**呼ぶ（2 回目の承認では呼ばない）。
+    """
+    _emit: EmitFn = emit or (lambda _e: None)
+    action = ActionRequest(**payload["action"])
+    if decision == "approve":
+        _emit(SupportEvent(
+            type="intervention", step="action", status="resolved",
+            data={"intervention_id": intervention_id,
+                  "action": InterventionAction.PROCEED.value},
+        ))
+        backend = create_action_backend(dry_run=bool(payload.get("dry_run", True)))
+        message = backend.execute(action.action_type, action.args).message
+    elif decision == "reject":
+        _emit(SupportEvent(
+            type="intervention", step="action", status="resolved",
+            data={"intervention_id": intervention_id,
+                  "action": InterventionAction.CANCEL.value},
+        ))
+        message = _REJECTED_MESSAGE.format(action_type=action.action_type)
+    elif decision == "timeout":
+        _emit(SupportEvent(
+            type="intervention", step="action", status="timeout",
+            message=_TIMEOUT_EVENT_MESSAGE,
+            data={"intervention_id": intervention_id},
+        ))
+        message = _TIMEOUT_MESSAGE.format(action_type=action.action_type)
+    else:
+        raise ValueError(f"decision は approve / reject / timeout のどれか: {decision!r}")
+
+    _emit(SupportEvent(type="log", step="action", message=f"  [action] {message}", data={}))
+    _emit(SupportEvent(
+        type="step", step="action", status="finished",
+        data={
+            "action_type": action.action_type,
+            "backend": payload.get("backend"),
+            "dry_run": payload.get("dry_run"),
+            "identity_checked": payload.get("identity_checked", False),
+            "result_message": message,
+        },
+    ))
+    result = dict(payload["result"])
+    result["action_result"] = message
+    _emit(SupportEvent(type="result", data=result))
+    return result
+
+
+# =============================================================================
 # アクション実行（本人確認 → HITL CONFIRM → バックエンド）
 # =============================================================================
 
@@ -203,6 +302,7 @@ def _perform_action(
     identity_verifier=None,
     identity: Optional[Dict[str, str]] = None,
     emit_log: Optional[Callable[[str], None]] = None,
+    defer: Optional[Callable[[ActionDecision], str]] = None,
 ) -> str:
     """本人確認 → HITL（CONFIRM 承認）→ バックエンド実行 の順でアクションを行う。
 
@@ -220,6 +320,9 @@ def _perform_action(
       （grace_v2_local で実測 2026-09-03: 所要 8 分 22 秒のうち 5 分がこの空転）。
       判定は `ActionBackend.has_side_effects`（既定 True＝安全側）で行う。
     - 実行: backend（dry-run / webhook / pseudo）に委譲（support_actions.py）
+    - `defer` を渡すと、承認が要るときに**待たずに** `defer(decision)` を呼び、その戻り値
+      （承認待ちの文）を返す。実行もしない。承認待ちの保存と再開は呼び出し側が行う
+      （段階 B。`backend/app/core/docs/job_store.md` §4.5）。本人確認はその前に済ませる。
     """
     log = emit_log or print
     if identity_verifier is not None:
@@ -245,6 +348,8 @@ def _perform_action(
             confidence_score=0.5,
             reason=f"アクション実行前の確認: {action.action_type}",
         )
+        if defer is not None:
+            return defer(decision)
         response = handler.handle(decision)
         if not response.should_continue:
             if response.timeout_reached:
@@ -315,6 +420,7 @@ def run_support_agent_core(
     identity: Optional[Dict[str, str]] = None,
     emit: Optional[EmitFn] = None,
     confirm: Optional[ConfirmFn] = None,
+    defer_action: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> Optional[SupportResult]:
     """GRACE-Support パイプラインを実行する（CLI 版 `run_support_agent` と同等）。
 
@@ -326,6 +432,12 @@ def run_support_agent_core(
         confirm: HITL CONFIRM/ESCALATE の解決コールバック。
             None の場合は自動承認（CLI 互換。既定ドライランのため安全）。
             Web からは必ず InterventionBridge.resolver を渡すこと。
+        defer_action: ⑥ の承認待ちを保存して終わるときの受け取り先（段階 B）。
+            渡すと、⑥ で承認が要るときに待たずに残りの組み立てを終え、最後に
+            `result` イベントを出す代わりに `defer_action(payload)` を呼ぶ
+            （`payload` は `DeferredAction.payload` の形）。⑥ の step の finished も出さない
+            （どちらも `resume_support_action()` が出す）。None（既定）なら今どおり待つ。
+            渡すのはジョブの runner（`jobs._support_runner`）だけ。
     """
     _emit: EmitFn = emit or (lambda _e: None)
     usage = UsageTracker()   # このリクエストの LLM 使用量（下で config の複製に付ける）
@@ -938,6 +1050,9 @@ def run_support_agent_core(
 
     # ⑥ アクション（v3）: 本人確認 → HITL（CONFIRM）→ バックエンド実行
     action_done = False
+    # 段階 B: 承認を待たずに保存して終わるとき、承認ダイアログの値と ⑥ の情報（それ以外は None）
+    deferred: Optional[Dict[str, Any]] = None
+    deferred_action: Optional[Dict[str, Any]] = None
     if do_action:
         # アクション語も原文で照合する（④ の強制エスカレと同じ理由）
         action = _decide_action(original_query, support.decision, profile, classify)
@@ -960,21 +1075,56 @@ def run_support_agent_core(
             identity_verifier = (
                 create_identity_verifier(dry_run=dry_run) if require_identity else None
             )
+
+            def _defer(decision: ActionDecision) -> str:
+                """承認を待たずに、承認ダイアログに出す値だけを取っておく（段階 B）。
+
+                ダイアログの文・選択肢・期限は、今の承認（`handler.handle`）と同じものにしたいので、
+                同じ設定で作った handler に要求を作らせ、受け取るだけで答えない。
+                """
+                nonlocal deferred
+                captured: List[InterventionRequest] = []
+
+                def _capture(request: InterventionRequest) -> InterventionResponse:
+                    captured.append(request)
+                    return InterventionResponse(action=InterventionAction.CANCEL)
+
+                create_intervention_handler(config, on_confirm=_capture).handle(decision)
+                request = captured[0]
+                deferred = {
+                    "message": request.message,
+                    "level": str(request.level.value),
+                    "reason": request.reason,
+                    "options": request.options,
+                    "confidence_score": request.confidence_score,
+                    "timeout_seconds": request.timeout_seconds,
+                }
+                return PENDING_ACTION_MESSAGE.format(action_type=action.action_type)
+
             support.action_result = _perform_action(
                 action, handler, backend,
                 identity_verifier=identity_verifier, identity=identity,
                 emit_log=lambda msg: log(msg, step="action"),
+                defer=_defer if defer_action is not None else None,
             )
             support.identity_checked = require_identity
             log(f"  [action] {support.action_result}", step="action")
-            step_finished(
-                "action",
-                action_type=action.action_type,
-                backend=backend.name,
-                dry_run=dry_run,
-                identity_checked=require_identity,
-                result_message=support.action_result,
-            )
+            if deferred is not None:
+                deferred_action = {
+                    "action": asdict(action),
+                    "dry_run": dry_run,
+                    "backend": backend.name,
+                    "identity_checked": require_identity,
+                }
+            else:
+                step_finished(
+                    "action",
+                    action_type=action.action_type,
+                    backend=backend.name,
+                    dry_run=dry_run,
+                    identity_checked=require_identity,
+                    result_message=support.action_result,
+                )
             action_done = True
     if not action_done:
         step_skipped("action")
@@ -1039,5 +1189,10 @@ def run_support_agent_core(
 
     support.usage = usage.summary()
     log(f"  [usage] {format_usage(support.usage)}")
+    if deferred is not None and deferred_action is not None and defer_action is not None:
+        # 段階 B: result は承認のあとで resume_support_action() が出す
+        defer_action({**deferred_action, "intervention": deferred,
+                      "result": result_to_dict(support)})
+        return support
     _emit(SupportEvent(type="result", data=result_to_dict(support)))
     return support
