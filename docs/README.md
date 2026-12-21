@@ -1,6 +1,6 @@
 # docs 棚卸し（リポジトリ直下 `docs/`）
 
-**Version 3.30** | 最終更新: 2026-12-20
+**Version 3.31** | 最終更新: 2026-12-21
 
 リポジトリ直下 `docs/` の一覧と、**どのディレクトリに何を置くかの境界**をまとめる。
 各領域の棚卸しは backend（[`README_backend_app.md`](../backend/app/docs/README_backend_app.md)・[`README_backend_api.md`](../backend/app/api/docs/README_backend_api.md)・[`README_backend_core.md`](../backend/app/core/docs/README_backend_core.md)） /
@@ -113,6 +113,7 @@ CLAUDE.md §9.1 の表を、判断に使える形へ具体化したもの。
 | 文書 | 種別 | 対象 | 行数 | Ver |
 |---|:--:|---|---:|---|
 | `qdrant_delete_collection.md` | E | `qdrant_delete_collection.py` — Qdrant のコレクション削除 CLI（2026-10-11 に `qa_qdrant/docs/` から移した） | 344 | 1.2 |
+| `retrieval_rerank_spec.md` | E | 検索結果の並べ直し（リランカー）と検索だけの評価、P-09・P-11 の仕様書（**許可待ち・未実装**）。対象の `grace/rerank.py`・`scripts/eval_retrieval.py` はまだ無い。実装したら `grace/docs/rerank.md`・`scripts/docs/eval_retrieval.md` へ移す | 584 | 1.0 |
 
 ### 3.3 TODO・改善候補
 
@@ -262,3 +263,4 @@ EOF
 | 3.28 | 2026-12-19 | MCP サーバーの実装にあわせて `mcp_server_spec.md` を `mcp_server/docs/server.md` へ移し、`README_mcp_server.md` への参照を足した（全 11 領域） |
 | 3.29 | 2026-12-20 | `prompt_injection_spec.md`（プロンプトインジェクション対策の仕様書・許可待ち）を §3.2 に追加 |
 | 3.30 | 2026-12-20 | `prompt_injection_spec.md` を、実装にあわせて `grace/docs/untrusted.md` へ移した |
+| 3.31 | 2026-12-21 | `retrieval_rerank_spec.md`（リランカーと検索だけの評価の仕様書・許可待ち）を §3.2 に追加 |
