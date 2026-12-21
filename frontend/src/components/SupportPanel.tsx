@@ -16,6 +16,7 @@ import {
   fetchVerticals,
   startQuery,
   subscribeStream,
+  type StreamSubscription,
 } from '../api/client';
 import { forgetJob, recallJob, rememberJob } from '../state/activeJobs';
 import { interventionKind } from '../state/interventionKind';
@@ -58,7 +59,7 @@ export function SupportPanel({
   const [verticalsError, setVerticalsError] = useState<string | null>(null);
   const [loadingVerticals, setLoadingVerticals] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const unsubscribeRef = useRef<(() => void) | null>(null);
+  const unsubscribeRef = useRef<StreamSubscription | null>(null);
   const showVertical = variant === 'vertical';
   // 実行中のジョブを覚えておく単位（基本版と業界版は別々に覚える。`state/activeJobs.ts`）
   const jobKind = variant === 'basic' ? 'support-basic' : 'support-vertical';
@@ -152,6 +153,7 @@ export function SupportPanel({
           state.jobId, state.intervention.intervention_id, approve, selectedOption,
         );
         dispatch({ type: 'confirm_sent' });
+        unsubscribeRef.current?.refresh();   // 切断に気づいていなくても、結果をすぐ受け取る
       } catch (error) {
         dispatch({
           type: 'failed',

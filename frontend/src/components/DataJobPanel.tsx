@@ -20,6 +20,7 @@ import {
   startQaGeneration,
   startRegister,
   subscribeStream,
+  type StreamSubscription,
 } from '../api/client';
 import { forgetJob, recallJob, rememberJob } from '../state/activeJobs';
 import {
@@ -118,7 +119,7 @@ export function DataJobPanel({
   // 開始・完了時刻。完了の記録は phase の決着を見て自動で入る（useJobTiming）。
   const [timing, beginTiming, observeTiming] = useJobTiming(state.phase);
   const [confirming, setConfirming] = useState(false);
-  const unsubscribeRef = useRef<(() => void) | null>(null);
+  const unsubscribeRef = useRef<StreamSubscription | null>(null);
 
   // ディレクトリを変えたらファイル一覧を取り直す。
   // 早期 return でも必ずクリーンアップを返す（SSE の解除漏れ防止）
@@ -258,6 +259,7 @@ export function DataJobPanel({
       try {
         await confirmDataIntervention(state.jobId, state.intervention.intervention_id, approve);
         dispatch({ type: 'confirm_sent' });
+        unsubscribeRef.current?.refresh();   // 切断に気づいていなくても、結果をすぐ受け取る
       } catch (error) {
         dispatch({
           type: 'failed',

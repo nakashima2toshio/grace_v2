@@ -173,3 +173,51 @@ describe('subscribeStream の再接続', () => {
     expect(FakeEventSource.instances).toHaveLength(1);
   });
 });
+
+describe('refresh（承認の直後のつなぎ直し）', () => {
+  // 承認待ちのあいだに backend が再起動すると、切断が画面へ伝わらないことがある
+  // （2026-12-22 に開発サーバの中継ごしで確認。結果が出るまで約 40 秒「実行中…」のままだった）。
+  it('見張りの 60 秒を待たずに張り直し、リプレイ分は二重に渡さない', () => {
+    const c = collect();
+    const subscription = subscribeStream('job1', c.onEvent, c.onError, 'support');
+    const first = latest();
+    first.emit({ seq: 0, type: 'step', step: 'action' });
+    first.emit({ seq: 1, type: 'intervention', step: 'action' });
+
+    subscription.refresh();   // 時計は進めない
+
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(first.readyState).toBe(FakeEventSource.CLOSED);
+    const second = latest();
+    expect(second.url).toBe('/api/support/stream/job1');
+    second.emit({ seq: 0, type: 'step', step: 'action' });
+    second.emit({ seq: 1, type: 'intervention', step: 'action' });
+    second.emit({ seq: 2, type: 'result' });
+    second.emit({ type: 'done', status: 'completed' });
+    expect(c.events.map((e) => e.seq ?? e.type)).toEqual([0, 1, 2, 'done']);
+    expect(c.errors).toEqual([]);
+  });
+
+  it('張り直しを待っている途中なら、待たずに 1 本だけ張る', () => {
+    const c = collect();
+    const subscription = subscribeStream('job1', c.onEvent, c.onError, 'support');
+    latest().fail();   // 1 秒後に張り直す予定になる
+    subscription.refresh();
+    expect(FakeEventSource.instances).toHaveLength(2);
+    vi.advanceTimersByTime(5_000);   // 予定のほうは取り消されている
+    expect(FakeEventSource.instances).toHaveLength(2);
+  });
+
+  it('done を受けたあと・購読解除のあとは何もしない', () => {
+    const c = collect();
+    const finished = subscribeStream('job1', c.onEvent, c.onError, 'support');
+    latest().emit({ type: 'done', status: 'completed' });
+    finished.refresh();
+    expect(FakeEventSource.instances).toHaveLength(1);
+
+    const released = subscribeStream('job2', c.onEvent, c.onError, 'support');
+    released();
+    released.refresh();
+    expect(FakeEventSource.instances).toHaveLength(2);
+  });
+});

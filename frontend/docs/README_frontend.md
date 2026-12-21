@@ -1,6 +1,6 @@
 # README_frontend.md - frontend/ 責務・構成・モジュール構造
 
-**Version 3.13** | 最終更新: 2026-12-21
+**Version 3.14** | 最終更新: 2026-12-22
 
 `frontend/`（Vite + React 18 + TypeScript）の**入口文書**である。
 前半（§1〜§7）で frontend の責務・構成・モジュール構造・データの流れを説明し、
@@ -216,7 +216,7 @@ frontend/
     ├── types.ts              # API スキーマの型（backend/app/schemas.py と 1:1・437 行）
     ├── styles.css            # グローバル CSS（1,348 行）
     ├── api/
-    │   └── client.ts         # fetch / EventSource を包む唯一の通信層（383 行）
+    │   └── client.ts         # fetch / EventSource を包む唯一の通信層（404 行）
     ├── components/           # 19 コンポーネント（.tsx）+ ReviewForm の例文テスト
     ├── state/                # 判断ロジックの純関数・reducer・ストア（23 モジュール）+ テスト
     └── markdown/
@@ -545,11 +545,11 @@ result の型が違うため**無理にジェネリック化しない**方針で
 | 文書 | 対象 | 実装行数 | 版 | 重要度 |
 |---|---|---:|---|:--:|
 | `App.md` | `App.tsx` — タブ切替・パネルの振り分け・ヘッダーのモデル選択 | 174 | 1.8 | ★★ |
-| `SupportPanel.md` | `components/SupportPanel.tsx` — 基本版 / GRACE-Support 共用 | 228 | 1.10 | ★★★ |
-| `ReviewPanel.md` | `components/ReviewPanel.tsx` — GRACE-Review 本体 | 266 | 1.11 | ★★★ |
+| `SupportPanel.md` | `components/SupportPanel.tsx` — 基本版 / GRACE-Support 共用 | 230 | 1.11 | ★★★ |
+| `ReviewPanel.md` | `components/ReviewPanel.tsx` — GRACE-Review 本体 | 268 | 1.12 | ★★★ |
 | `DataPanel.md` | `components/DataPanel.tsx` — データ管理タブの枠（サブタブ） | 111 | 1.6 | ★★ |
-| `DataJobPanel.md` | `components/DataJobPanel.tsx` — チャンキング / Q/A 作成 / 登録ジョブ | 739 | 1.13 | ★★★ |
-| `CollectionPanel.md` | `components/CollectionPanel.tsx` — コレクション管理 | 413 | 1.6 | ★★ |
+| `DataJobPanel.md` | `components/DataJobPanel.tsx` — チャンキング / Q/A 作成 / 登録ジョブ | 741 | 1.14 | ★★★ |
+| `CollectionPanel.md` | `components/CollectionPanel.tsx` — コレクション管理 | 415 | 1.7 | ★★ |
 
 ### 8.2 入力・モーダル
 
@@ -590,7 +590,7 @@ result の型が違うため**無理にジェネリック化しない**方針で
 | 文書 | 対象 | 版 |
 |---|---|---|
 | [`state/*.md`](state/)（23 本） | `src/state/*.ts`（§10 の全モジュール） | 1.0 |
-| [`api/client.md`](api/client.md) | `src/api/client.ts` — backend との通信の全関数・SSE の張り直し | 1.1 |
+| [`api/client.md`](api/client.md) | `src/api/client.ts` — backend との通信の全関数・SSE の張り直し | 1.2 |
 | [`markdown/parseMarkdown.md`](markdown/parseMarkdown.md) | `src/markdown/parseMarkdown.ts` — 回答本文の Markdown パーサ（描画は `Markdown.md`） | 1.0 |
 
 ---
@@ -656,11 +656,11 @@ result の型が違うため**無理にジェネリック化しない**方針で
 
 ## 11. テスト件数（実測）
 
-**2026-12-21 に `cd frontend && npx vitest run` を実行した実測値（`activeJobs.test.ts` が 8 → 16 件）。記憶で書かないこと。**
+**2026-12-22 に `cd frontend && npx vitest run` を実行した実測値（`api/client.test.ts` が 6 → 9 件）。記憶で書かないこと。**
 
 ```
 Test Files  26 passed (26)
-     Tests  354 passed (354)
+     Tests  357 passed (357)
 ```
 
 | テストファイル | 件数 |
@@ -687,7 +687,7 @@ Test Files  26 passed (26)
 | `state/selectionKeys.test.ts` | 9 |
 | `state/activeJobs.test.ts` | 16 |
 | `state/streamWatch.test.ts` | 8 |
-| `api/client.test.ts` | 6 |
+| `api/client.test.ts` | 9 |
 | `state/jobReducer.test.ts` | 7 |
 | `state/interventionKind.test.ts` | 4 |
 | `state/modelLabel.test.ts` | 5 |
@@ -798,3 +798,4 @@ rm docs/state/_ex.ts
 | 3.11 | 2026-12-20 | 怪しい文の警告の表示に追随（`AnswerCard.md` 1.5・`ReviewPanel.md` 1.10） |
 | 3.12 | 2026-12-21 | `AnswerCard` の業界のナレッジが無いときの警告（`scope_warning`）に追随（行数・Ver） |
 | 3.13 | 2026-12-21 | ジョブの保存にあわせ、`activeJobs` の置き場所が `sessionStorage` になったこと（§7.4）、GRACE-Support / GRACE-Review もつなぎ直すこと、`fetchJobStatus` を足したこと、行数・Ver・テスト件数（354 件）を追随させた |
+| 3.14 | 2026-12-22 | 承認・拒否の直後のつなぎ直し（`StreamSubscription.refresh()`）にあわせ、`api/client.ts` と 4 つのパネルの行数・Ver、テスト件数（357 件）を追随させた |

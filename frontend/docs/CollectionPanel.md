@@ -1,6 +1,6 @@
 # CollectionPanel.tsx - コレクション管理（一覧・詳細・削除） ドキュメント
 
-**Version 1.6** | 最終更新: 2026-10-12
+**Version 1.7** | 最終更新: 2026-12-22
 
 ---
 
@@ -307,7 +307,7 @@ payload のキーはコレクションごとに違うため、**列を固定で�
 | `fetchCollectionPoints` | GET | `/api/qdrant/collections/{name}/points?limit=20` | プレビュー |
 | `startDelete` | POST | `/api/qdrant/delete` | 削除ジョブの起動 |
 | `subscribeStream` | GET(SSE) | `/api/data/stream/{job_id}` | 進捗の購読（`kind='data'`） |
-| `confirmDataIntervention` | POST | `/api/data/confirm/{job_id}` | HITL 応答 |
+| `confirmDataIntervention` | POST | `/api/data/confirm/{job_id}` | HITL 応答。送ったら `unsubscribeRef.current?.refresh()` でつなぎ直す |
 
 ### 5.2 削除ジョブのステップ
 
@@ -457,3 +457,4 @@ Qdrant の Named vectors 構成では、`fetch_collection_info()` が
 | 1.4 | 2026-09-24 | `a_react_page_md_format.md` v1.1 に追随（2026-09-24）。概要に「各責務対応のモジュール」（主な責務と 1:1）を追加し、`## 1.` を「アーキテクチャ構成図」として **1.1 システム全体での位置づけ（3 層）** と 1.2 コンポーネントツリー図の 2 枚構成にした。Mermaid の `classDef subgraphStyle` の欠落を補った |
 | 1.5 | 2026-10-10 | テストの所在を `backend/tests/` からリポジトリ直下の `tests/` へ移したのに追随（パス・コマンド・import の表記） |
 | 1.6 | 2026-10-12 | テスト件数を 2026-10-12 の `npx vitest run` の実測へ更新（`dataReducer` 21 → 24）。§5 に SSE の張り直しの注記を追加 |
+| 1.7 | 2026-12-22 | 承認・拒否を送った直後に、購読をつなぎ直すようにした（`StreamSubscription.refresh()`。承認待ちのあいだに backend が再起動すると切断が画面へ伝わらず、結果が出るまで約 40 秒「実行中…」のままだった。[`api/client.md`](api/client.md) §3.2） |

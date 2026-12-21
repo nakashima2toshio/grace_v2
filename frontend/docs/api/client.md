@@ -1,6 +1,6 @@
 # client.ts - backend API クライアント ドキュメント
 
-**Version 1.1** | 最終更新: 2026-12-21
+**Version 1.2** | 最終更新: 2026-12-22
 
 ---
 
@@ -19,7 +19,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| ファイル | `frontend/src/api/client.ts`（383 行） |
+| ファイル | `frontend/src/api/client.ts`（404 行） |
 | 種別 | 純ロジック（API クライアント。`fetch` / `EventSource` を包む） |
 | 利用元 | `App.tsx`（モデル情報）/ `components/SupportPanel.tsx` / `ReviewPanel.tsx` / `DataJobPanel.tsx` / `CollectionPanel.tsx` |
 | 対応バックエンド | `backend/app/api/`（`support.py` / `review.py` / `meta.py` / `qdrant.py` / `data.py`）。Vite の dev サーバが `/api` を `http://127.0.0.1:8000` へ転送する |
@@ -42,7 +42,7 @@ SSE の購読関数 `subscribeStream` は 1 本を共用する。
 | 1 | エラーの変換 | `requireOk`（非公開） | `response.ok` でなければ本文（無ければ `statusText`）を入れて投げる。`state/metaFetch.ts` がこの形を読む |
 | 2 | 起動と承認の応答 | `startQuery` / `confirmIntervention` / `startReview` / `confirmReviewIntervention` / `startChunking` / `startQaGeneration` / `startRegister` / `startDelete` / `confirmDataIntervention` | 起動は `{ job_id, stream_url }` を返す。削除は HTTP DELETE ではなく POST（承認を経ずに消える経路を作らない） |
 | 3 | 取得 | `fetchModels` / `fetchModelInfo` / `fetchVerticals` / `fetchRuleSets` / `fetchQdrantHealth` / `fetchCollections` / `fetchCollectionDetail` / `fetchCollectionPoints` / `fetchInputFiles` / `fetchDataJobStatus` / `fetchJobStatus` | パスの部品は `encodeURIComponent` する |
-| 4 | 進捗の購読 | `subscribeStream` | 判断は `state/streamWatch.ts`。戻り値の解除関数をアンマウント・再送信で呼ぶ |
+| 4 | 進捗の購読 | `subscribeStream` | 判断は `state/streamWatch.ts`。戻り値の解除関数をアンマウント・再送信で呼び、承認・拒否を送った直後は `refresh()` を呼ぶ |
 
 ---
 
@@ -96,7 +96,7 @@ style Ext fill:#1a1a1a,stroke:#fff,color:#fff
 | | `fetchModelInfo()` | `GET /api/model` | `ModelInfo` |
 | | `fetchVerticals()` | `GET /api/verticals` | `VerticalInfo[]` |
 | | `fetchRuleSets()` | `GET /api/rulesets` | `RuleSetInfo[]` |
-| SSE | `subscribeStream(jobId, onEvent, onError, kind: 'support' \| 'review' \| 'data' = 'support')` | `GET /api/{kind}/stream/{job_id}` | 解除関数 `() => void` |
+| SSE | `subscribeStream(jobId, onEvent, onError, kind: 'support' \| 'review' \| 'data' = 'support')` | `GET /api/{kind}/stream/{job_id}` | `StreamSubscription`（呼ぶと解除・`refresh()` でつなぎ直し） |
 | Qdrant | `fetchQdrantHealth()` | `GET /api/qdrant/health` | `QdrantHealth`（**落ちていても 200**。`available` で判定する） |
 | | `fetchCollections()` | `GET /api/qdrant/collections` | `CollectionInfo[]` |
 | | `fetchCollectionDetail(name)` | `GET /api/qdrant/collections/{name}` | `CollectionDetail` |
@@ -116,7 +116,12 @@ export function subscribeStream(
   onEvent: (event: SupportEvent) => void,
   onError: (message: string) => void,
   kind: 'support' | 'review' | 'data' = 'support',
-): () => void
+): StreamSubscription
+
+export interface StreamSubscription {
+  (): void;
+  refresh: () => void;
+}
 ```
 
 > 📌 `fetchDataJobStatus` は**再購読の前に「ジョブがまだ在るか」を確かめる**ために使う。`JobManager` は完了ジョブを 50 件までしか
@@ -231,10 +236,16 @@ onEvent done
 | `onerror` | 張り直す（1・2・4・8・10 秒待ち）。閉じた後・古い接続からの通知は無視 |
 | 60 秒何も届かない | 張り直す |
 | 何も受け取れないまま 5 回失敗 | 購読を止め、`onError` を **1 回だけ**呼ぶ |
+| `refresh()` を呼ぶ | いまの接続を閉じ、**待たずに**張り直す。張り直しの予約があれば取り消す（二重に張らない）。`done` のあと・解除のあとは何もしない |
 | 解除関数を呼ぶ | 接続を閉じ、タイマーを止める。以後は張り直さない |
 
 > ⚠️ **解除関数は必ず呼ぶ。** 各コンテナは解除関数を ref に持ち、再送信の直前とアンマウント時（`useEffect` のクリーンアップ）に呼ぶ。
 > 呼ばないと離れたタブの接続とタイマーが残る（SSE の購読解除漏れはこのプロジェクトで最も起きやすいバグ）。
+
+> 📌 **承認・拒否を送ったら `refresh()` を呼ぶ**（`SupportPanel` / `ReviewPanel` / `DataJobPanel` / `CollectionPanel` の `respond`）。
+> 承認待ちのあいだに backend が再起動すると、開発サーバ（:5173）ごしでは切断が `onerror` として届かなかった（2026-12-22 に画面で確認。
+> 中継のどこで止まるかは調べていない）。60 秒の見張りに任せると、実行は終わっているのに画面だけ「実行中…」が続く（実測で約 40 秒）。
+> `refresh()` を足したあとは、承認と同じ秒に結果が出た。
 
 ---
 
@@ -242,7 +253,7 @@ onEvent done
 
 | テストファイル | 対象 | 件数 | 実行 |
 |---|---|---:|---|
-| `src/api/client.test.ts` | `subscribeStream` の張り直し（無音の検知とリプレイの読み飛ばし・keepalive・`onerror`・あきらめ・`done`・解除） | 6 | `npm test` |
+| `src/api/client.test.ts` | `subscribeStream` の張り直し（無音の検知とリプレイの読み飛ばし・keepalive・`onerror`・あきらめ・`done`・解除・`refresh()`） | 9 | `npm test` |
 
 起動・取得の関数（`fetch` を包むだけ）にはテストが無い。型は `npm run lint`（`tsc --noEmit`）で検査している。
 
@@ -256,3 +267,4 @@ onEvent done
 |---|---|---|
 | 1.0 | 2026-10-12 | 新規作成（`a_react_page_md_format.md` §2.4 の軽量構成）。以前は README §6 と各パネル文書が実質の記述で、個別文書を持っていなかった。使用例 2 本は偽の `fetch` / `EventSource` を差し込んで esbuild + node で実行して確かめた |
 | 1.1 | 2026-12-21 | `fetchJobStatus(jobId, 'support' | 'review')`（`GET /api/{kind}/result/{job_id}`）を足した。GRACE-Support / GRACE-Review のパネルがつなぎ直す前の存在確認に使う（ジョブの保存にあわせて。2026-12-21） |
+| 1.2 | 2026-12-22 | `subscribeStream` の戻り値を `StreamSubscription`（解除関数 ＋ `refresh()`）にした。承認・拒否を送った直後に 4 つのパネルが `refresh()` を呼び、見張りの 60 秒を待たずにつなぎ直す。テスト 6 → 9 件 |

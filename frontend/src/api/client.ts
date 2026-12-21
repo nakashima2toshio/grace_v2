@@ -130,6 +130,18 @@ export async function fetchRuleSets(): Promise<RuleSetInfo[]> {
   return response.json();
 }
 
+/** `subscribeStream` の戻り値。呼ぶと購読を解除する。 */
+export interface StreamSubscription {
+  (): void;
+  /**
+   * いますぐつなぎ直す。**承認・拒否を送った直後に呼ぶ。**
+   *
+   * 承認待ちのあいだに backend が再起動すると、切断が画面へ伝わらないことがある。
+   * 見張り（60 秒の無音）に任せると、承認は通っているのに画面だけ「実行中…」が続く。
+   */
+  refresh: () => void;
+}
+
 /**
  * SSE でステップ進捗を購読する。`done` イベントで自動クローズ。
  * 戻り値は購読解除関数（アンマウント時に呼ぶ）。
@@ -150,7 +162,7 @@ export function subscribeStream(
   onEvent: (event: SupportEvent) => void,
   onError: (message: string) => void,
   kind: 'support' | 'review' | 'data' = 'support',
-): () => void {
+): StreamSubscription {
   const url = `/api/${kind}/stream/${jobId}`;
   let source: EventSource | null = null;
   let stopped = false;
@@ -222,8 +234,17 @@ export function subscribeStream(
     if (!stopped && source && isStreamStalled(lastActivity, Date.now())) reconnect();
   }, STREAM_CHECK_INTERVAL_MS);
 
+  // 終わった購読（done・解除・あきらめ）は張り直さない。予約済みの張り直しは取り消し、
+  // 二重に張らない。リプレイ分は `lastSeq` が読み飛ばす
+  const refresh = () => {
+    if (stopped) return;
+    clearTimeout(retryTimer);
+    source?.close();
+    open();
+  };
+
   open();
-  return stop;
+  return Object.assign(stop, { refresh });
 }
 
 

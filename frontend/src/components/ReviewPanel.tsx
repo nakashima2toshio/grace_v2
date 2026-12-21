@@ -10,6 +10,7 @@ import {
   fetchRuleSets,
   startReview,
   subscribeStream,
+  type StreamSubscription,
 } from '../api/client';
 import { forgetJob, recallJob, recallJobContext, rememberJob } from '../state/activeJobs';
 import { metaErrorMessage } from '../state/metaFetch';
@@ -41,7 +42,7 @@ export function ReviewPanel({
   const [confirming, setConfirming] = useState(false);
   // 入力欄にいまある文書（結果が古いかの判定に使う。`state/staleResult.ts`）
   const [draftDocument, setDraftDocument] = useState<string | null>(null);
-  const unsubscribeRef = useRef<(() => void) | null>(null);
+  const unsubscribeRef = useRef<StreamSubscription | null>(null);
 
   const loadRulesets = useCallback(() => {
     setLoadingRulesets(true);
@@ -144,6 +145,7 @@ export function ReviewPanel({
           approve,
         );
         dispatch({ type: 'confirm_sent' });
+        unsubscribeRef.current?.refresh();   // 切断に気づいていなくても、結果をすぐ受け取る
       } catch (error) {
         dispatch({
           type: 'failed',

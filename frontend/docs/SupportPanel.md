@@ -1,6 +1,6 @@
 # SupportPanel.tsx - 問い合わせ → 回答 パネル ドキュメント
 
-**Version 1.10** | 最終更新: 2026-12-21
+**Version 1.11** | 最終更新: 2026-12-22
 
 ---
 
@@ -75,7 +75,7 @@
 | SSE 購読 | `subscribe(jobId)` → `subscribeStream(..., 'support')` | 前回の購読を切ってから張る。解除関数を `unsubscribeRef` に保持 |
 | つなぎ直し | マウント時の `useEffect` | `recallJob()` → `fetchJobStatus()` → `dispatch('started')` → `subscribe()`。404 なら `forgetJob()` |
 | 多重購読の防止 | `unsubscribeRef.current?.()` | **新しい送信の直前**に前回の購読を切る |
-| HITL 応答 | `respond(approve)` | `confirmIntervention()` → `dispatch('confirm_sent')` |
+| HITL 応答 | `respond(approve)` | `confirmIntervention()` → `dispatch('confirm_sent')` → `unsubscribeRef.current?.refresh()`（結果をすぐ受け取るため、つなぎ直す） |
 | 二重送信の防止 | `running` prop | `state.phase === 'running'` を `QueryForm` へ渡す |
 | リード文の切替 | `LEAD[variant]` | 基本版 / Support で説明文を変える |
 | 承認待ちの種別判定 | `interventionKind(state.intervention)` | `'question'` → `QuestionSelectModal` / `'action'` → `ConfirmModal` |
@@ -219,7 +219,7 @@ export function SupportPanel({
 | `loadingVerticals` | `boolean` | `false` | `loadVerticals()` の前後 | 再取得中。バナーのボタンを `disabled` にする |
 | `confirming` | `boolean` | `false` | `respond()` の前後 | 承認送信中。モーダルのボタンを `disabled` にする |
 | `timing` | `JobTiming` | `EMPTY_TIMING` | `beginTiming()` / `observeTiming()` | 開始・完了時刻。`useJobTiming(state.phase)` が返す（実体は `useState`） |
-| `unsubscribeRef` | `useRef<(() => void) \| null>` | `null` | 購読開始時 | SSE 解除関数の保持（**再レンダリングで消えないよう ref**） |
+| `unsubscribeRef` | `useRef<StreamSubscription \| null>` | `null` | 購読開始時 | SSE 解除関数の保持（**再レンダリングで消えないよう ref**） |
 
 > 📝 **`unsubscribeRef` が `useState` ではなく `useRef` である理由**: 解除関数は
 > 描画に関係しない。`useState` にすると更新のたびに再レンダリングが走る。
@@ -433,6 +433,7 @@ sequenceDiagram
     P->>C: confirmIntervention(jobId, interventionId, true)
     C->>B: POST /api/support/confirm/{job_id}
     P->>P: dispatch({type:'confirm_sent'})（モーダルを閉じる）
+    P->>C: refresh()（つなぎ直す。渡し済みの分は seq で読み飛ばす）
     B-->>C: data: {type:"result"} → data: {type:"done"}
     C->>C: source.close()
     C-->>P: dispatch({type:'event'}) → phase='completed'
@@ -551,7 +552,7 @@ class S,V,R,Go,Err,Fail,Stream,I,M,D default
 | `src/state/serverTiming.test.ts` | サーバ権威タイムスタンプの反映（同上） | 16 |
 | `src/state/submitKey.test.ts` | 送信キー（IME 変換中は送信しない）（[`state/submitKey.md`](state/submitKey.md)） | 10 |
 | `src/state/formMemory.test.ts` | タブ切替時の入力退避（[`state/formMemory.md`](state/formMemory.md)） | 13 |
-| `src/api/client.test.ts` | SSE の張り直し（[`api/client.md`](api/client.md)） | 6 |
+| `src/api/client.test.ts` | SSE の張り直し（[`api/client.md`](api/client.md)） | 9 |
 
 `tests/test_api.py` が呼び先の API（ジョブ起動・SSE・confirm）を押さえる
 （`uv run pytest tests`）。
@@ -590,3 +591,4 @@ class S,V,R,Go,Err,Fail,Stream,I,M,D default
 | 1.8 | 2026-10-10 | テストの所在を `backend/tests/` からリポジトリ直下の `tests/` へ移したのに追随（パス・コマンド・import の表記） |
 | 1.9 | 2026-10-12 | 実装と突き合わせ: §4.1 から 2026-09-23 に `App` へ移した「モデル選択肢・既定モデルの取得」の行を削除（コードには無い）。§5.2.1（SSE の張り直し）を追加。§9 のテスト件数を実測へ更新（`queryParams` 25 → 27・全体 18 ファイル / 266 件 → 26 ファイル / 346 件。`api/client.test.ts` を追加）し、新設した `state/*.md` へリンク。§3.3 とツリー図に `model` prop を追加。変更履歴の 1.1b を日付順の位置へ移した |
 | 1.10 | 2026-12-21 | タブ切替・ページの再読み込みのあとに、実行中・完了したジョブへつなぎ直すようにした（起動したら `rememberJob('support-basic' | 'support-vertical')`、マウント時に `recallJob` → `fetchJobStatus` → 再購読。404 なら `forgetJob`）。購読を `subscribe()` に切り出した。[`job_store.md`](../../backend/app/core/docs/job_store.md) |
+| 1.11 | 2026-12-22 | 承認・拒否を送った直後に、購読をつなぎ直すようにした（`StreamSubscription.refresh()`。承認待ちのあいだに backend が再起動すると切断が画面へ伝わらず、結果が出るまで約 40 秒「実行中…」のままだった。[`api/client.md`](api/client.md) §3.2） |

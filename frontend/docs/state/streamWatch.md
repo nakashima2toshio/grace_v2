@@ -1,6 +1,6 @@
 # streamWatch.ts - SSE の見張りと張り直しの判断 ドキュメント
 
-**Version 1.0** | 最終更新: 2026-10-12
+**Version 1.1** | 最終更新: 2026-12-22
 
 ---
 
@@ -185,7 +185,7 @@ false true
 | テストファイル | 対象 | 件数 | 実行 |
 |---|---|---:|---|
 | `src/state/streamWatch.test.ts` | `isStreamStalled` 3 件・`isReplayedEvent` 3 件・`retryDelayMs` 2 件 | 8 | `npm test` |
-| `src/api/client.test.ts` | `subscribeStream` の張り直し・読み飛ばし・あきらめ（偽の `EventSource` で） | 6 | `npm test` |
+| `src/api/client.test.ts` | `subscribeStream` の張り直し・読み飛ばし・あきらめ（偽の `EventSource` で） | 9 | `npm test` |
 
 件数は 2026-10-12 に `npx vitest run` で実測した。
 
@@ -196,3 +196,4 @@ false true
 | バージョン | 日付 | 変更内容 |
 |---|---|---|
 | 1.0 | 2026-10-12 | 新規作成（`a_react_page_md_format.md` §2.4 の軽量構成）。使用例は esbuild + node で実行して確かめた |
+| 1.1 | 2026-12-22 | `api/client.test.ts` の件数を 6 → 9 に直した（承認の直後のつなぎ直し `refresh()` のテスト 3 件。判断の規則は変えていない） |
