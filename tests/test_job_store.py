@@ -112,6 +112,25 @@ class TestStageA:
         # 同じ job_id は同じものを返す（SSE と承認が同じジョブを見るため）
         assert m2.get(job.job_id) is again
 
+    def test_1b_done_only_after_saved(self, db):
+        """`job.done` が真になった時点で、終わったことが保存に書き終わっている。
+
+        逆順（メモリを先に書き換え、あとで保存）だと、その隙に別の読み手が「実行中」を読み、
+        `recover()` が完了したジョブを「中断」で閉じてしまう（2026-12-21 に CI で起きた）。
+        保存を遅らせて、その隙を必ず作る。
+        """
+        class SlowFinishStore(JobStore):
+            def finish(self, *args, **kwargs):
+                time.sleep(0.3)
+                return super().finish(*args, **kwargs)
+
+        m1 = JobManager(store=SlowFinishStore(db))
+        job = m1.start({}, runner=lambda p, emit, confirm: {"answer": "ok"}, kind="support")
+        _wait(lambda: job.done)
+        stored = JobStore(db).load(job.job_id)
+        assert stored is not None
+        assert stored.status == "completed"
+
     def test_2_running_job_becomes_interrupted(self, db):
         release = threading.Event()
 

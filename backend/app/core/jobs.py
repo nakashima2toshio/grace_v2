@@ -180,13 +180,16 @@ class Job:
 
     def finish(self, status: str, result: Optional[Dict[str, Any]] = None) -> None:
         with self.cond:
-            self.status = status
-            self.result = result
-            self.finished_at = time.time()
+            finished_at = time.time()
+            # 先に保存し、あとでメモリを書き換える。`done`（= status が running 以外）は
+            # 錠を取らずに読まれるので、逆順だと「終わったのに保存はまだ実行中」の隙ができる。
             if self.store is not None:
                 self.store.finish(
-                    self.job_id, status, result, self.finished_at, keep=MAX_FINISHED_JOBS
+                    self.job_id, status, result, finished_at, keep=MAX_FINISHED_JOBS
                 )
+            self.result = result
+            self.finished_at = finished_at
+            self.status = status
             self.cond.notify_all()
 
     @classmethod

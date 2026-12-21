@@ -268,7 +268,7 @@ mp.undo()
 | `tests/test_vertical_scope.py` / `test_no_info_judge.py` | 11 / 18 | 担当範囲・④' 情報なし判定 |
 | `tests/test_jobs_generic.py` / `test_done_event_timing.py` | 18 / 4 | `jobs.py`（runner の登録・終端イベントの時刻） |
 | `tests/test_intervention_bridge.py` | 5 | `intervention_bridge.py` |
-| `tests/test_job_store.py` | 17 | `job_store.py`・保存と再開（2026-12-21 実測） |
+| `tests/test_job_store.py` | 18 | `job_store.py`・保存と再開（2026-12-21 実測） |
 | `tests/test_job_logs.py` | 10 | `job_logs.py` |
 | `tests/test_review_*.py`（26 本） | 409 | Review 系（`review_agent.py` 65・`review_facts.py` 15・`api/review.py` 21 ほか） |
 

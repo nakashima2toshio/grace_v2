@@ -1,6 +1,6 @@
 # job_store.py - ジョブと承認待ちの保存・再開 ドキュメント
 
-**Version 1.1** | 最終更新: 2026-12-21
+**Version 1.2** | 最終更新: 2026-12-21
 
 > **本書の位置づけ**: `backend/app/core/job_store.py`（新規）と、それを使う `jobs.py`・`support_agent.py`・`main.py`・画面のつなぎ直しをまとめた文書。
 > 仕様書（v1.0・直下 `docs/job_persistence_spec.md`）として許可をいただき、実装したあと、ここへ移して実装に合わせた。
@@ -10,7 +10,7 @@
 >
 > | 項目 | 確かめ方 | 該当箇所 |
 > |---|---|---|
-> | 再起動しても結果が読める・実行中は中断になる・⑥ の承認待ちは再起動をまたぐ | `tests/test_job_store.py`（17 件・スタブ・費用 $0） | §5.2 |
+> | 再起動しても結果が読める・実行中は中断になる・⑥ の承認待ちは再起動をまたぐ | `tests/test_job_store.py`（18 件・スタブ・費用 $0） | §5.2 |
 > | 直す前のコードでは落ちる | `jobs.py`・`support_agent.py`・`main.py` を master の版に戻して流すと、17 件中 15 件が落ちた（通った 2 件は、`JobStore` だけを見る #10 と、保存先なしでも承認が今どおり動くことを見る互換のテスト） | §5.2 |
 > | 既存の承認の往復（承認・拒否・2 回目は `not_waiting`）が変わらない | `tests/test_api.py` を変えずに、新しい流れで通した | §4.5 |
 > | 使用例の出力 | 動かして確かめた（スタブ・費用 $0） | §8.1 |
@@ -364,11 +364,12 @@ AI も Embedding も呼んでいない。実際の画面で §3.3 を試すと�
 
 ### 5.2 終わりの基準とテスト
 
-`tests/test_job_store.py`（17 件。2026-12-21 実行・すべて合格）。再起動は、同じ保存ファイルで `JobManager` を作り直すことで代わりにし、前の `JobManager` は `_stop()` で止める（保存先へ書かせず、期限の見張りを外す）。
+`tests/test_job_store.py`（18 件。2026-12-21 実行・すべて合格）。再起動は、同じ保存ファイルで `JobManager` を作り直すことで代わりにし、前の `JobManager` は `_stop()` で止める（保存先へ書かせず、期限の見張りを外す）。
 
 | # | テスト | 確かめること |
 |---|---|---|
 | 1 | `test_1_finished_job_survives_restart` | 完了したジョブを作り直した `JobManager` で読むと、結果・イベント・時刻が同じ。2 回引くと同じものが返る |
+| 1b | `test_1b_done_only_after_saved` | `job.done` が真になった時点で、完了が保存に書き終わっている（保存をわざと 0.3 秒遅らせて確かめる。逆順だと、その隙に読み直したジョブが「実行中」に見え、`recover()` が「中断」で閉じる。2026-12-21 に CI で起きた） |
 | 2 | `test_2_running_job_becomes_interrupted` | 実行中のまま作り直すと `failed` になり、最後のイベントが「再起動で中断」 |
 | 3 | `test_3_other_approvals_are_interrupted_and_not_run`（support・review・delete の 3 件） | `InterventionBridge` で待つ承認（0-(A)・Review ⑦・データ管理と同じ仕組み）のまま作り直すと `failed`。承認を送っても `not_waiting` で、続きは実行しない |
 | 4 | `test_4_approve_after_restart_runs_once` | ⑥ の承認待ち → 作り直す → 承認すると、アクションが 1 回だけ実行され、`completed`・`action_result` が実行結果になる |
@@ -383,6 +384,7 @@ AI も Embedding も呼んでいない。実際の画面で §3.3 を試すと�
 
 **直す前のコードに当てた結果**: `job_store.py` は残し、`jobs.py`・`support_agent.py`・`main.py` を master の版に戻して流した。
 そのままでは `INTERRUPTED_MESSAGE` が無くて読み込みで落ちたので、名前だけを補った写しでも流した。17 件中 15 件が落ち、通ったのは #10（`JobStore` だけを見る）と互換のテストの 2 件だった。
+あとから足した `test_1b_done_only_after_saved` は、`Job.finish()` の順番を直す前の版に当てて落ちることを確かめた（18 件目）。
 
 画面側は `frontend/src/state/activeJobs.test.ts` に 8 件を足した（`sessionStorage` へ書く・再読み込みで読み直す・7 つを別々に覚える・Review の文書・捨てる・壊れた値・書けないとき・上書き）。
 既存のテスト（`test_jobs_generic.py`・`test_intervention_bridge.py`・`test_data_jobs.py`・`test_support_agent_core.py`・`test_api.py`・`tests/test_review_*.py`）は変えずに通った。
@@ -699,6 +701,7 @@ __all__ = [
 |---|---|---|
 | 1.0 | 2026-12-21 | 初版（仕様書・許可待ち。直下 `docs/job_persistence_spec.md`）。段階 A（保存・中断・つなぎ直し）と段階 B（Support ⑥ の承認からの再開） |
 | 1.1 | 2026-12-21 | 5 項目の許可をいただいて実装し、`backend/app/core/docs/job_store.md` へ移した。予定の記述を実装に合わせた（`StoredCheckpoint`・`RecoverSummary`・`DeferredAction`・`fetchJobStatus`・`recallJobContext` を追記、Review の文書も `sessionStorage` に置くこと、承認ダイアログが出る時点が回答の組み立てのあとになること）。使用例を動かした出力に置き換え、§5.2 にテスト 17 件と直す前のコードでの結果を書いた |
+| 1.2 | 2026-12-21 | `Job.finish()` を「保存してからメモリを書き換える」順に直し（CI で、完了したジョブを読み直すと保存がまだ実行中に見えて「中断」になった）、それを必ず起こすテスト `test_1b_done_only_after_saved` を足した（18 件） |
 
 ---
 

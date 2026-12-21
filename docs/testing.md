@@ -356,7 +356,7 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | `test_usage_tracker.py` | LLM 使用量の計測（`grace/usage.py`）: 単価不明・再試行・失敗・別スレッドの分の記録、並行するジョブの分離、両コアの結果の `usage`、費用の上限（送らずに止める・Support は有人へ・Review は打ち切り）（38 件） |
 | `test_structured_cache_effort.py` | `grace/llm_compat.py` の送り方: 応答スキーマ 5 種は全項目が必須（省略されて「違反なし」にならない）、キャッシュする指示文が全ルールで同じ、Review ③ の先頭 1 件だけ先に送る、effort の既定と上書き |
 | `test_intervention_bridge.py` | HITL 承認の橋渡し（タイムアウト＝実行しない） |
-| `test_job_store.py` | ジョブと承認待ちの保存・再開（`backend/app/core/job_store.py`）: 再起動しても結果が読める・実行中は中断・⑥ の承認待ちは再起動をまたいで 1 回だけ実行・拒否と期限切れは実行しない・`identity` を保存しない・50 件・保存できないときはメモリだけ（17 件。テストの保存先は `conftest.py` が一時ファイルにする） |
+| `test_job_store.py` | ジョブと承認待ちの保存・再開（`backend/app/core/job_store.py`）: 再起動しても結果が読める・実行中は中断・⑥ の承認待ちは再起動をまたいで 1 回だけ実行・拒否と期限切れは実行しない・`identity` を保存しない・50 件・保存できないときはメモリだけ・完了は保存し終えてから知らせる（18 件。テストの保存先は `conftest.py` が一時ファイルにする） |
 | `test_dry_run_skips_confirmation.py` | dry-run（副作用なし）では承認を求めない・副作用のあるバックエンドと属性の無いバックエンドは承認を経由する（2026-10-14 に grace_v2_local から移植） |
 | `test_job_logs.py` | ログ転送（スレッド絞り込み・level の参照カウント） |
 | `test_done_event_timing.py` | `done` 番兵の `ts` / `started_at` |
@@ -475,4 +475,4 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | 2.32 | 2026-12-19 | §2.2 に `test_mcp_server.py`（34 件）を追加 |
 | 2.33 | 2026-12-20 | §2.2 に `test_untrusted.py`（37 件）と `test_eval_injection.py`（10 件）を追加。`test_mcp_server.py` は 36 件になった |
 | 2.34 | 2026-12-21 | §2.2 に `test_retrieval_scope.py`（14 件）を追加。`test_mcp_server.py` は 37 件になった |
-| 2.35 | 2026-12-21 | `test_job_store.py`（ジョブと承認待ちの保存・再開・17 件）を §2.3 に足した |
+| 2.35 | 2026-12-21 | `test_job_store.py`（ジョブと承認待ちの保存・再開・18 件）を §2.3 に足した |
