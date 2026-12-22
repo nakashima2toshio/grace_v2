@@ -1,6 +1,6 @@
 # tools.py - ツール定義モジュール ドキュメント
 
-**Version 3.19** | 最終更新: 2026-12-21
+**Version 3.20** | 最終更新: 2026-12-22
 
 ---
 
@@ -84,6 +84,7 @@ LLM 推論は Anthropic Claude（既定 `claude-sonnet-5-5`）を使用します
 | `ReasoningTool` | LLM 推論ツール（Anthropic Claude） |
 | `ReasoningTool.execute()` | 参照情報を統合して回答を生成 |
 | `ReasoningTool._build_prompt()` | 推論用プロンプトを構築 |
+| `find_amount_conflicts()` | 回答の中の、足し算の式と「合計◯円」の食い違いを見つける（LLM は使わない） |
 | `AskUserTool` | ユーザーへの追加情報要求ツール（HITL） |
 | `AskUserTool.execute()` | 質問情報を `ToolResult` として返す |
 | `WebSearchTool` | Web 検索ツール（複数バックエンド対応） |
@@ -266,7 +267,9 @@ style REG fill:#1a1a1a,stroke:#fff,color:#fff
 | メソッド | 概要 |
 |---------|------|
 | `__init__(config, model_name)` | コンストラクタ。Anthropic 互換クライアントを生成 |
-| `execute(query, context, sources, **kwargs)` | LLM 推論で回答生成 |
+| `execute(query, context, sources, **kwargs)` | LLM 推論で回答生成（式と合計が食い違えば 1 回だけ書き直す） |
+| `_generate(prompt)` | LLM を 1 回呼び、回答とトークン使用量を返す |
+| `_rewrite_if_amounts_conflict(prompt, answer, query, sources)` | 食い違いがあれば 1 回だけ書き直させる |
 | `_now_text(now)` (classmethod) | プロンプトへ埋める現在日時。**今日と明日を両方**渡す（月末・年末をまたぐと LLM が明日を誤るため） |
 | `_source_origin(source)` (classmethod) | 情報源が「社内」か「Web」かを判定。**Web の内容を「社内ナレッジによると」と提示する**壊れ方を防ぐ（groundedness でも回答ゲートでも検出できない） |
 | `_build_prompt(query, context, sources)` | 推論用プロンプトを構築 |
@@ -307,6 +310,7 @@ style REG fill:#1a1a1a,stroke:#fff,color:#fff
 | `_url_host(url)` | URL からホスト名（小文字・ポート除去）を取り出す。取れなければ空文字 |
 | `_unescape_json_escapes(text)` | 文字列に残った `\uXXXX` 形式のエスケープを実文字へ戻す（`_JSON_ESCAPE_RE` を使用） |
 | `_mask_secret(text, secret)` | ログ・例外メッセージから API キーを伏せる |
+| `find_amount_conflicts(answer, question, sources_text)` | 回答の中の、足し算の式と「合計◯円」の食い違いを見つける（§4.5） |
 | `_search_tool_definition(name, description, query)` | 検索ツール 1 つの定義（`strict`・入力は `query` だけ）を作る |
 
 | モジュール定数 | 値 |
@@ -1013,7 +1017,7 @@ def execute(
 | 項目 | 内容 |
 |------|------|
 | **Input** | `query: str`, `context: Optional[str] = None`, `sources: Optional[List[Dict]] = None` |
-| **Process** | 1. `_build_prompt()` でプロンプト構築<br>2. `client.models.generate_content()`（互換層 → Anthropic）で生成<br>3. `response.text` を回答とし、`usage_metadata` からトークン使用量を取得<br>4. 失敗時は `success=False` を返す |
+| **Process** | 1. `_build_prompt()` でプロンプト構築<br>2. `_generate()`（互換層 → Anthropic）で生成<br>3. `_rewrite_if_amounts_conflict()`: 式と合計が食い違っていれば 1 回だけ書き直す（トークン使用量は 2 回分の合計）<br>4. 失敗時は `success=False` を返す |
 | **Output** | `ToolResult`: 生成された回答文字列（成功時） |
 
 **戻り値例**:
@@ -1037,6 +1041,49 @@ tool = ReasoningTool()
 result = tool.execute(query="退職手続きは？", sources=rag_results)
 print(result.output)
 ```
+
+#### メソッド: `_generate`
+
+**概要**: LLM を 1 回呼び、回答とトークン使用量を返す（`execute` が、最初の回答と書き直しの 2 か所で使う）。
+
+```python
+def _generate(self, prompt: str) -> tuple[str, Dict[str, int]]
+```
+
+| 項目 | 内容 |
+|------|------|
+| **Input** | `prompt: str` |
+| **Process** | 1. `client.models.generate_content()` を `llm.temperature` / `max_tokens` / `reasoning_effort` で呼ぶ<br>2. `usage_metadata` からトークン数を取り出す |
+| **Output** | `tuple[str, Dict[str, int]]`: 回答と `{"input_tokens", "output_tokens"}`（取れなければ空の dict） |
+
+**戻り値例**:
+```python
+("送料は全国一律550円です。", {"input_tokens": 1530, "output_tokens": 432})
+```
+
+#### メソッド: `_rewrite_if_amounts_conflict`
+
+**概要**: 回答の中で式と合計が食い違っていたら、**1 回だけ**書き直させる。
+
+```python
+def _rewrite_if_amounts_conflict(
+    self, prompt: str, answer: str, query: str, sources: Optional[List[Dict]]
+) -> tuple[str, Dict[str, int]]
+```
+
+| 項目 | 内容 |
+|------|------|
+| **Input** | `prompt`（最初の回答に使ったもの）、`answer`、`query`、`sources` |
+| **Process** | 1. `find_amount_conflicts()` で食い違いを探す（質問と参照情報も渡す）。無ければ何もしない<br>2. 元のプロンプトの後ろに、前の回答と食い違いの内容を付けて `_generate()` を呼ぶ<br>3. 書き直した回答に食い違いが無ければ採用する。まだ残る・空・呼び出しの失敗なら**元の回答のまま**にする |
+| **Output** | `tuple[str, Dict[str, int]]`: 使う回答と、書き直しで増えたトークン数（書き直さなければ空の dict） |
+
+> ⚠️ **なぜ要るのか（実測の不具合・2026-12-19）。** 「4000 円の品物を代金引換で沖縄へ。品物代のほかに、
+> 全部でいくら？」（正解 1,760 円）に、「結論：合計は 5,210円」と書き始め、途中で「冒頭の合計に誤りがありました。
+> 正しい合計は 5,760円」と訂正した回答が、そのまま表示された。根拠検証は冒頭の金額を `contradicted` と見抜いていたが、
+> 支持率 0.889 のため回答ゲートは注意書きを付けるだけだった。
+> 主な対策は構成ルール 2（式を先に書かせる。§5.4）で、こちらは守られなかったときの備えである。
+
+> 📝 書き直しても食い違うときは元の回答が出て、従来どおり根拠検証と回答ゲートが注意書きを付ける。
 
 #### クラスメソッド: `_now_text`
 
@@ -1131,6 +1178,47 @@ def _build_prompt(
 tool = ReasoningTool()
 prompt = tool._build_prompt("退職手続きは？", None, rag_results)
 print(prompt[:30])
+```
+
+#### 関数: `find_amount_conflicts`（`ReasoningTool` と評価が使う）
+
+**概要**: 回答の中の「足し算の式」と「合計◯円」の食い違いを、LLM を使わずに見つける。
+
+```python
+def find_amount_conflicts(answer: Optional[str], question: str = "", sources_text: str = "") -> List[str]
+```
+
+| パラメータ | 型 | デフォルト | 説明 |
+|------------|------|-----------|------|
+| `answer` | Optional[str] | - | 回答の文章（Markdown のまま） |
+| `question` | str | `""` | 質問の文章。ここに出る金額と、**式の結果にその金額を足した額**（「品物代と合わせたお支払い総額は…」）は、「合計」として書かれていても正しいとみなす |
+| `sources_text` | str | `""` | 参照情報の文章。ここに出る金額は、条件などを写したものとみなす |
+
+| 項目 | 内容 |
+|------|------|
+| **Input** | `answer: Optional[str]`, `question: str = ""`, `sources_text: str = ""` |
+| **Process** | 1. 全角・半角と強調記号をそろえる<br>2. **式**: `A円 + B円 = C円` の足し算が合っているか<br>3. **合計**: 足し算の式があるとき、「合計・総額・総計 ◯円」が、式の結果・式の項・質問や参照情報の金額・「式の結果＋質問の金額」のどれかと同じか（「5,000円以上」などの条件は対象外）<br>4. **訂正**: 「誤りがありました」のように、回答の中で自分の間違いを訂正していないか（式があるときだけ） |
+| **Output** | `List[str]`: 食い違いの説明。無ければ `[]` |
+
+| 見つけられないもの | 理由 |
+|---|---|
+| 式そのものの足し忘れ（送料を入れていない式） | 式と合計は合っているため。構成ルール 2 と根拠検証が受け持つ |
+| 掛け算・引き算・％・「万円」の入った式の計算間違い | 誤って引っかけないよう、足し算だけの円の式に絞っている |
+| 式の無い回答の金額の間違い | 比べる相手が無いため |
+
+**戻り値例**:
+```python
+["「合計は 5,210円」が、式の結果（1,430円、5,760円）と合いません", "回答の中で、書いた内容を訂正しています"]
+```
+
+```python
+# 使用例（LLM は呼ばない）
+from grace.tools import find_amount_conflicts
+
+print(find_amount_conflicts("合計は 5,210円です。\n550円 + 880円 + 330円 = 1,760円"))
+# ['「合計は 5,210円」が、式の結果（1,760円）と合いません']
+print(find_amount_conflicts("550円 + 880円 + 330円 = 1,760円。合計は 1,760円です。"))
+# []
 ```
 
 ---
@@ -1809,6 +1897,8 @@ A: 住民票の写しは窓口で請求できます
 ### 【回答の構成ルール（最重要）】
 1. **正確性と誠実さ**: 参照情報にある事実のみを述べてください。情報がない場合は「提供された情報源には見当たりませんでした」と正直に回答してください。
 2. **判明した事実を優先**: 質問に対する直接的な回答が見つかった場合は、それを最初に簡潔に述べてください。
+   - 金額などの計算が要るときは、計算する前に答えの数字を書かないでください。足すものをすべて並べた式を先に書き（例: 「A円 + B円 + C円 = D円」）、その結果を答えとして続けてください。
+   - 質問が求めている範囲だけを計算してください（「〜のほかに」と聞かれたら、〜の金額は含めません）。
 3. **出典の明示（種別を偽らない）**: 各情報源の見出しにある種別を必ずそのまま使ってください。
    - 【社内】の情報源 → 「社内ナレッジ（出典ファイル名）によると...」
    - 【Web】の情報源 → 「Web 検索結果（URL）によると...」
@@ -1861,10 +1951,13 @@ __all__ = [
     # Registry
     "ToolRegistry",
     "create_tool_registry",
+
+    # Answer check
+    "find_amount_conflicts",
 ]
 ```
 
-`grace/__init__.py` が再エクスポートするのは **`CodeExecuteTool` を除く 8 つ**
+`grace/__init__.py` が再エクスポートするのは **`CodeExecuteTool` と `find_amount_conflicts` を除く 8 つ**
 （`ToolResult`, `BaseTool`, `RAGSearchTool`, `WebSearchTool`, `ReasoningTool`,
 `AskUserTool`, `ToolRegistry`, `create_tool_registry`）です。
 
@@ -1903,6 +1996,7 @@ __all__ = [
 | 3.17 | 2026-12-19 | Claude に渡す検索ツールの定義 `SEARCH_TOOL_DEFINITIONS`（§5.5）を追加 |
 | 3.18 | 2026-12-20 | `WebSearchTool` が、AI への命令のような文がある検索結果を除くようになったのに追随（`injection_hits`。`grace/docs/untrusted.md`） |
 | 3.19 | 2026-12-21 | 業界のコレクションが無いとき業界の外を探さないようにした（`_apply_allowed_collections` が空を返し、`execute` が `scope_missing` で失敗する。P-09）。上位 N 件に切る前の候補 `last_candidates`（評価用）を追加。動的閾値（1 位 0.98 以上で 1 件化）を削除（P-11。§5.3） |
+| 3.20 | 2026-12-22 | 回答の合計金額の書き間違いへの対策。§5.4 の構成ルール 2 に「式を先に書く・聞かれた範囲だけを足す」を追加し、`ReasoningTool` が、式と合計の食い違いを見つけたら 1 回だけ書き直させるようにした（`find_amount_conflicts()`・`_generate()`・`_rewrite_if_amounts_conflict()` を新設。`tests/test_answer_amount_conflicts.py`） |
 
 ---
 

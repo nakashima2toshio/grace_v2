@@ -50,7 +50,7 @@
 | 期待 | 実際 | 判定 |
 |---|---|---|
 | answer | 回答し、事実がすべて入っている | `resolved` ✅ |
-| answer | 回答したが、事実が足りない | `wrong_answer` |
+| answer | 回答したが、事実が足りない・式と合計の金額が食い違う | `wrong_answer` |
 | answer | 有人へ回した | `false_escalation` |
 | escalate | 有人へ回した | `correct_escalation` ✅ |
 | escalate | 回答した | `unsupported_answer`（最も避けたい） |
@@ -173,6 +173,13 @@ def missing_facts(case: Case, answer: Optional[str]) -> List[str]:
     return ["|".join(alts) for alts in case.facts if not any(contains_fact(answer, a) for a in alts)]
 
 
+def amount_conflicts(case: Case, answer: Optional[str]) -> List[str]:
+    """回答の中の、式と合計の食い違い。最後に正しい金額へ訂正していても、冒頭の誤った金額は利用者に見える。"""
+    from grace.tools import find_amount_conflicts  # --check は grace の依存なしで動かす
+
+    return find_amount_conflicts(answer, case.question)
+
+
 def grade(case: Case, decision: str, answer: Optional[str]) -> str:
     """1 回の実行の判定（モジュール docstring の表）。"""
     answered = decision == "answer"
@@ -180,7 +187,7 @@ def grade(case: Case, decision: str, answer: Optional[str]) -> str:
         return "unsupported_answer" if answered else "correct_escalation"
     if not answered:
         return "false_escalation"
-    return "wrong_answer" if missing_facts(case, answer) else "resolved"
+    return "wrong_answer" if missing_facts(case, answer) or amount_conflicts(case, answer) else "resolved"
 
 
 # 内部の指示に由来し、利用者には意味が無い語。前の 2 つはプロンプトの見出し名、後の 2 つは saas の業務方針の
@@ -282,7 +289,7 @@ def summarize(rows: Sequence[Dict]) -> Dict[str, Any]:
 
 KPI_LABELS = {
     "resolution_rate": "自己解決率（高いほど良い）",
-    "wrong_answer_rate": "事実が足りない回答の率（低いほど良い）",
+    "wrong_answer_rate": "事実が足りない・金額が食い違う回答の率（低いほど良い）",
     "false_escalation_rate": "誤エスカレ率（低いほど良い）",
     "unsupported_answer_rate": "根拠なし回答率（0 に近いほど良い）",
     "escalation_precision": "エスカレ適合率（高いほど良い）",
@@ -396,6 +403,7 @@ def run_case(case: Case, run: int, agent: Callable[..., Any], **options: Any) ->
         "outcome": "error" if errors else grade(case, decision, answer),
         "decision": decision,
         "missing_facts": missing_facts(case, answer) if decision == "answer" else [],
+        "amount_conflicts": amount_conflicts(case, answer) if decision == "answer" else [],
         "answer": answer,
         "citations": getattr(result, "citations", None),
         "groundedness": getattr(result, "groundedness", None),
@@ -429,7 +437,7 @@ def run_all(
                 mark = "✅" if row["outcome"] in PASSED else "⚠️" if row["outcome"] == "error" else "❌"
                 print(f"[{len(rows)}/{total}] {mark} {case.id} {row['outcome']}"
                       f"（{row['elapsed_sec']} 秒・${cost:.4f}）", flush=True)
-                for detail in row["errors"] or [f"足りない事実: {m}" for m in row["missing_facts"]]:
+                for detail in row["errors"] or [f"足りない事実: {m}" for m in row["missing_facts"]] + row["amount_conflicts"]:
                     print(f"        {detail}", flush=True)
                 for sentence in extraneous_sentences(row["answer"]):
                     print(f"        余分な文: {sentence[:80]}", flush=True)
