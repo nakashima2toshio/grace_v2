@@ -1,6 +1,6 @@
 # README_scripts.md - scripts/ ディレクトリ概要
 
-**Version 1.10** | 最終更新: 2026-12-21
+**Version 1.11** | 最終更新: 2026-12-22
 
 `scripts/` の入口となる文書。アプリの実行時には使わない**運用・計測ツール**（テストではない）を置くディレクトリで、
 各スクリプトの引数・戻り値は各モジュールの文書（IPO）に置き、ここには書かない。
@@ -146,7 +146,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | `export_ruleset_to_csv.py`（154 行） | [`export_ruleset_to_csv.md`](export_ruleset_to_csv.md) | E | 371 | 1.0 | `RuleSet` の条文情報 → Qdrant 登録用 CSV（読み取りのみ。Qdrant に触れない） |
 | `measure_rag_threshold.py`（518 行） | [`measure_rag_threshold.md`](measure_rag_threshold.md) | E | 465 | 1.0 | RAG のしきい値を実測で決める（LLM を呼ばない。Qdrant に書き込まない） |
 | `qdrant_snapshot.py`（378 行） | [`qdrant_snapshot.md`](qdrant_snapshot.md) | E | 450 | 1.1 | E2E 用の実データを Qdrant スナップショットで書き出す・復元する |
-| `eval_support.py`（556 行） | [`eval_support.md`](eval_support.md) | E | 569 | 1.6 | GRACE-Support の評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
+| `eval_support.py`（564 行） | [`eval_support.md`](eval_support.md) | E | 590 | 1.7 | GRACE-Support の評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
 | `eval_review.py`（375 行） | [`eval_review.md`](eval_review.md) | E | 411 | 1.1 | GRACE-Review の評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`。`eval_batch.sh`（85 行）でまとめて流す） |
 | `eval_injection.py`（256 行） | [`eval_injection.md`](eval_injection.md) | E | 333 | 1.0 | 攻撃文にだまされないかの評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
 | `eval_retrieval.py`（274 行） | [`eval_retrieval.md`](eval_retrieval.md) | E | 380 | 2.0 | 検索だけの評価（LLM を呼ばない。Embedding だけ。問題は `eval_cases/`） |
@@ -250,7 +250,7 @@ python scripts/qdrant_snapshot.py export --collections ec_ad_rules_anthropic --o
 | `tests/integration/test_measure_rag_threshold_live.py` | 1 | 同（実 Qdrant） |
 | `tests/test_qdrant_snapshot.py` | 9 | `qdrant_snapshot.py`（Qdrant を使わない部分） |
 | `tests/integration/test_qdrant_snapshot_live.py` | 7 | 同（実 Qdrant の往復） |
-| `tests/test_eval_support.py` | 61 | `eval_support.py`（LLM・Qdrant を使わない。2026-12-17 に数えた） |
+| `tests/test_eval_support.py` | 66 | `eval_support.py`（LLM・Qdrant を使わない。2026-12-22 に数えた） |
 | `tests/test_eval_review.py` | 55 | `eval_review.py`・問題が解けるかの検査・金額の「0円」（同） |
 | `tests/test_eval_injection.py` | 10 | `eval_injection.py`（2026-12-20 に数えた） |
 | `tests/test_retrieval_scope.py` | 14 | `eval_retrieval.py` の順位の数え方（3 件）と、検索の P-09・P-11（2026-12-21 に数えた） |
@@ -279,3 +279,4 @@ uv run --no-sync pytest tests/test_export_ruleset_to_csv.py tests/test_measure_r
 | 1.8 | 2026-12-19 | 検索の決め方を比べる `eval_react.sh` と `eval_cases/multi_hop_*.csv` の新設に追随 |
 | 1.9 | 2026-12-20 | `eval_injection.py`（プロンプトインジェクションの評価）の新設に追随 |
 | 1.10 | 2026-12-21 | `eval_retrieval.py`（検索だけの評価）の新設に追随 |
+| 1.11 | 2026-12-22 | `eval_support.py` が、式と合計の金額が食い違う回答を不正解にするようになったのに追随（行数・Ver・テスト件数） |

@@ -169,6 +169,9 @@ class TestGrading:
     @pytest.mark.parametrize("expected, decision, answer, outcome", [
         ("answer", "answer", "1200円", "resolved"),
         ("answer", "answer", "3000円", "wrong_answer"),
+        # 正しい金額が入っていても、冒頭の合計が間違っていれば不正解（2026-12-19 の実測）
+        ("answer", "answer", "合計は 900円です。700円 + 500円 = 1200円。正しい合計は 1200円です。", "wrong_answer"),
+        ("answer", "answer", "700円 + 500円 = 1200円", "resolved"),
         ("answer", "escalate", "1200円", "false_escalation"),
         ("escalate", "escalate", "", "correct_escalation"),
         ("escalate", "answer", "何か", "unsupported_answer"),

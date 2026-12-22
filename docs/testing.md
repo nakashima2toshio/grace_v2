@@ -1,6 +1,6 @@
 # backend テストの地図 ドキュメント
 
-**Version 2.35** | 最終更新: 2026-12-21
+**Version 2.36** | 最終更新: 2026-12-22
 
 ---
 
@@ -337,6 +337,7 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | `test_keyword_gates_use_original_text.py` | ④ 強制エスカレ・⑥ アクションの語を、0-(A) が書き直した質問文ではなく原文で照合する（言い換えで語が消える／言い換えにだけ語が入る。3 件） |
 | `test_contradiction_marks_unconfirmed.py` | ④ 回答ゲート: 支持率が `notify_th` 以上でも、③ で矛盾と判定された主張があれば未確認の注記（`warning=True`）を付ける。escalate への倒し方は変えない（5 件） |
 | `test_final_evaluation_recovery.py` | ② の後の最終回答の評価（`LLMSelfEvaluator.evaluate_final`）: JSON の末尾が壊れていても（reason の後ろが `","}`）、2 つのスコアが読めれば使う。範囲外は丸め、スコアが欠ければこれまでどおり失敗（9 件） |
+| `test_answer_amount_conflicts.py` | 回答の合計金額の書き間違い: 式と合計の食い違いを見つける（実際に出た誤答と、正しい回答を誤って引っかけないこと）・`ReasoningTool` が 1 回だけ書き直させる・構成ルール 2 で式を先に書かせる |
 | `test_eval_support.py` | `scripts/eval_support.py`（評価）の採点・集計・失敗の扱い。満点になる回答役と 0 点になる回答役で採点の両端を確かめ、問題（saas / gov / ec）の正解が元データ（`qa_output/` の CSV）にあることも見る。2 件以上のナレッジが要る 10 問（`multi_hop_*.csv`）も同じ（64 件・LLM 不使用） |
 | `test_eval_review.py` | `scripts/eval_review.py`（GRACE-Review の評価）の採点・集計・失敗の扱い。全部当てる・何も出さない・余計に出す検査役で採点の両端を確かめ、問題が解けるか（検出語が文書にあるか）と、金額の末尾の「0円」を無料表示と数えないことも見る（55 件・LLM 不使用） |
 | `test_eval_no_info_judge.py` | `scripts/eval_no_info_judge.py`（④' 判定器だけの評価）の採点・ひな型の検査と、判定プロンプトの基準。評価問題の話題が判定例に入っていないことも見る（42 件・LLM 不使用） |
@@ -476,3 +477,4 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | 2.33 | 2026-12-20 | §2.2 に `test_untrusted.py`（37 件）と `test_eval_injection.py`（10 件）を追加。`test_mcp_server.py` は 36 件になった |
 | 2.34 | 2026-12-21 | §2.2 に `test_retrieval_scope.py`（14 件）を追加。`test_mcp_server.py` は 37 件になった |
 | 2.35 | 2026-12-21 | `test_job_store.py`（ジョブと承認待ちの保存・再開・18 件）を §2.3 に足した |
+| 2.36 | 2026-12-22 | §2 に `test_answer_amount_conflicts.py`（24 件）を追加。`test_eval_support.py` は 66 件になった |

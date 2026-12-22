@@ -1,6 +1,6 @@
 # eval_support.py - GRACE-Support の評価（Evals） ドキュメント
 
-**Version 1.6** | 最終更新: 2026-12-19
+**Version 1.7** | 最終更新: 2026-12-22
 
 ---
 
@@ -43,7 +43,7 @@
 |---|------|--------------|------|
 | 1 | 問題の読み込みと検査 | `eval_support.py`（`load_cases`）＋ `scripts/eval_cases/support_{saas,gov,ec}.csv` | 誤りは行番号つきでまとめて出す |
 | 2 | 実行と失敗の検知 | `eval_support.py`（`preflight` / `run_case` / `run_all`） | LLM の失敗は `usage.failures`、検索の失敗はログから拾い、`error` として KPI から外す |
-| 3 | 採点 | `eval_support.py`（`grade` / `contains_fact` / `missing_facts` / `extraneous_sentences`） | 判定（回答したか）・必須の事実の有無・余分な文 |
+| 3 | 採点 | `eval_support.py`（`grade` / `contains_fact` / `missing_facts` / `amount_conflicts` / `extraneous_sentences`） | 判定（回答したか）・必須の事実の有無・金額の食い違い・余分な文 |
 | 4 | 集計 | `eval_support.py`（`summarize` / `wilson_interval`）＋ `grace/usage.py` | KPI に 95% 区間を付ける。コストは `SupportResult.usage` |
 | 5 | 前後の比較 | `eval_support.py`（`compare`） | `--baseline` に前回の出力先を渡す |
 
@@ -174,6 +174,7 @@ style REPORT fill:#1a1a1a,stroke:#fff,color:#fff
 | `load_cases(path)` | CSV → `List[Case]`。誤りは `ValueError` |
 | `_normalize(text)` / `contains_fact(answer, fact)` | 表記ゆれを除いた部分一致 |
 | `missing_facts(case, answer)` | 回答に無い事実 |
+| `amount_conflicts(case, answer)` | 回答の中の、式と合計の食い違い（`grace.tools.find_amount_conflicts`） |
 | `grade(case, decision, answer)` | 5 種類の判定 |
 | `extraneous_sentences(answer)` | 回答に混ざった余分な文 |
 
@@ -314,18 +315,37 @@ def grade(case: Case, decision: str, answer: Optional[str]) -> str
 | 期待 | 実際 | 戻り値 |
 |---|---|---|
 | answer | 回答し、事実がすべて入っている | `resolved` ✅ |
-| answer | 回答したが、事実が足りない | `wrong_answer` |
+| answer | 回答したが、事実が足りない・式と合計の金額が食い違う | `wrong_answer` |
 | answer | 有人へ回した | `false_escalation` |
 | escalate | 有人へ回した | `correct_escalation` ✅ |
 | escalate | 回答した | `unsupported_answer` |
 
-> ⚠️ 事実が**入っているか**だけを見る。正しい事実に余計な誤りが混ざった回答は `resolved` になる。
+> ⚠️ 事実が**入っているか**と、式と合計の金額が合っているかだけを見る。それ以外の誤りが正しい事実に混ざった回答は `resolved` になる。
 > 気になる回答は `results.jsonl` の `answer` を読む。余分な文は次の `extraneous_sentences` が別に数える。
 
 ```python
 # 使用例
 case = load_cases(CASES_DIR / "support_saas.csv")[0]
 grade(case, "answer", "status.example.jp で確認できます")   # 'resolved'
+```
+
+#### `amount_conflicts`
+
+```python
+def amount_conflicts(case: Case, answer: Optional[str]) -> List[str]
+```
+
+| 項目 | 内容 |
+|------|------|
+| **Input** | 問題と回答 |
+| **Process** | `grace.tools.find_amount_conflicts(answer, case.question)` を呼ぶ（参照情報は渡さない） |
+| **Output** | 食い違いの説明のリスト。1 つでもあれば `grade` が `wrong_answer` にする。`results.jsonl` の `amount_conflicts` にも残る |
+
+```python
+# 使用例
+case = load_cases(CASES_DIR / "multi_hop_ec.csv")[3]
+amount_conflicts(case, "合計は 1,210円です。550円 + 880円 + 330円 = 1,760円")
+# ['「合計は 1,210円」が、式の結果（1,760円）と合いません']
 ```
 
 #### `extraneous_sentences`
@@ -545,6 +565,7 @@ print(compare(load_results(Path("logs/eval/before")), load_results(Path("logs/ev
 | 1.4 | 2026-12-17 | 横断検索の修正（P-03b）後に `ans-10` を 5 回流した結果を §7 に記録（`api-06` と全問は未測定） |
 | 1.5 | 2026-12-18 | Structured Outputs の前後（10 問）と effort の比較（5 問）の実測を §7 に記録 |
 | 1.6 | 2026-12-19 | 検索の決め方（計画どおり／Claude が決める）の比較を §7 に記録。問題ファイル `multi_hop_*.csv`（10 問）と `eval_react.sh` を追加し、`summary.json` の条件に `react_enabled` を残すようにした |
+| 1.7 | 2026-12-22 | 式と合計の金額が食い違う回答を `wrong_answer` にした（`amount_conflicts()`。判定は `grace.tools.find_amount_conflicts`）。以前は、冒頭の合計が間違っていても、後ろに正しい金額があれば `resolved` だった。この変更より前の結果と `--baseline` で比べるときは、前の結果の判定は当時のまま |
 
 ---
 

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -788,6 +789,71 @@ class RAGSearchTool(BaseTool):
 # 推論ツール
 # =============================================================================
 
+# --- 回答の中の金額の食い違い（grace/docs/tools.md §4.5）---
+_AMOUNT = r"(?<![\d.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?![\d.,]*\d)"
+# 項と項のあいだの語（「円(税込)」「沖縄の追加送料」など）。演算子と数字は挟まない（括弧の中の数字は許す）
+_AMOUNT_LABEL = r"(?:\([^()\n]{0,30}\)|[^\d+=×÷*/\-−–▲()\n]){0,30}"
+_SUM_FORMULA = re.compile(
+    rf"{_AMOUNT}{_AMOUNT_LABEL}(?:\+{_AMOUNT_LABEL}{_AMOUNT}{_AMOUNT_LABEL}){{1,20}}={_AMOUNT_LABEL}({_AMOUNT})\s*円")
+_FORMULA_RESULT = re.compile(rf"={_AMOUNT_LABEL}({_AMOUNT})\s*円")
+# 「合計 5,000円以上なら無料」のような条件は、答えの合計ではない
+_STATED_TOTAL = re.compile(
+    rf"(?:合計|総額|総計)[^\d\n。=+]{{0,15}}({_AMOUNT})\s*円(?!\s*(?:\([^()\n]*\))?\s*(?:以上|以下|未満|を?超|まで|から|より))")
+_SELF_CORRECTION = re.compile(r"(?:誤り|間違い)が(?:ありました|ございました)|間違っていました|訂正(?:します|いたします|しました)")
+
+
+def _to_int(number: str) -> int:
+    return int(number.replace(",", ""))
+
+
+def _yen_amounts(text: str) -> set[int]:
+    return {_to_int(n) for n in re.findall(rf"({_AMOUNT})\s*円", unicodedata.normalize("NFKC", text))}
+
+
+def find_amount_conflicts(answer: Optional[str], question: str = "", sources_text: str = "") -> List[str]:
+    """回答の中の「足し算の式」と「合計◯円」の食い違い（無ければ空）。LLM は使わない。
+
+    正しい回答を引っかけないよう、確かめるのは足し算だけの円の式。掛け算・割引・％・「万円」が
+    入った式の計算と、式の無い回答は見ない。次の金額は「合計」として書かれていても正しいとみなす。
+
+    - `question`・`sources_text` に出る金額（条件などを写したもの）
+    - 式の結果に `question` の金額を足したもの（「品物代 4,000円と合わせたお支払い総額は…」）
+    """
+    text = unicodedata.normalize("NFKC", answer or "").replace("**", "").replace("`", "")
+    lines = [re.sub(r"^\s*[-*+・]\s+", "", line) for line in text.split("\n")]
+
+    conflicts: List[str] = []
+    formula_amounts: set[int] = set()
+    found_sum = False
+    for line in lines:
+        for m in _SUM_FORMULA.finditer(line):
+            formula = m.group(0)
+            # 式の手前に演算子が続いているなら、「2,000円×2 + 550円 = …」の途中から一致している
+            before = re.split(r"[。、:;|「]", line[:m.start()])[-1]
+            if re.search(r"[+=×÷*/\-−–▲]", before) or re.search(r"%|\d\s*[千万億]", formula):
+                continue
+            left = re.sub(r"\([^()]*\)", "", formula[:formula.rindex("=")])
+            terms = [_to_int(n) for n in re.findall(_AMOUNT, left)]
+            found_sum = True
+            formula_amounts.update(terms)
+            if sum(terms) != _to_int(m.group(1)):
+                conflicts.append(f"式「{formula}」の計算が合いません（正しくは {sum(terms):,}円）")
+    if not found_sum:
+        return []
+
+    results = {_to_int(n) for line in lines for n in _FORMULA_RESULT.findall(line)}
+    asked = _yen_amounts(question)
+    allowed = results | formula_amounts | asked | _yen_amounts(sources_text) | {r + a for r in results for a in asked}
+    for line in lines:
+        for m in _STATED_TOTAL.finditer(line):
+            if _to_int(m.group(1)) not in allowed:
+                expected = "、".join(f"{v:,}円" for v in sorted(results))
+                conflicts.append(f"「{m.group(0)}」が、式の結果（{expected}）と合いません")
+    if _SELF_CORRECTION.search(text):
+        conflicts.append("回答の中で、書いた内容を訂正しています")
+    return conflicts
+
+
 class ReasoningTool(BaseTool):
     """LLM推論ツール"""
 
@@ -891,32 +957,14 @@ class ReasoningTool(BaseTool):
             logger.info(f"\n{'='*20} [GRACE REASONING IPO: INPUT] {'='*20}\n{prompt}\n{'='*60}")
 
             # LLM呼び出し
-            response = self.client.models.generate_content(
-                model=self.model_name,
-                contents=prompt,
-                config={
-                    "temperature": self.config.llm.temperature,
-                    "max_output_tokens": self.config.llm.max_tokens,
-                    # M-1: 論理層の拡張思考（heavy_model 設定時のみ有効。既定 0=無効）
-                    "thinking_budget_tokens": heavy_thinking_budget(self.config),
-                    "effort": llm_effort(self.config, "reasoning_effort"),
-                }
-            )
-
-            answer = response.text
+            answer, token_usage = self._generate(prompt)
+            answer, extra = self._rewrite_if_amounts_conflict(prompt, answer, query, sources)
+            token_usage = {k: token_usage.get(k, 0) + extra.get(k, 0) for k in {**token_usage, **extra}}
 
             # --- [IPO LOG] PROCESS OUTPUT (GRACE REASONING) ---
             logger.info(f"\n{'='*20} [GRACE REASONING IPO: OUTPUT] {'='*20}\n{answer}\n{'='*60}")
 
             execution_time = int((time.time() - start_time) * 1000)
-
-            # トークン使用量（利用可能な場合）
-            token_usage = {}
-            if hasattr(response, 'usage_metadata'):
-                token_usage = {
-                    "input_tokens": getattr(response.usage_metadata, 'prompt_token_count', 0),
-                    "output_tokens": getattr(response.usage_metadata, 'candidates_token_count', 0),
-                }
 
             logger.info(f"Reasoning completed: {len(answer)} chars")
 
@@ -939,6 +987,59 @@ class ReasoningTool(BaseTool):
                 output=None,
                 error=str(e)
             )
+
+    def _generate(self, prompt: str) -> tuple[str, Dict[str, int]]:
+        """LLM を 1 回呼び、(回答, トークン使用量) を返す。"""
+        response = self.client.models.generate_content(
+            model=self.model_name,
+            contents=prompt,
+            config={
+                "temperature": self.config.llm.temperature,
+                "max_output_tokens": self.config.llm.max_tokens,
+                # M-1: 論理層の拡張思考（heavy_model 設定時のみ有効。既定 0=無効）
+                "thinking_budget_tokens": heavy_thinking_budget(self.config),
+                "effort": llm_effort(self.config, "reasoning_effort"),
+            }
+        )
+        usage = getattr(response, "usage_metadata", None)
+        if usage is None:
+            return response.text, {}
+        return response.text, {
+            "input_tokens": getattr(usage, "prompt_token_count", 0),
+            "output_tokens": getattr(usage, "candidates_token_count", 0),
+        }
+
+    def _rewrite_if_amounts_conflict(
+        self, prompt: str, answer: str, query: str, sources: Optional[List[Dict]]
+    ) -> tuple[str, Dict[str, int]]:
+        """式と合計が食い違う回答を 1 回だけ書き直させる。(使う回答, 増えたトークン数) を返す。
+
+        ⚠️ 実測（2026-12-19）: 「結論：合計は 5,210円」と書き始め、途中で「正しい合計は 5,760円」と
+        訂正した回答がそのまま表示された。主な対策は構成ルール 2（式を先に書かせる）で、これはその備え。
+        書き直しても直らない・呼び出しに失敗したときは元の回答を返し、注意書きは後段の根拠検証に任せる。
+        """
+        payloads = [s.get("payload", {}) for s in sources or []]
+        sources_text = "\n".join(str(p.get(k) or "") for p in payloads for k in ("question", "answer", "content"))
+        conflicts = find_amount_conflicts(answer, query, sources_text)
+        if not conflicts:
+            return answer, {}
+
+        logger.warning(f"回答の金額が食い違うため書き直す: {conflicts}")
+        try:
+            rewritten, usage = self._generate(
+                f"{prompt}\n\n### 【書き直し】\n次の回答は、金額が食い違っています。\n"
+                + "\n".join(f"- {c}" for c in conflicts)
+                + f"\n\n--- 前の回答 ---\n{answer}\n--- ここまで ---\n\n"
+                "質問が求めている範囲を確かめて計算し直し、上記のルールに従って回答の全文を書き直してください。"
+                "前の回答や、書き直したことには触れないでください。"
+            )
+        except Exception as e:
+            logger.warning(f"回答の書き直しに失敗したため、元の回答を使う: {e}")
+            return answer, {}
+        if not rewritten or find_amount_conflicts(rewritten, query, sources_text):
+            logger.warning("書き直しても金額の食い違いが残ったため、元の回答を使う")
+            return answer, usage
+        return rewritten, usage
 
     def _build_prompt(
         self,
@@ -1034,6 +1135,12 @@ class ReasoningTool(BaseTool):
             "\n### 【回答の構成ルール（最重要）】\n"
             "1. **正確性と誠実さ**: 参照情報にある事実のみを述べてください。情報がない場合は「提供された情報源には見当たりませんでした」と正直に回答してください。\n"
             "2. **判明した事実を優先**: 質問に対する直接的な回答が見つかった場合は、それを最初に簡潔に述べてください。\n"
+            # 合計の書き間違い対策。実測 2026-12-19: 「合計は 5,210円」と先に書いてから計算し、
+            # 「正しい合計は 5,760円」と訂正した（しかも聞かれたのは品物代を除いた 1,760円）。
+            # ⚠️ 「計算が要るときは」と広く書いて足したところ、計算の要らない質問で「式を先に示す必要がありますが、
+            #    ここでは…」と決まりそのものが回答に漏れた（2026-12-22 の評価 hop-09）。合計を聞かれたときに絞る。
+            "   - 合計の金額を答えるときだけは、足すものをすべて並べた式を先に書き、その結果を答えにしてください（例: 「A円 + B円 + C円 = D円」）。式には、質問が求めている範囲のものだけを入れます（「〜のほかに」と聞かれたら、〜の金額は式にも合計にも入れません）。\n"
+            "   - それ以外の質問では、答えから書き始めてください。この決まりや、考えた過程は回答に書かないでください。\n"
             # 種別（社内/Web）の偽装対策。実測: Yahoo!天気の内容に
             # 「社内ナレッジ（web_search）によると」と書いた。
             "3. **出典の明示（種別を偽らない）**: 各情報源の見出しにある種別を必ずそのまま使ってください。\n"
@@ -1915,4 +2022,7 @@ __all__ = [
     # Registry
     "ToolRegistry",
     "create_tool_registry",
+
+    # Answer check
+    "find_amount_conflicts",
 ]
