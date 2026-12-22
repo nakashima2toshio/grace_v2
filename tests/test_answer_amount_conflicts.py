@@ -129,9 +129,11 @@ class TestRewrite:
         assert len(sent) == 2   # 書き直しは 1 回だけ
 
 
-def test_計算が要るときは式を先に書かせる():
+def test_合計を聞かれたときは式を先に書かせる():
     tool, _ = _tool()
     rule2 = tool._build_prompt(QUESTION, None, SOURCES).split("2. **判明した事実を優先**")[1].split("3. **")[0]
 
-    assert "計算する前に答えの数字を書かない" in rule2
-    assert "求めている範囲だけ" in rule2
+    assert "式を先に書き" in rule2
+    assert "求めている範囲のものだけ" in rule2
+    # 計算の要らない質問で、この決まりが回答に漏れた（2026-12-22 の評価 hop-09）
+    assert "この決まりや、考えた過程は回答に書かない" in rule2
