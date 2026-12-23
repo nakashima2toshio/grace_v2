@@ -1,6 +1,6 @@
 # GRACE-Review 規程 RAG の整備 TODO
 
-**Version 3.12** | 作成日: 2026-09-30 | 最終更新: 2026-12-23 | 対象コミット: `2e9f3a3`（master）＋本 PR
+**Version 3.13** | 作成日: 2026-09-30 | 最終更新: 2026-12-24 | 対象コミット: `2e9f3a3`（master）＋本 PR
 
 ---
 
@@ -95,11 +95,11 @@ Claude の実行環境からは e-Gov などへ到達できない。記憶から
 | # | 優先 | 項目 | 担当 | 内容・完了条件 |
 |---|:--:|---|---|---|
 | 2.1 | — | 雛形の監修 | 利用者（法務） | ✅ **2026-10-03 完了**（監修者 nakashima）。原文照合: 利用者が貼った第 66 条（令和 8 年 5 月 21 日施行版）と化粧品の効能の範囲の通知が yakki-02 / yakki-04 の `answer` と一致（通知 (34) は貼付文が「ひがそり」、雛形の「ひげそり」を正とした）。`status` を「監修済み」、`reviewer` を nakashima に。`answer` は不変なので再登録は不要 |
-| 2.2 | 高 | **Qdrant コレクションの整理** | 利用者 | 削除してよい: `cc_news_2per_openai`（0 件）、`cc_news_2per_ollama`・`cc_news_100_ollama`（768 次元で両リポジトリとも検索不可）。中身を数件見てから: `cc_news_2per`・`cc_news_2per_gemini`・`cc_news_2per_768`（3072 次元の小さな重複・コード参照なし）。**残す**: `*_anthropic` の 7 個（業務用）、`cc_news_2per_anthropic`（ベンチマーク）、`fineweb_edu_ja_5per`、`wikipedia_ja_5per`。手段はデータ管理タブ ④ か `python qdrant_delete_collection.py <名前>`（元に戻せない） |
+| 2.2 | — | Qdrant コレクションの整理 | 利用者（判断）→ Claude | ✅ **2026-12-24 完了**。`cc_news_2per_ollama`・`cc_news_100_ollama`（768 次元で検索不可）と `cc_news_2per`・`cc_news_2per_768`（小さな試作データ）を削除した。`cc_news_2per_openai`・`cc_news_2per_gemini` と、残す予定だった `wikipedia_ja_5per`・`fineweb_edu_ja_5per` は 2026-10-16 に削除済みだった。残りは業務用の `*_anthropic` 7 個とベンチマーク用の `cc_news_2per_anthropic`。削除した 4 個は Mac のリポジトリ直下の `grace_e2e_snapshot_cc_news_backup_20261224.tar.gz`（git 対象外）から `python scripts/qdrant_snapshot.py restore --source <ファイル>` で戻せる |
 | 2.3 | 中 | **policy-01 の取引条件の行を `ec_policy_anthropic` へ足す** | 利用者 | 根拠が無関係な FAQ 5 件のまま（0.7543〜0.7222 で絞れない）。取引条件を 1 行にまとめた行を足す（付録 A の 3-3）。中身は**実際の自社規程**。`--recreate` は付けない（既存 FAQ が消える） |
 | 2.4 | 低 | yakki-02 に医薬品等適正広告基準の効能効果の項を追記 | 利用者（原文）→ Claude | 残る neutral「治療を訴求する表現である」を支持させるため。ただし yakki-02 は重大リスク語「治る」で強制 high・要確認なので、**確信度が上がっても画面の状態は変わらない** |
-| 2.5 | 低 | `config.py::AgentConfig` の古い一覧の整理（両リポジトリ） | Claude | `RAG_AVAILABLE_COLLECTIONS` に実在しない `cc_news_5per`（参照ゼロ）。`RAG_DEFAULT_COLLECTION = "wikipedia_ja_5per"`（10 件しかない）は Legacy ReAct 経路のみで、Web 画面に影響しない（Legacy ReAct は 2026-10-10 に削除したので現在は参照ゼロ） |
-| 2.6 | 低 | 登録スクリプトの入力上書きガード | Claude | 入力と UI 用 CSV の出力先が同じパスのとき書き込まないか警告する。今は `--no-create-ui-csv` を覚えている前提 |
+| 2.5 | 低 | `config.py::AgentConfig` の古い一覧の整理（両リポジトリ） | Claude | ✅ **grace_v2 は 2026-12-24 に対応済み**。参照の無い `RAG_AVAILABLE_COLLECTIONS`・`RAG_SCORE_THRESHOLD`・`MODEL_NAME`・`CHAT_LOG_*` と、存在しないコレクションを指す `RAG_DEFAULT_COLLECTION` を削除し、`agent_tools.search_rag_knowledge_base_structured()` の `collection_name` を必須にした（呼び出し 2 か所はどちらも元から渡している）。`grace/config.py` の `allowed_collections` のコメントも、今の動き（一致が無ければ検索しない）に直した。**grace_v2_local は未対応**（同じ定数が残っている） |
+| 2.6 | — | 登録スクリプトの入力上書きガード | Claude | ✅ **2026-11-06 に対応済み**（記載の更新は 2026-12-24）。入力と UI 用 CSV の出力先が同じなら、書き込まずに警告する（`qa_qdrant/register_to_qdrant.py`・`tests/test_register_ui_csv_keeps_input.py`） |
 | 2.7 | 任意 | grace_v2: 並列度 8 の実験 | 利用者 | `GRACE_REVIEW_WORKERS=8 ./run_dev.sh`。③④ が全体の約 75%。429 が出たら 4 に戻す |
 | 2.8 | 任意 | grace_v2_local: ③④ の並列化の実験 | 利用者 | `OLLAMA_NUM_PARALLEL=2 ollama serve` ＋ `GRACE_REVIEW_WORKERS=2`。現状 9 分のうち約 9 分が直列の Ollama 待ち。`ollama ps` でメモリを見る。速くならなければ 1 に戻す |
 | 2.9 | 中 | **特商法の表記が別ページにある LP の扱い** | 利用者（方針）→ Claude | LP の抜粋を点検すると tokusho-02〜05（支払方法・引渡時期・返品特約・事業者名）が必ず出る（両モデル共通）。**2026-12-23 に対応済み**: 画面・API・MCP の `separate_page` で、支払・引渡時期・事業者名の 3 項目を判定せず、そのことを結果に表示する。返品は LP 本体への表示を求めるガイドラインがあるので判定を続ける（[`core_process_flow.md`](../backend/app/core/docs/core_process_flow.md) §2.4.1）。本物の LLM の評価 3 本も期待どおり |
@@ -146,7 +146,7 @@ Claude の実行環境からは e-Gov などへ到達できない。記憶から
 ```mermaid
 flowchart LR
     A["2.1 雛形の監修<br>済"] --> E["本番運用"]
-    B["2.2 コレクション整理<br>利用者"] --> E
+    B["2.2 コレクション整理<br>済"] --> E
     C["2.3 policy-01 の行を登録<br>利用者"] --> F["3.6 件数上限を判断"]
     D["2.4 適正広告基準の追記<br>任意"] --> A
     G["3.1 Web を既定 OFF に<br>済"] --> E
@@ -156,11 +156,11 @@ classDef subgraphStyle fill:#1a1a1a,stroke:#fff,color:#fff
 class A,B,C,D,E,F,G,H default
 ```
 
-1. **2.1（監修）は済（2026-10-03）。2.2（コレクション整理）が先。** 利用者の作業。
+1. **2.1（監修・2026-10-03）と 2.2（コレクション整理・2026-12-24）は済。**
 2. 2.3 は 2.1 と独立。登録後に LP を再実行し、3.6 を判断する。
 3. 3.1（Web の既定）は OFF にした（v3.1）。
 4. 2.11（本 PR 後の実測）→ 2.9（特商法表記が別ページの LP）の順。
-5. 2.4〜2.8・2.10 は任意・低優先。
+5. 2.4・2.7・2.8・2.10 は任意・低優先（2.5 は grace_v2_local 側だけが残る。2.6 は済）。
 
 ---
 
@@ -190,3 +190,4 @@ class A,B,C,D,E,F,G,H default
 | 3.10 | 2026-10-12 | backend/docs/ の横断文書の廃止（2026-10-12）に追随し、参照先を backend/app/docs/README_app.md・backend/app/api/docs/README_api.md・backend/app/core/docs/core_process_flow.md などへ付け替えた |
 | 3.11 | 2026-10-13 | §0.2・§0.3 の実測ログを要約（詳細は git 履歴の v3.10） |
 | 3.12 | 2026-12-23 | 2.9（特商法の表記が別ページにある LP）を対応済みにした |
+| 3.13 | 2026-12-24 | 2.2（Qdrant コレクションの整理）と 2.5（古い設定の整理。grace_v2 側）を完了にし、対応済みだった 2.6 の記載を直した |
