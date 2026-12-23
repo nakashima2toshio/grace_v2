@@ -1,6 +1,6 @@
 # components/ReviewPanel ほか - GRACE-Review UI ドキュメント
 
-**Version 1.11** | 最終更新: 2026-12-23
+**Version 1.12** | 最終更新: 2026-12-23
 
 ---
 
@@ -154,7 +154,7 @@ flowchart TB
     end
 
     subgraph Presentational["表示コンポーネント"]
-        RF["ReviewForm.tsx<br>useState(document, title, ruleset, useWeb, dryRun, verbose)"]
+        RF["ReviewForm.tsx<br>useState(document, title, ruleset, useWeb, dryRun, verbose, separatePage)"]
         RT["ReviewTimeline.tsx<br>ステートレス"]
         TL["Timeline.tsx<br>ステートレス（Support と共用）"]
         FS["FindingSummaryBar<br>ステートレス"]
@@ -289,9 +289,10 @@ interface Props {
 | `document` | `string` | `restored.document`（既定 `''`） | `onChange` / サンプル投入 | 点検対象の文書 |
 | `title` | `string` | `restored.title`（既定 `''`） | `onChange` / サンプル投入 | 空なら送信時に `'無題'` |
 | `ruleset` | `string` | `restored.ruleset`（既定 `'ec_ad'`） | セレクタ変更 | 適用するルールセット |
-| `useWeb` | `boolean` | `restored.useWeb`（既定 `true`） | チェックボックス | 既定 ON（2026-09-23 に OFF から変更） |
+| `useWeb` | `boolean` | `restored.useWeb`（既定 `false`） | チェックボックス | 既定 OFF（2026-10-01 に ON から変更） |
 | `dryRun` | `boolean` | `restored.dryRun`（既定 `false`） | チェックボックス | 既定 OFF（2026-09-23 に ON から変更。ON で起票せずログのみ） |
 | `verbose` | `boolean` | `restored.verbose`（既定 `true`） | チェックボックス | 詳細ログ |
+| `separatePage` | `boolean` | `restored.separatePage`（既定 `false`） | チェックボックス / 例文チップ | 特商法の表記は別ページにある（3 項目を判定しない） |
 
 > ⚠️ **タブ切替はアンマウント**（`App.tsx` の条件レンダリング）なので、退避しないと
 > 貼り付けた文書もチェックも既定値へ戻る。入力内容は `state/formMemory.ts`
@@ -372,7 +373,7 @@ stateDiagram-v2
 | 1 | `ReviewPanel` | ルールセット一覧の初回取得 ＋ 購読解除の登録 | `[]` | `unsubscribeRef.current?.()` を返す | マウント時 1 回。**アンマウント時に SSE を閉じる** |
 | 2 | `ReviewPanel` | 前回のジョブが残っていれば（`recallJob('review')`）、`fetchJobStatus` で確かめてから `started` ＋ 購読。404 なら忘れて空の画面から始める | `[subscribe]` | `cancelled=true` ＋ 購読解除 | タブ切替・再読み込みのあとに進捗・承認モーダル・結果を出し直す（2026-12-21〜） |
 | 3 | `FindingList` | 選択カードへスクロール | `[selectedFindingId]` | なし | `scrollIntoView` のみで解除不要 |
-| 4 | `ReviewForm` | 入力内容を `rememberReviewForm()` でストアへ退避 | `[document, title, ruleset, useWeb, dryRun, verbose]` | なし | タブ切替・再読み込みで入力が消えないようにするため |
+| 4 | `ReviewForm` | 入力内容を `rememberReviewForm()` でストアへ退避 | `[document, title, ruleset, useWeb, dryRun, verbose, separatePage]` | なし | タブ切替・再読み込みで入力が消えないようにするため |
 
 > ⚠️ **SSE の購読解除は `unsubscribeRef` で管理する。** `submit()` の先頭でも
 > `unsubscribeRef.current?.()` を呼び、再実行時に前のジョブの購読が残らないようにしている。
@@ -642,3 +643,4 @@ document.slice(finding.start, finding.end) === finding.excerpt
 | 1.9 | 2026-10-12 | テスト件数を 2026-10-12 の `npx vitest run` の実測へ更新（`highlight` 13 → 18・`parseMarkdown` 10 → 16） |
 | 1.10 | 2026-10-14 | 索引の改名（frontend/docs/README.md → README_frontend.md、README_api.md → README_backend_api.md、README_core.md → README_backend_core.md）に合わせて参照を付け替えた |
 | 1.11 | 2026-12-23 | 再読み込みのあとに前回のジョブ・文書・結果が戻るようになったこと（`activeJobs`・`formMemory` の `sessionStorage`）と、承認直後のつなぎ直し（`refresh()`）に追随した（責務・§3.1・§3.2・§4.1） |
+| 1.12 | 2026-12-23 | `ReviewForm` の `separatePage` を追加。`useWeb` の既定が ON のまま古かったので OFF に直した |

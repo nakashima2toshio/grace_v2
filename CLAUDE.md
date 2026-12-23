@@ -41,7 +41,7 @@
 | **GRACE-Support** | 問い合わせ → **回答** | `backend/app/core/support_agent.py::run_support_agent_core` | 「基本版」「GRACE-Support」タブ |
 | **GRACE-Review** | 文書 → **指摘** | `backend/app/core/review_agent.py::run_review_agent_core` | 「GRACE-Review」タブ |
 
-**Support だけ見て作業しない。** `tests` の約 1/5（直下の 132 ファイル中 26 ファイル・2026-12-23 実測）が
+**Support だけ見て作業しない。** `tests` の約 1/5（直下の 133 ファイル中 27 ファイル・2026-12-23 実測）が
 Review 系である。中核部品（`GroundednessVerifier` / `InterventionBridge` /
 `support_actions.py` の `ActionBackend`）は**両者で共用**しているので、
 Support のつもりで触った変更が Review を壊す。
@@ -242,7 +242,7 @@ PYTHONPATH=. python3 scripts/eval_support.py --check     # 問題ファイルの
 PYTHONPATH=. python3 scripts/eval_support.py --limit 5   # ⚠️ 課金される。数問で費用を見てから全問を流す
 PYTHONPATH=. python3 scripts/eval_no_info_judge.py       # ⚠️ 課金（数セント）。④' 情報なし判定器だけ。NO_INFO_PROMPT を変えたら先にこれ
 bash scripts/eval_react.sh                               # ⚠️ 課金（約 $0.6）。検索を Claude に決めさせる方式（executor.react_enabled・既定 偽）との比較
-PYTHONPATH=. python3 scripts/eval_review.py --check      # GRACE-Review の評価（広告文 22 本）。--check は課金なし、全本は約 $0.4（scripts/docs/eval_review.md）
+PYTHONPATH=. python3 scripts/eval_review.py --check      # GRACE-Review の評価（広告文 25 本）。--check は課金なし、全本は約 $0.5（scripts/docs/eval_review.md）
 PYTHONPATH=. python3 scripts/eval_injection.py --check   # 攻撃文にだまされないか（16 件）。モデルを変えたときに流す。--check は課金なし、全件は約 $0.35（scripts/docs/eval_injection.md）
 PYTHONPATH=. python3 scripts/eval_retrieval.py           # 検索だけの評価（正しい出典が何位か・68 問）。LLM は呼ばず Embedding だけ（$0.001 未満）。検索を変えたら前後で流す（scripts/docs/eval_retrieval.md）
 ```
@@ -828,7 +828,7 @@ response = client.responses.create(
 - [ ] **Review 側**（`review_agent.py` / `review_gates.py` / `rulesets.py` /
       `ReviewPanel` 系）を壊していないか？ 共用部品（`GroundednessVerifier` /
       `InterventionBridge` / `support_actions.py`）を触ったなら
-      `tests/test_review_*.py`（26 本・2026-10-11 実測）も通したか？（§1）
+      `tests/test_review_*.py`（27 本・2026-12-23 実測）も通したか？（§1）
 - [ ] モデル既定を変えたなら `config.py::ModelConfig` の定数だけを書き換えたか？（§3.1。yml や他のファイルに直書きしていないか）
       新しい既定を `SELECTABLE_MODELS` と `MODEL_PRICING` / `MODEL_LIMITS` へ入れたか？
 - [ ] 確信が持てない → **ユーザーに聞く**

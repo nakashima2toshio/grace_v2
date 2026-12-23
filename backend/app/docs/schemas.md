@@ -1,6 +1,6 @@
 # schemas.py - API スキーマ（Pydantic）ドキュメント
 
-**Version 1.23** | 最終更新: 2026-12-21
+**Version 1.24** | 最終更新: 2026-12-23
 
 > **本書の位置づけ**: `backend/app/schemas.py`（API のリクエスト / レスポンス / イベントの Pydantic スキーマ）の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -719,6 +719,7 @@ class ReviewRequest(BaseModel):
     do_action: bool = Field(default=True)
     dry_run: bool = Field(default=True)
     verbose: bool = Field(default=False)
+    separate_page: bool = Field(default=False)
 ```
 
 | フィールド | 型 | デフォルト | 説明 |
@@ -731,6 +732,7 @@ class ReviewRequest(BaseModel):
 | `do_action` | bool | `True` | アクション実行 |
 | `dry_run` | bool | `True` | ドライラン |
 | `verbose` | bool | `False` | 詳細ログ |
+| `separate_page` | bool | `False` | 特商法の表記が別ページにある（別ページに置ける 3 項目を判定しない） |
 
 | 項目 | 内容 |
 |------|------|
@@ -830,6 +832,7 @@ class ReviewResultModel(BaseModel):
     forced_high: int = 0
     truncated: bool = False
     security_notes: List[str] = Field(default_factory=list)
+    review_notes: List[str] = Field(default_factory=list)
     usage: Optional[LLMUsageModel] = None
 
 
@@ -864,6 +867,7 @@ class ReviewJobStatusResponse(BaseModel):
 | `forced_high` | 重大リスク語で強制 high にした数 |
 | `truncated` | ガード上限に達して打ち切ったか |
 | `security_notes` | 検査を操作しようとする文が見つかったときの警告（KPI ではない） |
+| `review_notes` | 判定しなかった項目などの知らせ（KPI ではない） |
 | `usage` | LLM の使用量（§4.17） |
 
 > `findings` に `suppressed` の指摘は含まれない（件数だけ `summary.suppressed` に残る）。
@@ -888,6 +892,7 @@ class RuleSetInfo(BaseModel):
     notify_th: float
     confirm_th: float
     prompt_addendum: str = ""
+    separate_page_rules: List[str] = Field(default_factory=list)
 ```
 
 | 項目 | 内容 |
@@ -905,7 +910,8 @@ class RuleSetInfo(BaseModel):
  "critical_keywords": ["No.1", "NO.1", "ナンバーワン", ...],
  "action_map": {"修正": "create_ticket", "差し戻し": "send_reply"},
  "notify_th": 0.85, "confirm_th": 0.6,
- "prompt_addendum": "景品表示法・特定商取引法・医薬品医療機器等法の条文に基づいて判定し、…"}
+ "prompt_addendum": "景品表示法・特定商取引法・医薬品医療機器等法の条文に基づいて判定し、…",
+ "separate_page_rules": ["代金の支払時期・方法", "商品の引渡時期", "事業者名・住所・連絡先"]}
 ```
 
 > **`RuleItem.description`（判定基準の本文）は返さない。** LLM プロンプト用であり
@@ -1219,6 +1225,7 @@ ReviewResultModel, ReviewJobStatusResponse, RuleSetInfo
 | 1.21 | 2026-12-17 | `LLMUsageModel` に `limit_usd` / `limited`（LLM 代の上限）を追加 |
 | 1.22 | 2026-12-20 | Support / Review の結果に `security_notes`、Support に `injection_detected` を追加 |
 | 1.23 | 2026-12-21 | Support の結果に `scope_warning`（業界のナレッジが無いときの警告。P-09）を追加 |
+| 1.24 | 2026-12-23 | `ReviewRequest.separate_page`・`ReviewResultModel.review_notes`・`RuleSetInfo.separate_page_rules` を追加 |
 
 ---
 

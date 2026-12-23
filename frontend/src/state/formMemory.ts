@@ -127,6 +127,7 @@ export interface ReviewFormMemory {
   useWeb: boolean;
   dryRun: boolean;
   verbose: boolean;
+  separatePage: boolean;
 }
 
 /** `ReviewForm` の `useState` 初期値と 1:1。 */
@@ -143,6 +144,8 @@ export const DEFAULT_REVIEW_FORM: ReviewFormMemory = {
   dryRun: false,
   // 詳細ログの既定は ON（ステップトレースで各段の判断根拠を追えるように）
   verbose: true,
+  // 「特商法の表記は別ページにある」の既定は OFF（判定を減らす設定なので、必要なときだけ入れる）
+  separatePage: false,
 };
 
 let reviewForm: ReviewFormMemory | null = null;

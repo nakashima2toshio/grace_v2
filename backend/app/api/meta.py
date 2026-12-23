@@ -106,6 +106,7 @@ def list_rulesets() -> List[RuleSetInfo]:
             notify_th=ruleset.notify_th,
             confirm_th=ruleset.confirm_th,
             prompt_addendum=ruleset.prompt_addendum,
+            separate_page_rules=[rule.title for rule in ruleset.separate_page_rules],
         )
         for key, ruleset in RULESETS.items()
     ]

@@ -1,6 +1,6 @@
 # core_process_flow.md - GRACE-Support / GRACE-Review とジョブ基盤の処理フロー
 
-**Version 1.13** | 最終更新: 2026-12-23
+**Version 1.14** | 最終更新: 2026-12-23
 
 > 📝 2026-10-12 に `backend/docs/` を廃止したとき、`support_flow.md`（2,215 行）・`review_flow.md`（1,257 行）・
 > `job_runtime.md`（353 行）の**流れと設計判断**だけをここへまとめた。関数のシグネチャ・引数・戻り値は書かない
@@ -326,6 +326,36 @@ class D,S1,SEG,RET,DET,SKIP,DET2,GND,SUP,DROP,WEB,SEV,ACT,R default
 - **⑤ 強制 high**: `critical_keywords` に一致 → 言及種別を分類（打消し・引用などの誤検知を除く）→ high と `review_required` へ引き上げる。
 - **⑦**: high が 1 件でもあれば `escalate_to_human`（承認不要）、それ以外は `create_ticket`（要承認）、指摘ゼロならアクションなし。
 
+#### 2.4.1 特商法の表記が別ページにある広告（`separate_page`）
+
+LP は、事業者名や支払方法を「特定商取引法に基づく表記」という別ページに置くことが多い。貼り付けた文章だけを見ると「書かれていない」と指摘し、
+重大（high）のルールを含むので必ず有人へ回っていた。画面のチェック・API・MCP の `separate_page=True` で、**別ページに置ける 3 項目だけ**を判定しない（既定は偽）。
+
+| 項目 | ルール | 真のとき | 理由 |
+|---|---|---|---|
+| 事業者名・住所・連絡先 | tokusho-05 | 判定しない | 「特定商取引法に基づく表記」など、内容が分かる表現のリンクがあれば認められる（[消費者庁](https://www.no-trouble.caa.go.jp/what/mailorder/advertising.html)） |
+| 代金の支払時期・方法、商品の引渡時期 | tokusho-02・03 | 判定しない | メールやバナーの広告ではリンク先でもよい（同上）。⚠️ **LP についての明示は見つからなかった** |
+| 返品特約 | tokusho-04 | **判定を続ける** | 別ページを使う場合も、返品の重要事項を各商品の広告に表示する方法が示されている（[ガイドライン](https://www.no-trouble.caa.go.jp/pdf/20230421la02_07.pdf) 2.(2)） |
+| 価格・送料、定期購入の条件、社内規程 | tokusho-01・06、policy-01 | 判定を続ける | 広告の中心の項目。送料だけを別ページに書く LP では、tokusho-01 の指摘が残る |
+
+- どのルールを外すかは `RuleItem.separate_page_ok` が持ち、`select_document_rules(rs, separate_page)` が候補から外す（検索も LLM の判定も行わない）。
+- **外した項目の名前を `ReviewResult.review_notes` に必ず入れる。** 画面・レポート・MCP の `warnings` に出る。黙って外すと、指摘 0 件が「すべて確かめた」と読まれる。
+- 広告文にリンクの文言が無ければ、知らせを 1 つ足す（`review_facts.separate_page_link_shown`。文言だけを見る）。
+- 別ページの中身は検査しない。確かめたいときは、その文章も後ろに貼って `separate_page=False` で流す。
+
+採用しなかった案:
+
+| 案 | 理由 |
+|---|---|
+| 返品も含めた 4 項目を外す | LP に返品の条件が無いという、ガイドラインが挙げる例を見逃す |
+| 本文にリンクの文言があれば自動で外す | 文言があるだけで判定が消え、気づかないうちに見逃す（知らせにだけ使う） |
+| 判定は続けて「要確認」に下げる | 重大の指摘が残り、有人へ回り続ける |
+| 別ページの文章を貼る欄を足す | 変更が大きい。必要になったら今の形の上に足せる |
+
+本物の LLM での確認は [`eval_review.md`](../../../../scripts/docs/eval_review.md) §7（3 本とも期待どおり）。
+
+> ⚠️ 上の扱いは公的な資料を読んで決めたもので、法律の専門家の確認は受けていない（2026-12-23）。
+
 ### 2.5 ガード上限
 
 | 定数 | 値 | 到達時 |
@@ -349,7 +379,7 @@ class D,S1,SEG,RET,DET,SKIP,DET2,GND,SUP,DROP,WEB,SEV,ACT,R default
 | `Segment` | `segment_id` / `text` / `start` / `end` / `kind`（`paragraph` / `list_item` / `heading` / `document`） |
 | `ReviewFinding` | 原文の位置（`segment_id` / `excerpt` / `start` / `end`）、ルール（`rule_id` / `law` / `article`）、`message` / `suggestion`、`severity` / `confidence` / `citations`、`status` / `forced` / `web_checked` |
 | `FindingSummary` | 重大度別・状態別の件数（`suppressed` は件数だけで、`findings` には入らない） |
-| `ReviewResult` | 上記に加えて `used_web` / `action` / `action_result` と計測値（`rules_evaluated` / `detected_raw` / `rescued` / `forced_high` / `truncated`）、警告（`security_notes`） |
+| `ReviewResult` | 上記に加えて `used_web` / `action` / `action_result` と計測値（`rules_evaluated` / `detected_raw` / `rescued` / `forced_high` / `truncated`）、警告（`security_notes`）、判定しなかった項目の知らせ（`review_notes`） |
 
 項目の正本は [`review_agent.md`](review_agent.md)、API の形は [`../../docs/schemas.md`](../../docs/schemas.md)。
 
@@ -613,3 +643,4 @@ SSE は失敗しても必ず `done`（`status=failed`）で閉じる。
 | 1.11 | 2026-12-20 | 怪しい文を見つけて知らせる処理（§1.4・§2.5）を追加（`grace/docs/untrusted.md`） |
 | 1.12 | 2026-12-21 | ジョブの保存と ⑥ の承認からの再開にあわせた（§1.5 に ⑥ は保存して待つことを、§3.2 に Bridge で待つのは ⑥ 以外であることを、§3.3 の制約表を「保存する・再起動で中断」に直した）。詳細は [`job_store.md`](job_store.md) |
 | 1.13 | 2026-12-23 | 0-(B) に業界のナレッジが無いときの `scope_warning`、§1.4 に LLM 代の上限で止めた実行を有人へ回すこと、§4.3 の reasoning の呼び出し回数に金額の書き直しを反映 |
+| 1.14 | 2026-12-23 | §2.4.1「特商法の表記が別ページにある広告（`separate_page`）」を追加し、`ReviewResult` に `review_notes` を足した |

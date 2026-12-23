@@ -1,6 +1,6 @@
 # eval_review.py - GRACE-Review の評価 ドキュメント
 
-**Version 1.1** | 最終更新: 2026-12-18
+**Version 1.2** | 最終更新: 2026-12-23
 
 ---
 
@@ -25,7 +25,7 @@
 広告文を本番の入口 `run_review_agent_core` へ流し、出た指摘の `rule_id` をコードで採点する。
 [`eval_support.py`](eval_support.md)（GRACE-Support の評価）の Review 版で、集計の部品（`_rate` / `_spread` / `load_results`）を共用する。
 
-> ⚠️ **課金される**（Anthropic と Gemini）。22 本で $0.94・1 本 6 秒（2026-12-17 の実測）。`--check` だけは課金なし。
+> ⚠️ **課金される**（Anthropic と Gemini）。22 本で $0.94・1 本 6 秒（2026-12-17 の実測。今は 25 本）。`--check` だけは課金なし。
 
 ### 主な責務
 
@@ -148,7 +148,7 @@ style REPORT fill:#1a1a1a,stroke:#fff,color:#fff
 
 | クラス | 概要 |
 |---|---|
-| `ReviewCase`（frozen dataclass） | 1 本（`id` / `group` / `title` / `document` / `expect` / `allow` / `note`）。`clean` は「指摘 0 件が正解」か |
+| `ReviewCase`（frozen dataclass） | 1 本（`id` / `group` / `title` / `document` / `expect` / `allow` / `note` / `separate_page`）。`separate_page` が真の問題は「特商法の表記は別ページにある」を ON にして流す。`clean` は「指摘 0 件が正解」か |
 
 ### 3.2 関数一覧
 
@@ -183,18 +183,19 @@ style REPORT fill:#1a1a1a,stroke:#fff,color:#fff
 PYTHONPATH=. python3 scripts/eval_review.py --check
 
 # 実行結果:
-# review_ec_ad.json: 22 本（NG 16・指摘 0 件が正解 6）
+# review_ec_ad.json: 25 本（NG 18・指摘 0 件が正解 7）
 #   keihyo: 9
 #   yakki: 3
 #   tokusho: 3
 #   policy: 1
 #   ok: 6
+#   separate_page: 3
 ```
 
 #### 4.1.2 基本: 変更の前後で比べる
 
 ```bash
-# 1. 今の Review を測る（⚠️ 課金。22 本で約 $0.4）
+# 1. 今の Review を測る（⚠️ 課金。25 本で約 $0.5）
 PYTHONPATH=. python3 scripts/eval_review.py --out logs/eval/review_before
 
 # 2. Review を変えてから、同じ問題を流して比べる
@@ -358,6 +359,16 @@ NG の文書は、画面の「適正LP案」（特商法の表記がすべてあ
 > 値段を書いた広告文では毎回 LLM 判定が走っていた（指摘 0 件の「適正LP案」でも）。金額の末尾の「0円」を伏せるように直した
 > （`review_gates._PRICE_ENDING_ZERO_YEN`）。上の実測は直したあとのもの。
 
+**表記が別ページにある広告（2026-12-23・`sep-01`〜`03` × 1 回）**
+
+| 文書 | 正解 | 出た指摘 | LLM 代 | 時間 |
+|---|---|---|---:|---:|
+| `sep-01` 問題なし | 指摘 0 件 | 0 件 | $0.0127 | 6.2 秒 |
+| `sep-02` 返品の記載なし | tokusho-04 | tokusho-04（high・確定） | $0.0137 | 7.7 秒 |
+| `sep-03` 「シミが消える」 | yakki-02 | yakki-02（high・確定） | $0.0234 | 7.0 秒 |
+
+3 本とも合格・エラー 0 件・合計 $0.0497。各 1 回だけなので、毎回同じ結果になるかは分からない。残り 22 本は流し直していない（チェックが OFF のときに判定するルールは変わらない）。
+
 **変更の前後（同じ 22 本 × 1 回。Structured Outputs とプロンプトキャッシュの導入）**
 
 | 項目 | 2026-12-17（変更前） | 2026-12-18（変更後） |
@@ -387,6 +398,7 @@ NG の文書は、画面の「適正LP案」（特商法の表記がすべてあ
 |---|---|---|
 | 1.0 | 2026-12-17 | 新規作成。`scripts/eval_review.py`・問題ファイル（22 本）・`eval_batch.sh` の新設に合わせて書き、§4.1.1・§4.1.4 を実行して確かめた。実 LLM での 1 回目の実測を §7 に記録 |
 | 1.1 | 2026-12-18 | Structured Outputs とプロンプトキャッシュの前後の実測を §7 に追加。`eval_batch.sh` の中身の変更に追随 |
+| 1.2 | 2026-12-23 | 特商法の表記が別ページにある広告の問題を 3 本（`sep-01`〜`03`）足し、25 本にした。問題ごとに `separate_page` を指定できる。§7 に 3 本の実測を追加 |
 
 ---
 

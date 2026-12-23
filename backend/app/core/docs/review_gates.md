@@ -1,6 +1,6 @@
 # core/review_gates.py - 文書レビューの判定・抑止ロジック ドキュメント
 
-**Version 1.9** | 最終更新: 2026-12-18
+**Version 1.10** | 最終更新: 2026-12-23
 
 > **本書の位置づけ**: `backend/app/core/review_gates.py`（Review の判定ロジック（二段判定・抑止・救済・重大度））の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -259,7 +259,7 @@ style PUREFN fill:#1a1a1a,stroke:#fff,color:#fff
 |-------|------|
 | `select_candidate_rules(segment_text, ruleset)` | 第1段の候補選択（キーワード型のみ・LLM 不要） |
 | `_mask_excludes(text, rule)` | `keyword_excludes` の語と、金額の末尾の「0円」を伏せた本文（第1段の照合用） |
-| `select_document_rules(ruleset)` | **文書全体**に対して第2段へ回すルール候補（`always_check=True`）を返す |
+| `select_document_rules(ruleset, separate_page=False)` | **文書全体**に対して第2段へ回すルール候補（`always_check=True`）を返す |
 | `should_force_high(text, ruleset, classify)` | 重大リスク語の二段判定 |
 | `detect_vacuous_finding(message, judge)` | 実質性の二段判定 |
 
@@ -395,12 +395,14 @@ print([c.rule_id for c in select_candidate_rules("期間限定セール！", rul
 print([c.rule_id for c in select_candidate_rules("期間限定セール！限定100個", ruleset)])
 # 表記漏れ（always_check）は文書全体で別に選ぶ
 print([c.rule_id for c in select_document_rules(ruleset)])
+print([c.rule_id for c in select_document_rules(ruleset, separate_page=True)])
 
-# 実行結果（2026-10-11）:
+# 実行結果（2026-12-23）:
 # [RuleCandidate(rule_id='keihyo-03', matched_keyword='No.1', always_check=False)]
 # ['keihyo-07']
 # ['keihyo-07', 'keihyo-09']
 # ['tokusho-01', 'tokusho-02', 'tokusho-03', 'tokusho-04', 'tokusho-05', 'tokusho-06', 'policy-01']
+# ['tokusho-01', 'tokusho-04', 'tokusho-06', 'policy-01']
 ```
 
 > **`_mask_excludes(text, rule)`**: `rule.keyword_excludes` の語を空白に置き換えた本文を返す（第1段の照合用）。「期間限定」の中の「限定」を
@@ -419,13 +421,15 @@ print([c.rule_id for c in select_document_rules(ruleset)])
 #### `select_document_rules`
 
 ```python
-def select_document_rules(ruleset: Optional[RuleSet]) -> List[RuleCandidate]
+def select_document_rules(
+    ruleset: Optional[RuleSet], separate_page: bool = False,
+) -> List[RuleCandidate]
 ```
 
 | 項目 | 内容 |
 |------|------|
-| **Input** | `ruleset`（`None` 可） |
-| **Process** | `always_check=True` のルールだけを候補として返す |
+| **Input** | `ruleset`（`None` 可）、`separate_page`（特商法の表記が別ページにあるか） |
+| **Process** | `always_check=True` のルールだけを候補として返す。`separate_page` が真なら `separate_page_ok=True` のルールを外す |
 | **Output** | `List[RuleCandidate]` |
 
 > ⚠️ **表記漏れの判定単位はセグメントではなく文書全体。**
@@ -907,6 +911,7 @@ from backend.app.core.review_gates import (
 | 1.7 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
 | 1.8 | 2026-12-17 | `_mask_excludes` が金額の末尾の「0円」も伏せるようにしたのに追随（keihyo-08 が「4,980円」に誤って当たっていた） |
 | 1.9 | 2026-12-18 | ③ Detect の共通の指示文をプロンプトキャッシュの対象にし、`detect_effort` を渡すようにした（送る文面は変えていない） |
+| 1.10 | 2026-12-23 | `select_document_rules` に `separate_page` を追加（表記が別ページにあるとき 3 ルールを外す）。§4 の例を実行し直した |
 
 ---
 

@@ -133,7 +133,7 @@ def test_only_three_read_only_tools_are_public():
     assert inputs == {
         "search_knowledge": {"vertical", "query"},
         "ask_support": {"vertical", "question", "use_web"},
-        "review_ad": {"document", "title"},
+        "review_ad": {"document", "title", "separate_page"},
     }
     for tool in tools.values():
         assert tool.annotations.read_only_hint is True
@@ -230,12 +230,19 @@ def test_undecided_groundedness_is_null_and_deferred_questions_are_returned(supp
 
 # --- 広告文の検査 ---------------------------------------------------------------
 
+def test_review_ad_passes_separate_page_and_returns_the_notes(review):
+    review.result.review_notes, review.result.security_notes = ["3 項目は判定していません"], ["怪しい文があります"]
+    content = call("review_ad", document="x", separate_page=True).structured_content
+    assert review.calls[0]["separate_page"] is True
+    assert content["warnings"] == ["3 項目は判定していません", "怪しい文があります"]
+
+
 def test_review_ad(review):
     content = call("review_ad", document="最高品質").structured_content
     kwargs = review.calls[0]
     kwargs.pop("emit")
     assert kwargs == {"document": "最高品質", "document_title": "無題", "ruleset": "ec_ad",
-                      "use_web": False, "do_action": False, "dry_run": True}
+                      "use_web": False, "do_action": False, "dry_run": True, "separate_page": False}
     assert content == {
         "findings": [{"excerpt": "最高品質", "rule_id": "keihyo-01", "rule_title": "優良誤認表示",
                       "law": "景品表示法", "article": "第5条第1号", "severity": "high", "status": "confirmed",

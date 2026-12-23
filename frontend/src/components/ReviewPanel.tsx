@@ -211,6 +211,12 @@ export function ReviewPanel({
       {result && (
         <div className={stale ? 'review-result review-result-stale' : 'review-result'}>
           <FindingSummaryBar summary={result.summary} />
+          {/* 判定しなかった項目。指摘 0 件を「すべて確かめた」と読まれないよう必ず出す。 */}
+          {result.review_notes?.map((note) => (
+            <div key={note} className="warn-banner" role="status">
+              ℹ️ {note}
+            </div>
+          ))}
           {result.security_notes?.map((note) => (
             <div key={note} className="warn-banner" role="alert">
               ⚠️ {note}

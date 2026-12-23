@@ -1,6 +1,6 @@
 # core/rulesets.py - 文書レビューのルールセット定義 ドキュメント
 
-**Version 1.9** | 最終更新: 2026-10-14
+**Version 1.10** | 最終更新: 2026-12-23
 
 > **本書の位置づけ**: `backend/app/core/rulesets.py`（`RuleSet` / `RuleItem`（`ec_ad`・23 ルール）— **ルール定義の正本**）の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -225,6 +225,7 @@ style REG fill:#1a1a1a,stroke:#fff,color:#fff
 | `severity_default` | 重大度の既定値（⑤ で調整される） |
 | `always_check` | `True` なら keywords 不問で第2段へ進む |
 | `web_check` | `True` なら ⑥ Web 裏取りの対象 |
+| `separate_page_ok` | `True` なら、表記が別ページにあると指定されたときに判定しない（tokusho-02・03・05） |
 | `public_description()` | `description` の第 1 段落だけ（2 段落目以降は ③ の LLM 向けの指示文なので外へ出さない） |
 | `citation()` | `[規程] 法令 条項（タイトル）: 要旨（public_description）` を組み立てる |
 
@@ -240,6 +241,7 @@ style REG fill:#1a1a1a,stroke:#fff,color:#fff
 | `action_map` / `prompt_addendum` | アクション対応表とプロンプト追記 |
 | `rule_by_id(rule_id)` | ルール ID から `RuleItem` を引く |
 | `always_check_rules` | `always_check=True` のルール（プロパティ） |
+| `separate_page_rules` | `separate_page_ok=True` のルール（プロパティ） |
 | `keyword_rules` | `always_check=False` かつ keywords を持つルール（プロパティ） |
 
 ### 3.2 関数一覧（カテゴリ別）
@@ -536,13 +538,34 @@ def always_check_rules(self) -> List[RuleItem]
 |------|------|
 | **Input** | なし（`self` のみ） |
 | **Process** | `rules` から `always_check=True` を抽出する |
-| **Output** | `List[RuleItem]`: `ec_ad` では特定商取引法の 6 件 |
+| **Output** | `List[RuleItem]`: `ec_ad` では 7 件（特定商取引法 6 ＋ 社内規程 1） |
 
 ```python
 # 使用例
 ruleset = get_ruleset("ec_ad")
 print([r.rule_id for r in ruleset.always_check_rules])
-# ['tokusho-01', 'tokusho-02', 'tokusho-03', 'tokusho-04', 'tokusho-05', 'tokusho-06']
+# ['tokusho-01', 'tokusho-02', 'tokusho-03', 'tokusho-04', 'tokusho-05', 'tokusho-06', 'policy-01']
+```
+
+#### プロパティ: `separate_page_rules`
+
+**概要**: 特商法の表記が別ページにあるときに判定しないルール。
+
+```python
+@property
+def separate_page_rules(self) -> List[RuleItem]
+```
+
+| 項目 | 内容 |
+|------|------|
+| **Input** | なし（`self` のみ） |
+| **Process** | `rules` から `separate_page_ok=True` を抽出する |
+| **Output** | `List[RuleItem]`: `ec_ad` では 3 件。返品（tokusho-04）は入れない（理由は [`core_process_flow.md`](core_process_flow.md#241-特商法の表記が別ページにある広告separate_page) §2.4.1） |
+
+```python
+# 使用例
+print([r.rule_id for r in get_ruleset("ec_ad").separate_page_rules])
+# ['tokusho-02', 'tokusho-03', 'tokusho-05']
 ```
 
 #### プロパティ: `keyword_rules`
@@ -851,6 +874,7 @@ GRACE-Review が条文つきの指摘を出すには、② Retrieve が引く規
 | 1.7 | 2026-10-11 | `backend/docs/reference/core_rulesets.md` から移した（`a_cross_doc_md_format.md` §1.1.2。リンクを付け替えた）。§4.1 の 3 例を実行して記載どおりであることを確かめ、パターンの表を追加。未記載だった `public_description()` を §3・§4.2 に追加し、`retrieval_query()` / `citation()` / `evidence_query` の説明を実装どおり「`description` 全文」→「第 1 段落（要旨）」に是正した |
 | 1.8 | 2026-10-12 | §6.3 ルールを増やす手順・§6.4 規程コレクションの準備を追加（旧 backend/docs/verticals_and_rulesets.md §3.2 と data_pipeline.md 付録 A を要約して移した。backend/docs/ の廃止に伴う） |
 | 1.9 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
+| 1.10 | 2026-12-23 | `RuleItem.separate_page_ok` と `RuleSet.separate_page_rules` を追加。`always_check_rules` の件数が 6 のまま古かったので 7 に直した |
 
 ---
 

@@ -147,7 +147,7 @@ describe('既定値がコンポーネントの初期値と一致しているこ�
     });
   });
 
-  it('ReviewForm: ruleset=ec_ad・Web OFF・dry-run OFF・詳細ログ ON', () => {
+  it('ReviewForm: ruleset=ec_ad・Web OFF・dry-run OFF・詳細ログ ON・別ページ OFF', () => {
     expect(DEFAULT_REVIEW_FORM).toEqual({
       document: '',
       title: '',
@@ -155,6 +155,7 @@ describe('既定値がコンポーネントの初期値と一致しているこ�
       useWeb: false,
       dryRun: false,
       verbose: true,
+      separatePage: false,
     });
   });
 });
@@ -225,7 +226,7 @@ describe('ページの再読み込みをまたぐ（sessionStorage・2026-12-23�
   it('**GRACE-Review の文書・題名・設定が戻る**', async () => {
     const form = {
       document: '今だけ半額！', title: '例文 A', ruleset: 'other',
-      useWeb: true, dryRun: true, verbose: false,
+      useWeb: true, dryRun: true, verbose: false, separatePage: true,
     };
     (await loadPage()).rememberReviewForm(form);
     expect((await loadPage()).recallReviewForm()).toEqual(form);

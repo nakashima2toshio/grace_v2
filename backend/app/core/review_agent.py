@@ -43,6 +43,7 @@ from backend.app.core.jobs import register_runner
 from backend.app.core.review_facts import (
     purchase_shipping_shown,
     return_terms_not_worse,
+    separate_page_link_shown,
 )
 from backend.app.core.review_gates import (
     DetectVerdict,
@@ -179,6 +180,8 @@ class ReviewParams:
     do_action: bool = True
     dry_run: bool = True
     verbose: bool = False
+    # 特商法の表記が別ページにあるか（真なら `RuleItem.separate_page_ok` を判定しない）
+    separate_page: bool = False
 
 
 @dataclass
@@ -252,6 +255,8 @@ class ReviewResult:
     truncated: bool = False      # ガード上限に達して打ち切ったか
     # 文書に、検査を操作しようとする文が見つかったときの警告（`grace/untrusted.py`）
     security_notes: List[str] = field(default_factory=list)
+    # 検査の範囲についての知らせ（判定しなかった項目など。`_separate_page_notes`）
+    review_notes: List[str] = field(default_factory=list)
     # LLM の呼び出し回数・トークン・コスト（`grace/usage.py::UsageTracker.summary()`）
     usage: Optional[Dict[str, Any]] = None
 
@@ -530,6 +535,7 @@ def run_review_agent_core(
     verbose: bool = False,
     emit: Optional[EmitFn] = None,
     confirm: Optional[ConfirmFn] = None,
+    separate_page: bool = False,
 ) -> Optional[ReviewResult]:
     """文書レビューのパイプラインを実行する。
 
@@ -540,6 +546,8 @@ def run_review_agent_core(
         emit: 進捗イベントのコールバック（None なら通知なし）
         confirm: HITL CONFIRM の解決コールバック。Web からは必ず
             `InterventionBridge.resolver` を渡すこと。
+        separate_page: 特商法の表記が別ページにあるか。真なら別ページに置ける項目を
+            判定せず、その項目名を `review_notes` に入れる。
     """
     _emit: EmitFn = emit or (lambda _e: None)
     usage = UsageTracker()   # このリクエストの LLM 使用量（下で config の複製に付ける）
@@ -659,6 +667,11 @@ def run_review_agent_core(
         result.usage = usage.summary()
         _emit(SupportEvent(type="result", data=review_result_to_dict(result)))
         return result
+
+    if separate_page:
+        result.review_notes = _separate_page_notes(document, rs)
+        for note in result.review_notes:
+            log(f"  [scope] {note}", step="segment")
 
     # --- ②〜④' 判定 --------------------------------------------------------
     # 判定単位は 2 つある。混ぜてはいけない。
@@ -921,7 +934,7 @@ def run_review_agent_core(
 
     # --- 判定単位 1: 文書全体（表記漏れ） -----------------------------------
     whole = _document_segment(document)
-    for candidate in select_document_rules(rs):
+    for candidate in select_document_rules(rs, separate_page):
         if planned >= MAX_LLM_CALLS:
             truncated = True
             break
@@ -1408,6 +1421,27 @@ def _decide_review_action(result: ReviewResult) -> Optional[ActionRequest]:
     return ActionRequest("create_ticket", args, requires_confirmation=True)
 
 
+def _separate_page_notes(document: str, ruleset: RuleSet) -> List[str]:
+    """表記が別ページにあるとされた文書について、結果に載せる知らせを作る。
+
+    ⚠️ 判定しなかった項目は**必ず**知らせる。黙って外すと「指摘 0 件」が
+    「すべて確かめて問題なし」と読まれる。
+    """
+    titles = [rule.title for rule in ruleset.separate_page_rules]
+    if not titles:
+        return []
+    notes = [
+        f"特商法の表記は別ページにあるものとして、次の {len(titles)} 項目は判定していません: "
+        f"{' / '.join(titles)}。別ページに書かれていることを確かめてください。"
+    ]
+    if not separate_page_link_shown(document):
+        notes.append(
+            "広告文に「特定商取引法に基づく表記」などのリンクの文言が見当たりません。"
+            "広告から別ページへ分かりやすく移動できるか確かめてください。"
+        )
+    return notes
+
+
 def _build_report(result: ReviewResult) -> str:
     """指摘レポート（Markdown）。アクションの引数と UI の書き出しに使う。"""
     lines = [
@@ -1418,6 +1452,7 @@ def _build_report(result: ReviewResult) -> str:
         f"（high {result.summary.high} / medium {result.summary.medium}"
         f" / low {result.summary.low}）",
         f"- 抑止: {result.summary.suppressed} 件",
+        *(f"- 注意: {note}" for note in result.review_notes),
         "",
     ]
     for finding in result.findings:
@@ -1453,6 +1488,7 @@ def _review_runner(
         verbose=params.verbose,
         emit=emit,
         confirm=confirm,
+        separate_page=params.separate_page,
     )
     return review_result_to_dict(result) if result is not None else None
 
