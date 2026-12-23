@@ -1,6 +1,6 @@
 # core/intervention_bridge.py - HITL 非同期ブリッジ ドキュメント
 
-**Version 1.6** | 最終更新: 2026-10-14
+**Version 1.7** | 最終更新: 2026-12-23
 
 > **本書の位置づけ**: `backend/app/core/intervention_bridge.py`（HITL 承認の非同期ブリッジ）の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -39,6 +39,18 @@
 1. `intervention` イベントを SSE ストリームへ流す（フロントはモーダル表示）
 2. `POST /api/support/confirm/{job_id}` の応答が来るまで `threading.Event` で待つ
 3. タイムアウトしたら**安全側＝実行せずエスカレーション**（CANCEL + `timeout_reached=True`）
+
+**この部品で待つのは、次の 3 つである**（2026-12-21〜）。
+
+| 承認待ち | この部品で待つか | 再起動したら |
+|---|:--:|---|
+| GRACE-Support 0-(A) の話題の選択 | ✅ | 中断（何も実行しない） |
+| GRACE-Review ⑦ のアクション | ✅ | 中断（同上） |
+| データ管理のコレクションの作り直し・削除 | ✅ | 中断（同上） |
+| **GRACE-Support ⑥ のアクション** | ❌ | 期限内なら承認できる |
+
+GRACE-Support ⑥ は、承認待ちを保存してスレッドを終え、応答が来てから ⑥ だけを閉じる（`JobManager._park` / `_resume`。[`job_store.md`](job_store.md) §4.5）。
+`POST /confirm` は同じ口で、`JobManager.confirm()` がまず `InterventionBridge.resolve()` を試し、無ければ ⑥ の承認待ちを探す。
 
 CLI 版の自動承認（`AUTO_PROCEED`）は Web 側へ持ち込まない（受け入れ条件 §5-2）。
 
@@ -466,6 +478,7 @@ PendingIntervention, InterventionBridge, DEFAULT_CONFIRM_TIMEOUT
 | 1.4 | 2026-10-12 | backend/docs/ の横断文書の廃止（2026-10-12）に追随し、参照先を backend/app/docs/README_app.md・backend/app/api/docs/README_api.md・backend/app/core/docs/core_process_flow.md などへ付け替えた |
 | 1.5 | 2026-10-14 | 索引の改名（frontend/docs/README.md → README_frontend.md、README_api.md → README_backend_api.md、README_core.md → README_backend_core.md）に合わせて参照を付け替えた |
 | 1.6 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
+| 1.7 | 2026-12-23 | GRACE-Support ⑥ の承認がこの部品で待たなくなったこと（保存して待つ。2026-12-21〜）と、今もこの部品で待つ 3 つを概要に足した |
 
 ---
 

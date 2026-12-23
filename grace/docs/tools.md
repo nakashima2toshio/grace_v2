@@ -1,6 +1,6 @@
 # tools.py - ツール定義モジュール ドキュメント
 
-**Version 3.20** | 最終更新: 2026-12-22
+**Version 3.21** | 最終更新: 2026-12-23
 
 ---
 
@@ -949,8 +949,8 @@ def _apply_allowed_collections(candidates: List[str], allowed: List[str]) -> Lis
 > 許可リストは「この業界で信頼できる順」に書かれた意図的な並びなので、そちらを尊重する。
 > 同一の許可キーワードに複数候補が一致する場合は `candidates` 側の並び（＝`search_priority` 順）を保つ。
 
-> 📝 **一致 0 件で制限を掛けない**のは、コレクション未登録の段階でもデモ・評価が動くようにするため。
-> 厳格に閉じたい場合は `restrict_to_collection` を併用する。
+> 📝 **一致 0 件なら検索しない**（2026-12-21〜）。`execute()` は `scope_missing` つきの失敗を返し、GRACE-Support は
+> `support_agent._scope_warning()` で「業界のナレッジが Qdrant にありません」と知らせる。
 
 ---
 
@@ -2003,6 +2003,7 @@ __all__ = [
 | 3.18 | 2026-12-20 | `WebSearchTool` が、AI への命令のような文がある検索結果を除くようになったのに追随（`injection_hits`。`grace/docs/untrusted.md`） |
 | 3.19 | 2026-12-21 | 業界のコレクションが無いとき業界の外を探さないようにした（`_apply_allowed_collections` が空を返し、`execute` が `scope_missing` で失敗する。P-09）。上位 N 件に切る前の候補 `last_candidates`（評価用）を追加。動的閾値（1 位 0.98 以上で 1 件化）を削除（P-11。§5.3） |
 | 3.20 | 2026-12-22 | 回答の合計金額の書き間違いへの対策。§5.4 の構成ルール 2 に「式を先に書く・聞かれた範囲だけを足す」を追加し、`ReasoningTool` が、式と合計の食い違いを見つけたら 1 回だけ書き直させるようにした（`find_amount_conflicts()`・`_generate()`・`_rewrite_if_amounts_conflict()` を新設。`tests/test_answer_amount_conflicts.py`） |
+| 3.21 | 2026-12-23 | §4.4 `_apply_allowed_collections` の注記が「一致 0 件なら制限を掛けない」のまま残っていたのを、今の動き（検索しない）に直した |
 
 ---
 

@@ -1,6 +1,6 @@
 # core_process_flow.md - GRACE-Support / GRACE-Review とジョブ基盤の処理フロー
 
-**Version 1.12** | 最終更新: 2026-12-21
+**Version 1.13** | 最終更新: 2026-12-23
 
 > 📝 2026-10-12 に `backend/docs/` を廃止したとき、`support_flow.md`（2,215 行）・`review_flow.md`（1,257 行）・
 > `job_runtime.md`（353 行）の**流れと設計判断**だけをここへまとめた。関数のシグネチャ・引数・戻り値は書かない
@@ -125,7 +125,7 @@ class Q,A,B,P,E,C,G,W,N,ACT,R default
 | # | `STEP_IDS` | 実装 | 入力 → 出力 | 失敗・判定不能時の既定 |
 |---|---|---|---|---|
 | 0-(A) | `analyze` | `question_refiner.py::refine_question`（毎回 LLM 1 回）→ `gates.py::split_by_scope` / `deferred_main_questions` | 原文 → 話題（回答用の質問文・観点ごとの社内検索の文と Web 検索の語）・保留質問・範囲外質問 | **元の文のまま 1 話題・1 観点**（`original_as_topic`）で 1 周 |
-| 0-(B) | `profile` | `PROFILES.get(vertical)`（`verticals.py`） | `vertical` → 検索スコープ・しきい値・業務方針 | 基本版（`vertical=None`）は skipped |
+| 0-(B) | `profile` | `PROFILES.get(vertical)`（`verticals.py`） | `vertical` → 検索スコープ・しきい値・業務方針 | 基本版（`vertical=None`）は skipped。業界のコレクションが Qdrant に 1 つも無ければ `scope_warning` に警告を入れて続ける（業界の外は探さない） |
 | ① | `plan` | `grace.planner.Planner.create_plan_for_topic` | 採用した話題 → `ExecutionPlan`（観点ごとに `rag_search`・最新情報を求めた観点は `web_search`（`required`）・最後に `reasoning`） | — |
 | ② | `execute` | `grace.executor.execute(plan)` ＋ `gates.py::_collect_citations` | 計画 → 回答・出典（`[社内] …` / `[Web] …`）・Web 検索とその理由（`web_searches`） | RAG スコアが `reasoning_min_rag_score`（0.64）未満の結果は根拠に採らない |
 | ③ | `confidence` | `GroundednessVerifier.verify` | 回答 × 出典本文 → 支持率（supported / contradicted / neutral） | 全 neutral は `decided=0`（母数から除外） |
@@ -169,6 +169,8 @@ Q&A 形式の出典では答えていない内容が neutral になり、母数�
 
 - ④' のあと、外部の文章に **AI への命令のような文**が見つかっていれば `security_notes` に警告を入れる。Web の結果は検索の時点で除いてあるので
   知らせるだけ、**登録した文書なら有人へ回す**（[`untrusted.md`](../../../../grace/docs/untrusted.md)）。
+- 同じ場所で、LLM 代が上限（`config.cost.per_query_limit_usd`・$0.50）に達して呼び出しを止めた実行も**有人へ回す**。生成か検証のどこかが欠けているため
+  （[`usage.md`](../../../../grace/docs/usage.md) §4.2）。
 
 ### 1.5 Action（⑥）
 
@@ -532,7 +534,7 @@ SSE は失敗しても必ず `done`（`status=failed`）で閉じる。
 | | Support の `reasoning`（② の最終ステップ） | Review の `detect`（③） |
 |---|---|---|
 | 実装 | `grace/tools.py::ReasoningTool`（grace 側。`support_agent.py` は `executor.execute(plan)` に丸ごと委譲する） | `review_gates.py::create_violation_detector`（backend 側） |
-| 呼び出し回数 | 1 回 | セグメント × 候補ルール（上限 `MAX_LLM_CALLS`。§2.5） |
+| 呼び出し回数 | 1 回。式と合計金額が食い違うときだけ、書き直しでもう 1 回（`tools.py::find_amount_conflicts`。直らなければ元の回答を使う） | セグメント × 候補ルール（上限 `MAX_LLM_CALLS`。§2.5） |
 | 出力 | 自由文（Markdown） | 構造化（`DetectVerdict`） |
 | temperature / 出力上限 | `llm.temperature`（0.7）/ `llm.max_tokens`（4096） | 0.0 / 512 |
 | モデル | `llm.model` | `detect_model(config)`（同じく `llm.model`。既定は `config.py::ModelConfig.DEFAULT_MODEL`） |
@@ -610,3 +612,4 @@ SSE は失敗しても必ず `done`（`status=failed`）で閉じる。
 | 1.10 | 2026-12-19 | ② の呼び出しを `execute(plan)` に直した（検索を Claude に決めさせるかは設定 `executor.react_enabled`。既定 偽） |
 | 1.11 | 2026-12-20 | 怪しい文を見つけて知らせる処理（§1.4・§2.5）を追加（`grace/docs/untrusted.md`） |
 | 1.12 | 2026-12-21 | ジョブの保存と ⑥ の承認からの再開にあわせた（§1.5 に ⑥ は保存して待つことを、§3.2 に Bridge で待つのは ⑥ 以外であることを、§3.3 の制約表を「保存する・再起動で中断」に直した）。詳細は [`job_store.md`](job_store.md) |
+| 1.13 | 2026-12-23 | 0-(B) に業界のナレッジが無いときの `scope_warning`、§1.4 に LLM 代の上限で止めた実行を有人へ回すこと、§4.3 の reasoning の呼び出し回数に金額の書き直しを反映 |

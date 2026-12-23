@@ -1,6 +1,6 @@
 # api/review.py - 文書レビュー API ドキュメント
 
-**Version 1.8** | 最終更新: 2026-10-14
+**Version 1.9** | 最終更新: 2026-12-23
 
 > **本書の位置づけ**: `backend/app/api/review.py`（Review のジョブ起動 / SSE / HITL / 結果取得）の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -528,6 +528,19 @@ def get_result(job_id: str) -> ReviewJobStatusResponse
 }
 ```
 
+**2026-12-17 以降に増えた `result` の項目**（すべて既定値があり、無くても壊れない）:
+
+| 項目 | 型 | 入るもの |
+|---|---|---|
+| `usage` | `LLMUsageModel` または null | LLM の使用量。`calls`・`input_tokens`・`output_tokens`・`cache_read_tokens`・`cache_write_tokens`・`cost_usd`・`llm_sec` と、モデル別（`by_model`）・ステップ別（`by_step`）の内訳。`limit_usd` は上限、`limited` は上限のために止めた呼び出しがあったか（[`usage.md`](../../../../grace/docs/usage.md)） |
+| `security_notes` | `List[str]` | 文書に、検査を操作しようとする文（AI への命令）があったときの警告。指摘は変えない |
+
+LLM 代が上限（`config.cost.per_review_limit_usd`・$3.00）に達すると、残りを判定せずに `truncated=True` で返す。
+
+> 📌 **ジョブは backend を再起動しても読める**（`logs/jobs.sqlite3`・2026-12-21〜）。再起動の時点で実行中だったジョブは `failed` になる。
+> ⑦ の承認待ちも中断になり、起票は行わない（[`job_store.md`](../../core/docs/job_store.md) §3.4）。完了したジョブは新しい順に 50 件だけ残し、それより古いものは 404 になる。
+> 結果に**元の文書は入らない**ので、画面は文書を自分で覚えておく（`frontend/src/state/activeJobs.ts`）。
+
 ---
 
 ## 5. 使用例
@@ -591,6 +604,7 @@ const unsubscribe = subscribeStream(
 | 1.6 | 2026-10-12 | backend/docs/ の横断文書の廃止（2026-10-12）に追随し、参照先を backend/app/docs/README_app.md・backend/app/api/docs/README_api.md・backend/app/core/docs/core_process_flow.md などへ付け替えた |
 | 1.7 | 2026-10-14 | 索引の改名（frontend/docs/README.md → README_frontend.md、README_api.md → README_backend_api.md、README_core.md → README_backend_core.md）に合わせて参照を付け替えた |
 | 1.8 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
+| 1.9 | 2026-12-23 | `get_result` に、増えた項目（`usage`・`security_notes`）、LLM 代の上限に達したときの `truncated`、ジョブの保存（`logs/jobs.sqlite3`）と再起動時の扱いを足した |
 
 ---
 

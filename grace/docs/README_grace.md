@@ -1,6 +1,6 @@
 # README_grace.md - grace/ ディレクトリ概要
 
-**Version 2.9** | 最終更新: 2026-12-22
+**Version 2.10** | 最終更新: 2026-12-23
 
 `grace/` パッケージの入口となる文書。ディレクトリの役割・設計の考え方・モジュール索引・使い方・公開 API をまとめる。
 文書を新しく書く／直す前に、まずここを見る。
@@ -203,18 +203,18 @@ class START,P1,P2,P3,P4,P5,MEM,DONE default
 |---|---|---|---:|---|---|
 | `planner.py` | [`planner.md`](./planner.md) | E | 1295 | 3.21 | A・計画。0-(A) で整理した話題から観点ごとの `ExecutionPlan` を作る（`create_plan_for_topic`）。リプランは LLM 計画 |
 | `executor.py` | [`executor.md`](./executor.md) | E | 2426 | 4.28 | A・実行。計画どおりの実行と ReAct ループ（設定で切り替え）、動的フォールバック、介入・リプラン・全体信頼度 |
-| `tools.py` | [`tools.md`](./tools.md) | E | 2048 | 3.20 | A・実行。`ToolRegistry` と 5 つのツール（`WebSearchTool` を含む）。回答の式と合計の食い違いも見る |
+| `tools.py` | [`tools.md`](./tools.md) | E | 2049 | 3.21 | A・実行。`ToolRegistry` と 5 つのツール（`WebSearchTool` を含む）。回答の式と合計の食い違いも見る |
 | `confidence.py` | [`confidence.md`](./confidence.md) | E | 2136 | 2.15 | A・評価。多軸の信頼度・根拠検証（支持率）・介入レベルの判定 |
 | `calibration.py` | [`calibration.md`](./calibration.md) | E | 813 | 1.2 | A・評価。温度スケーリングによる較正と ECE |
 | `intervention.py` | [`intervention.md`](./intervention.md) | E | 1651 | 1.11 | A・制御。HITL の振り分け・動的しきい値・確認フロー |
 | `replan.py` | [`replan.md`](./replan.md) | E | 1220 | 2.6 | A・制御。リプランの要否・戦略・新計画 |
 | `memory.py` | [`memory.md`](./memory.md) | E | 641 | 1.4 | A・学習。実行実績の JSONL と優先コレクション |
-| `config.py` | [`config.md`](./config.md) | E | 1132 | 1.23 | B。設定の一元管理 |
+| `config.py` | [`config.md`](./config.md) | E | 1144 | 1.24 | B。設定の一元管理 |
 | `schemas.py` | [`schemas.md`](./schemas.md) | E | 1213 | 2.7 | B。計画・結果の型 |
 | `llm_compat.py` | [`llm_compat.md`](./llm_compat.md) | E | 1168 | 1.16 | B。genai 形式 → Anthropic `messages.create` の変換と、ツールを渡す呼び出し |
 | `usage.py` | [`usage.md`](./usage.md) | E | 500 | 1.1 | B。LLM のトークン・料金・所要時間の記録と集計、1 リクエストの費用の上限 |
 | `untrusted.py` | [`untrusted.md`](./untrusted.md) | E | 535 | 2.0 | B。外部の文章に混ざった AI への命令を見つける（プロンプトインジェクション対策。LLM 不使用） |
-| （処理フロー） | [`grace_process_flow.md`](./grace_process_flow.md) | A | 462 | 4.4 | 1 クエリの処理の流れ・分岐・Support / Review での使われ方 |
+| （処理フロー） | [`grace_process_flow.md`](./grace_process_flow.md) | A | 492 | 4.5 | 1 クエリの処理の流れ・分岐・Support / Review での使われ方 |
 | （データフロー） | [`grace_data_flow.md`](./grace_data_flow.md) | A | 328 | 4.7 | 外部 API に渡るデータ・プロンプトの所在・実行メモリと較正ファイル |
 
 > 行数・Ver は `wc -l` と各文書の Version ヘッダーの実測値（2026-12-20。`calibration.md`・`intervention.md`・`replan.md`・`memory.md`・`confidence.md`・`usage.md` も測り直した）。
@@ -525,3 +525,4 @@ PY
 | 2.7 | 2026-12-20 | `untrusted.py`（AI への命令のような文の検知）の新設に追随。責務・構成図・索引・依存表に足した |
 | 2.8 | 2026-12-21 | 業界のナレッジが無いときの検索（P-09）・動的閾値の削除（P-11）・`last_candidates` に追随（`tools.md` の行数・Ver） |
 | 2.9 | 2026-12-22 | 回答の金額の食い違いを見つけて書き直す `find_amount_conflicts()` の追加に追随（`tools.md` の行数・Ver） |
+| 2.10 | 2026-12-23 | `tools.md` v3.21・`config.md` v1.24・`grace_process_flow.md` v4.5 に追随（行数・Ver） |

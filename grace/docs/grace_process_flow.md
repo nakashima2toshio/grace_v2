@@ -1,6 +1,6 @@
 # grace_process_flow.md - grace/ 処理フロー
 
-**Version 4.4** | 最終更新: 2026-12-19
+**Version 4.5** | 最終更新: 2026-12-23
 
 GRACE を 1 クエリ動かしたときの**処理の流れ**（どの順で・どのモジュールが・どんな条件で分岐するか）をまとめる。
 各関数の引数・戻り値は各モジュールの文書（IPO）に、外部 API に渡るデータとプロンプトの所在は
@@ -16,6 +16,7 @@ GRACE を 1 クエリ動かしたときの**処理の流れ**（どの順で・�
   - [2.1 1 クエリの処理](#21-1-クエリの処理)
   - [2.2 全体信頼度の算出](#22-全体信頼度の算出)
   - [2.3 GRACE-Support / GRACE-Review での使われ方](#23-grace-support--grace-review-での使われ方)
+  - [2.4 検索と回答生成の中身](#24-検索と回答生成の中身)
 - [3. 分岐・例外・中断](#3-分岐例外中断)
 - [4. シーケンス](#4-シーケンス)
 - [5. 関連ドキュメント](#5-関連ドキュメント)
@@ -165,7 +166,7 @@ class Q,PLAN,DISP,REACT,STATIC,STEP,DYN,WEBS,CONF,PAUSE,STOP,REP,NEWPLAN,NEXT,OV
 | 3 | 実行するステップを選ぶ | `execute_plan_generator` | `ExecutionState.step_statuses` | 未成功のステップ列 | 成功済みは飛ばす（再開時） |
 | 4 | 実行の前提を確かめる | `_web_search_allowed` / `_check_dependencies` | ステップ | 実行する／`SKIPPED` | Web 検索が無効・依存未達なら `SKIPPED` |
 | 5 | 後続の検索を先に走らせる | `_prefetch_parallel_searches` | 依存の無い後続の検索ステップ | プリフェッチ結果 | `executor.parallel_search`（既定 true）のときだけ。最大 `executor.max_parallel_steps`（既定 4）件 |
-| 6 | ツールを実行する | `_execute_step` → `_run_tool_with_timeout` → `ToolRegistry.get(action).execute(**kwargs)` | ステップ・前ステップの出力 | `ToolResult` | 例外なら `fallback` のツールを試し、だめなら `failed` |
+| 6 | ツールを実行する | `_execute_step` → `_run_tool_with_timeout` → `ToolRegistry.get(action).execute(**kwargs)` | ステップ・前ステップの出力 | `ToolResult` | 例外なら `fallback` のツールを試し、だめなら `failed`。`rag_search`・`web_search`・`reasoning` の中身は §2.4 |
 | 7 | ステップ信頼度を測る | `_llm_calculate_step_confidence` → `ConfidenceCalculator.llm_calculate` | `ConfidenceFactors` | `ConfidenceScore`（`step_confidence_scores` に保存） | LLM が失敗したらヒューリスティック（`calculate`）。検索ステップで LLM の値が 0.6 未満なら、高い方を採る |
 | 8 | RAG の結果で分岐する | `execute_plan_generator`（`rag_search` の直後） | 最大スコア・関連性 | Web 検索を挿入（検索語は `web_query`・理由を `web_search_log` に記録）／計画済みの Web 検索を飛ばす（`required` は飛ばさない） | §3.2 |
 | 9 | 介入を判定する | `ConfidenceCalculator.decide_action` → `_should_pause_for_intervention` / `_handle_intervention_if_needed` | ステップの `ConfidenceScore` | 続行／一時停止 | §3.3 |
@@ -274,6 +275,34 @@ decided      = supported + contradicted
 
 > ⚠️ **共用部品を触るときは両方を壊さないこと。** `GroundednessVerifier` / `InterventionHandler` / `ToolRegistry` は
 > 両エージェントの共用である（CLAUDE.md §1）。`tests/test_review_*.py` も通すこと。
+
+### 2.4 検索と回答生成の中身
+
+`rag_search`・`web_search`・`reasoning` が 1 回呼ばれたときの流れ。関数ごとの IPO は [`tools.md`](./tools.md)。
+
+**社内検索（`RAGSearchTool.execute`）**
+
+| 順 | 処理 | 内容 |
+|:--:|---|---|
+| 1 | 検索するコレクションを決める | 業界プロファイルの `allowed_collections` に一致するものだけを、その並び順で残す。**1 つも一致しなければ検索せずに失敗を返す**（業界の外は探さない。`scope_missing`・2026-12-21〜） |
+| 2 | 候補を**すべて**検索する | 一次しきい値に届く結果があっても途中でやめない（2026-12-17〜。以前は最初に届いたコレクションで止まり、後ろにある答えを取りこぼした） |
+| 3 | 混ぜて並べ直す | 一次しきい値に届いたコレクションの結果を 1 つに混ぜ、スコアの高い順に上位 5 件（`AgentConfig.RAG_SEARCH_LIMIT`）を残す。同点なら 1 の並び順 |
+| 4 | 使ったコレクションを残す | 上位 5 件に入ったコレクションをすべて `used_collections` に入れる（実行メモリへ書く） |
+
+**外部の文章に混ざった AI への命令（[`untrusted.md`](./untrusted.md)）**
+
+| 文章 | 見つける場所 | 動き |
+|---|---|---|
+| Web の記事 | `WebSearchTool.execute` | その記事を結果から除く |
+| 登録した文書 | `Executor._execute_step` | 結果は変えず、`StepResult.injection_notes` に書く。有人へ回すのは呼び出し側（GRACE-Support） |
+
+**回答生成（`ReasoningTool.execute`）**
+
+| 順 | 処理 | 内容 |
+|:--:|---|---|
+| 1 | 回答を作る | LLM を 1 回呼ぶ |
+| 2 | 金額を確かめる | `find_amount_conflicts` が、回答の足し算の式と「合計◯円」の食い違いを調べる（LLM は使わない。掛け算・割引・％ の入った式は見ない） |
+| 3 | 食い違えば書き直す | LLM をもう 1 回だけ呼ぶ。それでも食い違う・呼び出しに失敗したときは、元の回答を使う |
 
 ---
 
@@ -460,3 +489,4 @@ sequenceDiagram
 | 4.2 | 2026-10-13 | 削除した docs/pipelines.md への参照を core_process_flow.md §4.1 へ付け替え |
 | 4.3 | 2026-10-30 | ① を `create_plan_for_topic`（0-(A) の観点ごとの計画）、② を `allow_react=False`・Web 検索の理由の記録にしたのに追随。§1 の図・§2.1・§2.3 の対応表・§3.1・§3.2・§3.3・§3.6 の設定（削除した `llm_plan_complexity_threshold` を `force_llm_plan` に）・§4 のシーケンス図を直した |
 | 4.4 | 2026-12-19 | ReAct ループがツール呼び出しになり、設定 `executor.react_enabled`（既定 偽）だけで切り替えるようになったのに追随（§1 の図・§2.1・§2.3・§3.1・設定の表・シーケンス図） |
+| 4.5 | 2026-12-23 | §2.4（検索と回答生成の中身）を新設した。全コレクションを検索して混ぜる・業界のナレッジが無ければ業界の外を探さない・AI への命令の検知・金額の書き直しをまとめた |

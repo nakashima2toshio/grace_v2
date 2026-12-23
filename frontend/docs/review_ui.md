@@ -1,6 +1,6 @@
 # components/ReviewPanel ほか - GRACE-Review UI ドキュメント
 
-**Version 1.10** | 最終更新: 2026-10-14
+**Version 1.11** | 最終更新: 2026-12-23
 
 ---
 
@@ -71,6 +71,7 @@
 - 原文を指摘箇所でハイライトし、指摘カードと相互にジャンプさせる
 - 重大度・状態ごとの件数と KPI を提示する
 - HITL CONFIRM のモーダルを出して承認/拒否を返す
+- タブ切替・ページの再読み込みのあと、前回のジョブにつなぎ直す
 
 ### 各責務対応のモジュール
 
@@ -81,6 +82,7 @@
 | 3 | 原文ハイライトと相互ジャンプ | `components/DocumentView.tsx` / `components/FindingList.tsx` / `state/highlight.ts` | `selectedFindingId` を共有 |
 | 4 | 件数と KPI | `components/FindingList.tsx`（`FindingSummaryBar`） | severity 別・ステータス別 |
 | 5 | HITL CONFIRM | `components/ConfirmModal.tsx` | Support と共用 |
+| 6 | 前回のジョブへのつなぎ直し | `components/ReviewPanel.tsx` / `state/activeJobs.ts` | `job_id`・文書・題名を `sessionStorage` に覚える |
 
 ### 主要機能一覧
 
@@ -293,7 +295,7 @@ interface Props {
 
 > ⚠️ **タブ切替はアンマウント**（`App.tsx` の条件レンダリング）なので、退避しないと
 > 貼り付けた文書もチェックも既定値へ戻る。入力内容は `state/formMemory.ts`
-> （モジュールスコープのストア）へ逃がし、再マウント時に復元する。
+> （`sessionStorage`。2026-12-23 までは再読み込みで消えた）へ逃がし、再マウント時・再読み込みのあとに復元する。
 > 文書 textarea は貼り直しのコストが最も大きいため、ここが実害の中心だった。
 > 仕組みの詳細と設計判断は [`QueryForm.md`](./QueryForm.md#タブを切り替えても入力が消えない仕組み) を参照。
 
@@ -321,6 +323,7 @@ interface Props {
 > **`document` を reducer が持つ理由**: 原文は API のレスポンスに含まれない
 > （送ったものをそのまま返す必要がない）。`started` アクションで送信時の文字列を
 > 保持しておき、`ReviewFinding.start` / `.end` と突き合わせてハイライトする。
+> 同じ理由で、再読み込みのあとにも使えるよう `rememberJob('review', …)` が文書と題名を `job_id` と一緒に覚える（`state/activeJobs.ts`）。
 
 #### アクション一覧
 
@@ -367,13 +370,16 @@ stateDiagram-v2
 | # | ファイル | 目的 | 依存配列 | クリーンアップ | 備考 |
 |---|---|---|---|---|---|
 | 1 | `ReviewPanel` | ルールセット一覧の初回取得 ＋ 購読解除の登録 | `[]` | `unsubscribeRef.current?.()` を返す | マウント時 1 回。**アンマウント時に SSE を閉じる** |
-| 2 | `FindingList` | 選択カードへスクロール | `[selectedFindingId]` | なし | `scrollIntoView` のみで解除不要 |
-| 3 | `ReviewForm` | 入力内容を `rememberReviewForm()` でストアへ退避 | `[document, title, ruleset, useWeb, dryRun, verbose]` | なし | タブ切替（アンマウント）で入力が消えないようにするため |
+| 2 | `ReviewPanel` | 前回のジョブが残っていれば（`recallJob('review')`）、`fetchJobStatus` で確かめてから `started` ＋ 購読。404 なら忘れて空の画面から始める | `[subscribe]` | `cancelled=true` ＋ 購読解除 | タブ切替・再読み込みのあとに進捗・承認モーダル・結果を出し直す（2026-12-21〜） |
+| 3 | `FindingList` | 選択カードへスクロール | `[selectedFindingId]` | なし | `scrollIntoView` のみで解除不要 |
+| 4 | `ReviewForm` | 入力内容を `rememberReviewForm()` でストアへ退避 | `[document, title, ruleset, useWeb, dryRun, verbose]` | なし | タブ切替・再読み込みで入力が消えないようにするため |
 
 > ⚠️ **SSE の購読解除は `unsubscribeRef` で管理する。** `submit()` の先頭でも
 > `unsubscribeRef.current?.()` を呼び、再実行時に前のジョブの購読が残らないようにしている。
 > 依存配列を `[jobId]` にする代わりに ref で明示管理しているのは、`SupportPanel` と
 > 同じ形に揃えるため。
+>
+> 📌 承認・拒否を送った直後は `unsubscribeRef.current?.refresh()` で購読をつなぎ直す（2026-12-22〜。切断に気づいていなくても結果をすぐ受け取るため）。
 
 ### 4.2 データフロー図
 
@@ -635,3 +641,4 @@ document.slice(finding.start, finding.end) === finding.excerpt
 | 1.8 | 2026-10-10 | テストの所在を `backend/tests/` からリポジトリ直下の `tests/` へ移したのに追随（パス・コマンド・import の表記） |
 | 1.9 | 2026-10-12 | テスト件数を 2026-10-12 の `npx vitest run` の実測へ更新（`highlight` 13 → 18・`parseMarkdown` 10 → 16） |
 | 1.10 | 2026-10-14 | 索引の改名（frontend/docs/README.md → README_frontend.md、README_api.md → README_backend_api.md、README_core.md → README_backend_core.md）に合わせて参照を付け替えた |
+| 1.11 | 2026-12-23 | 再読み込みのあとに前回のジョブ・文書・結果が戻るようになったこと（`activeJobs`・`formMemory` の `sessionStorage`）と、承認直後のつなぎ直し（`refresh()`）に追随した（責務・§3.1・§3.2・§4.1） |

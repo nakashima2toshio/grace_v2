@@ -1,6 +1,6 @@
 # api/support.py - サポート問い合わせ API ドキュメント
 
-**Version 1.8** | 最終更新: 2026-10-14
+**Version 1.9** | 最終更新: 2026-12-23
 
 > **本書の位置づけ**: `backend/app/api/support.py`（Support のジョブ起動 / SSE / HITL / 結果取得）の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -291,9 +291,9 @@ print(c.post("/api/support/confirm/unknown",
 # 404
 ```
 
-> ⚠️ **404 は「ジョブが消えた」ことも意味する。** `JobManager` はインメモリで、
-> 完了したジョブを GC する。フロントは再購読の前に `result` で存在を確かめる
-> （[`core/docs/jobs.md` §4.1.2](../../core/docs/jobs.md#41-使用例)）。
+> ⚠️ **404 は「ジョブが消えた」ことも意味する。** ジョブは `logs/jobs.sqlite3` に保存するので再起動では消えないが、
+> 完了したジョブは新しい順に 50 件だけ残す。フロントは再購読の前に `result` で存在を確かめる
+> （[`core/docs/jobs.md` §4.1.2](../../core/docs/jobs.md#41-使用例)・[`core/docs/job_store.md`](../../core/docs/job_store.md)）。
 
 
 ### 4.2 エンドポイント関数
@@ -373,7 +373,7 @@ es.onmessage = (e) => handle(JSON.parse(e.data));
 #### `confirm_intervention`
 
 **概要**: HITL CONFIRM への応答（承認 / 拒否）を注入する。`approve=True` で PROCEED、
-False で CANCEL。対象なし・タイムアウト済みは not_found / not_waiting を返す。
+False で CANCEL。対象なし・タイムアウト済みは not_found / not_waiting を返す。同じ承認を 2 回送っても、実行は 1 回だけである（2 回目は not_waiting）。
 
 ```python
 @router.post("/confirm/{job_id}", response_model=ConfirmResponse)
@@ -427,6 +427,18 @@ def get_result(job_id: str) -> JobStatusResponse
  "result": {"answer": "…", "decision": "answer", "vertical": "ec"}}
 ```
 
+**2026-12-17 以降に増えた `result` の項目**（すべて既定値があり、無くても壊れない）:
+
+| 項目 | 型 | 入るもの |
+|---|---|---|
+| `usage` | `LLMUsageModel` または null | LLM の使用量。`calls`・`input_tokens`・`output_tokens`・`cache_read_tokens`・`cache_write_tokens`・`cost_usd`・`llm_sec` と、モデル別（`by_model`）・ステップ別（`by_step`）の内訳。`limit_usd` は上限、`limited` は上限のために止めた呼び出しがあったか（[`usage.md`](../../../../grace/docs/usage.md)） |
+| `security_notes` | `List[str]` | AI への命令のような文を見つけたときの警告（Web の記事・登録した文書） |
+| `injection_detected` | `bool` | 登録した文書に見つかり、有人へ回したか |
+| `scope_warning` | `str` | 業界のナレッジが Qdrant に無いときの警告。無ければ空文字 |
+
+> 📌 **ジョブは backend を再起動しても読める**（`logs/jobs.sqlite3`・2026-12-21〜）。再起動の時点で実行中だったジョブは `failed` になる。
+> GRACE-Support ⑥ の承認待ちだけは `running` のまま残り、期限内なら承認できる（[`job_store.md`](../../core/docs/job_store.md) §3.3・§3.4）。
+
 ```python
 # 使用例
 GET /api/support/result/a1b2c3d4e5f6
@@ -479,6 +491,7 @@ router  # APIRouter(prefix="/api/support", tags=["support"])
 | 1.6 | 2026-10-12 | backend/docs/ の横断文書の廃止（2026-10-12）に追随し、参照先を backend/app/docs/README_app.md・backend/app/api/docs/README_api.md・backend/app/core/docs/core_process_flow.md などへ付け替えた |
 | 1.7 | 2026-10-14 | 索引の改名（frontend/docs/README.md → README_frontend.md、README_api.md → README_backend_api.md、README_core.md → README_backend_core.md）に合わせて参照を付け替えた |
 | 1.8 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
+| 1.9 | 2026-12-23 | ジョブの保存（`logs/jobs.sqlite3`）に追随し、404 の説明を直した。`get_result` に、増えた項目（`usage`・`security_notes`・`injection_detected`・`scope_warning`）と再起動時の扱いを足した |
 
 ---
 
