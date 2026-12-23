@@ -263,6 +263,9 @@ class ReviewRequest(BaseModel):
     do_action: bool = Field(default=True, description="アクション実行（--no-action 相当の逆）")
     dry_run: bool = Field(default=True, description="アクションのドライラン（既定 ON）")
     verbose: bool = Field(default=False, description="詳細ログ（-v 相当）")
+    separate_page: bool = Field(
+        default=False,
+        description="特商法の表記が別ページにある（別ページに置ける項目を判定しない）")
 
     _validate_model = field_validator("model")(_validate_model_choice)
 
@@ -334,6 +337,8 @@ class ReviewResultModel(BaseModel):
     truncated: bool = False
     # 文書に、検査を操作しようとする文が見つかったときの警告
     security_notes: List[str] = Field(default_factory=list)
+    # 検査の範囲についての知らせ（判定しなかった項目など）
+    review_notes: List[str] = Field(default_factory=list)
     # LLM の使用量（`grace/usage.py::UsageTracker.summary()`）
     usage: Optional[LLMUsageModel] = None
 
@@ -367,6 +372,8 @@ class RuleSetInfo(BaseModel):
     notify_th: float
     confirm_th: float
     prompt_addendum: str = ""
+    # 表記が別ページにあるときに判定しない項目の名前（空なら画面にチェックを出さない）
+    separate_page_rules: List[str] = Field(default_factory=list)
 
 
 class ModelChoice(BaseModel):

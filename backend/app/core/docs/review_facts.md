@@ -1,6 +1,6 @@
 # review_facts.py - GRACE-Review の「文字列だけで決まる事実」 ドキュメント
 
-**Version 1.0** | 最終更新: 2026-10-11
+**Version 1.1** | 最終更新: 2026-12-23
 
 ---
 
@@ -37,6 +37,7 @@ LLM は判定基準に例まで書いてあっても読み落とすことがあ�
 - 購入時の送料の表示が広告文にあるかを調べる（返品の行に出てくる「送料」は数えない）
 - 広告文・規程から返品条件（期限・条件・返送料の負担）を読み取る
 - 返品条件について、広告が規程より顧客に不利でないと言い切れるなら理由文を返す
+- 別ページの表記へのリンクと分かる文言が広告文にあるかを調べる
 
 ### 各責務対応のモジュール
 
@@ -45,6 +46,7 @@ LLM は判定基準に例まで書いてあっても読み落とすことがあ�
 | 1 | 送料の表示の有無 | `review_facts.py` | `purchase_shipping_shown(document)`。`False` なら `review_agent` が tokusho-01 を違反として補う |
 | 2 | 返品条件の読み取り | `review_facts.py` | `parse_ad_return_terms()`（広告は顧客に厳しい側へ見積もる）/ `parse_policy_return_terms()`（規程は曖昧なら読まない）→ `ReturnTerms` |
 | 3 | 不利でないことの判定 | `review_facts.py` | `return_terms_not_worse(finding_message, document, policy_texts)`。理由文を返すと `review_agent` が policy-01 の指摘を `suppressed` にする |
+| 4 | 別ページへのリンクの文言 | `review_facts.py` | `separate_page_link_shown(document)`。`False` なら `review_agent` が知らせを足す（指摘にはしない） |
 
 ### 主要機能一覧
 
@@ -54,6 +56,7 @@ LLM は判定基準に例まで書いてあっても読み落とすことがあ�
 | `parse_ad_return_terms()` | 広告の返品条件。期限は最も短いもの、条件と送料負担はすべての和 |
 | `parse_policy_return_terms()` | 規程の返品条件。期限が 2 種類以上なら `None` |
 | `return_terms_not_worse()` | 期限・条件・返送料の 3 点で広告が規程以下なら理由文、それ以外は `None` |
+| `separate_page_link_shown()` | 「特定商取引法に基づく表記」「会社概要」などの文言があれば `True` |
 
 ---
 
@@ -164,6 +167,7 @@ style RETURN fill:#1a1a1a,stroke:#fff,color:#fff
 | 関数名 | 概要 |
 |-------|------|
 | `purchase_shipping_shown(document)` | 購入時の送料が書かれているか |
+| `separate_page_link_shown(document)` | 別ページの表記へのリンクと分かる文言があるか |
 | `parse_ad_return_terms(document)` | 広告の返品条件。期限が読めなければ `None` |
 | `parse_policy_return_terms(policy_texts)` | 規程の返品条件。期限が読めない・食い違うなら `None` |
 | `return_terms_not_worse(finding_message, document, policy_texts)` | 不利でないと言い切れるなら理由文、それ以外は `None` |
@@ -370,6 +374,37 @@ def return_terms_not_worse(
 
 §4.1.2（理由文）・§4.1.3（`None`）。
 
+### 4.7 `separate_page_link_shown(document)`
+
+#### シグネチャ
+
+```python
+def separate_page_link_shown(document: str) -> bool
+```
+
+#### IPO
+
+| 区分 | 内容 |
+|---|---|
+| **Input** | 広告文（`None` は `""` として扱う） |
+| **Process** | `SEPARATE_PAGE_LINK_WORDS` のどれかを含むかを見る |
+| **Output** | `bool` |
+
+#### 使用例
+
+```python
+from backend.app.core.review_facts import separate_page_link_shown
+
+print(separate_page_link_shown("特定商取引法に基づく表記はこちら"))
+print(separate_page_link_shown("詳しくはこちら"))   # リンク先に何があるか分からない
+
+# 出力（2026-12-23）:
+# True
+# False
+```
+
+> ⚠️ 文言の有無だけを見る。貼り付けた文章からは、実際にリンクが働くかは分からない。
+
 ---
 
 ## 5. 設定・定数
@@ -379,6 +414,7 @@ def return_terms_not_worse(
 | `RETURN_CONDITION_WORDS` | `("未使用", "未開封", "未着用", "未洗濯", "タグ付き", "箱付き")` | 返品を受け付ける条件（多いほど顧客に厳しい） |
 | `_RETURN_WORDS` | `("返品", "返送", "返却", "交換")` | 送料の判定で飛ばす行 |
 | `_SHIPPING_WORDS` | `("送料", "配送料", "配送手数料", "配達料")` | 購入時の送料の表示とみなす語 |
+| `SEPARATE_PAGE_LINK_WORDS` | `("特定商取引法に基づく表", "特定商取引に関する法律に基づく表", "特商法に基づく表", "会社概要")` | 別ページへのリンクと分かる文言。「表記」「表示」の両方に当たるよう「表」で切る |
 | `_OTHER_TOPICS` | `("交換", "キャンセル", "解約", "返金", "価格", "料金", "定期")` | 指摘文がこれに触れていたら返品条件の判定をしない |
 | `_DAYS` | `到着(?:後\|から)\s*(\d+)\s*日` | 返品の期限 |
 | `_CUSTOMER_PAYS` | `(お客様\|購入者\|お客さま)(?:に\|の)?(?:ご)?負担` | 返送料の顧客負担 |
@@ -389,7 +425,7 @@ def return_terms_not_worse(
 
 ## 6. エクスポート
 
-`__all__` は定義していない。`review_agent.py` が `purchase_shipping_shown` と `return_terms_not_worse` を import する。
+`__all__` は定義していない。`review_agent.py` が `purchase_shipping_shown`・`return_terms_not_worse`・`separate_page_link_shown` を import する。
 テストのスタブ（`tests/conftest.py`）は `purchase_shipping_shown` を差し替えられるようにしてある（既定 `True`・`None` で実物）。
 
 テスト: `tests/test_review_facts.py`（15 件。2026-10-11 実測）。
@@ -401,6 +437,7 @@ def return_terms_not_worse(
 | バージョン | 日付 | 変更内容 |
 |---|---|---|
 | 1.0 | 2026-10-11 | 新規作成。`review_facts.py`（2026-10-03 追加）には文書が無かった（`backend/app/core/` の構成整理で見つけた）。§4.1 の例はすべて実行して確かめた |
+| 1.1 | 2026-12-23 | `separate_page_link_shown()` と `SEPARATE_PAGE_LINK_WORDS` を追加 |
 
 ---
 

@@ -1,6 +1,6 @@
 # README_frontend.md - frontend/ 責務・構成・モジュール構造
 
-**Version 3.16** | 最終更新: 2026-12-23
+**Version 3.17** | 最終更新: 2026-12-23
 
 `frontend/`（Vite + React 18 + TypeScript）の**入口文書**である。
 前半（§1〜§7）で frontend の責務・構成・モジュール構造・データの流れを説明し、
@@ -553,7 +553,7 @@ result の型が違うため**無理にジェネリック化しない**方針で
 |---|---|---:|---|:--:|
 | `App.md` | `App.tsx` — タブ切替・パネルの振り分け・ヘッダーのモデル選択 | 179 | 1.9 | ★★ |
 | `SupportPanel.md` | `components/SupportPanel.tsx` — 基本版 / GRACE-Support 共用 | 230 | 1.11 | ★★★ |
-| `ReviewPanel.md` | `components/ReviewPanel.tsx` — GRACE-Review 本体 | 268 | 1.12 | ★★★ |
+| `ReviewPanel.md` | `components/ReviewPanel.tsx` — GRACE-Review 本体 | 274 | 1.13 | ★★★ |
 | `DataPanel.md` | `components/DataPanel.tsx` — データ管理タブの枠（サブタブ） | 116 | 1.7 | ★★ |
 | `DataJobPanel.md` | `components/DataJobPanel.tsx` — チャンキング / Q/A 作成 / 登録ジョブ | 741 | 1.14 | ★★★ |
 | `CollectionPanel.md` | `components/CollectionPanel.tsx` — コレクション管理 | 415 | 1.7 | ★★ |
@@ -563,7 +563,7 @@ result の型が違うため**無理にジェネリック化しない**方針で
 | 文書 | 対象 | 実装行数 | 版 | 重要度 |
 |---|---|---:|---|:--:|
 | `QueryForm.md` | `components/QueryForm.tsx` | 272 | 1.10 | ★★★ |
-| `ReviewForm.md` | `components/ReviewForm.tsx` | 264 | 1.11 | ★★ |
+| `ReviewForm.md` | `components/ReviewForm.tsx` | 279 | 1.12 | ★★ |
 | `ConfirmModal.md` | `components/ConfirmModal.tsx` — HITL アクション承認 | 142 | 1.4 | ★★ |
 | `QuestionSelectModal.md` | `components/QuestionSelectModal.tsx` — 0-(A) 主質問の選択 | 76 | 1.4 | ★★ |
 
@@ -586,7 +586,7 @@ result の型が違うため**無理にジェネリック化しない**方針で
 | 文書 | 内容 | 版 | 備考 |
 |---|---|---|---|
 | `README_frontend.md` | 本書（責務・構成・モジュール構造・棚卸し） | 冒頭の Version | — |
-| `review_ui.md` | GRACE-Review 画面全体の設計を俯瞰する**横断文書** | 1.11 | 対応する `.tsx` は無い。個別仕様は各 `<Component>.md` が正 |
+| `review_ui.md` | GRACE-Review 画面全体の設計を俯瞰する**横断文書** | 1.12 | 対応する `.tsx` は無い。個別仕様は各 `<Component>.md` が正 |
 
 ### 8.5 純ロジック（`state/` ・ `api/` ・ `markdown/`）
 
@@ -636,7 +636,7 @@ result の型が違うため**無理にジェネリック化しない**方針で
 | | `dataParams.ts` | 200 | データ準備フォーム → API パラメータ（空欄・トリム・null 化・未選択モデルのキー省略） |
 | **モデル選択** | `headerModel.ts` | 126 | ヘッダーのモデルセレクタ（タブごとのスロット・`chunking_model` / `qa_model` を既定に使う・論理層の注記） |
 | | `modelLabel.ts` | 42 | 見出し文字列・**単価つき**選択肢のラベル・Embedding の表示（`embeddingLabel`） |
-| **ストア** | `formMemory.ts` | 166 | タブ切替・再読み込み時の入力退避と復元（モデルは含まない。個人情報は `sessionStorage` に書かない） |
+| **ストア** | `formMemory.ts` | 169 | タブ切替・再読み込み時の入力退避と復元（モデルは含まない。個人情報は `sessionStorage` に書かない） |
 | | `tabMemory.ts` | 28 | 開いていたタブの記憶（無くなったタブ名なら既定へ） |
 | | `browserStorage.ts` | 52 | `sessionStorage` への入口（例外を受け止める。上の 3 つが使う） |
 | | `activeJobs.ts` | 118 | 実行中ジョブの `job_id` 保持（`sessionStorage`。再マウント・再読み込み時の再購読） |
@@ -811,3 +811,4 @@ rm docs/state/_ex.ts
 | 3.14 | 2026-12-22 | 承認・拒否の直後のつなぎ直し（`StreamSubscription.refresh()`）にあわせ、`api/client.ts` と 4 つのパネルの行数・Ver、テスト件数（357 件）を追随させた |
 | 3.15 | 2026-12-23 | 再読み込みのあとに開いていたタブと入力欄が戻るようにしたのにあわせ、§7.4 のブラウザストレージを表にし、`tabMemory.ts`・`browserStorage.ts` を追加（state 23 → 25）。行数・Ver・テスト件数（368 件）を追随させた |
 | 3.16 | 2026-12-23 | §8 の索引の版を各文書の実際の版へそろえた（`ConfirmModal`・`QuestionSelectModal`・`StepTimeline`・`ReviewTimeline`・`review_ui`・`state/*.md`）。本書の行のファイル名を `README_frontend.md` に直した |
+| 3.17 | 2026-12-23 | 特商法の表記が別ページにある広告（`separate_page`）の実装に追随（索引の行数・Ver） |

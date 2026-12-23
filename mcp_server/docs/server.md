@@ -1,6 +1,6 @@
 # server.py - grace_v2 MCP サーバー ドキュメント
 
-**Version 3.3** | 最終更新: 2026-12-21
+**Version 3.4** | 最終更新: 2026-12-23
 
 > **まだ確かめていないこと**
 >
@@ -532,7 +532,7 @@ PYTHONPATH=. .venv-mcp/bin/python -m pytest tests/test_mcp_server.py -q
 |-------|------|
 | `search_knowledge(vertical, query)` | 社内ナレッジを検索する |
 | `ask_support(vertical, question, use_web)` | 問い合わせに答える |
-| `review_ad(document, title)` | 広告文を検査する |
+| `review_ad(document, title, separate_page)` | 広告文を検査する |
 
 #### 内部関数
 
@@ -789,6 +789,7 @@ else:
 def review_ad(
     document: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)],
     title: Annotated[str, Field(max_length=100)] = "無題",
+    separate_page: bool = False,
 ) -> ReviewOutput
 ```
 
@@ -796,11 +797,12 @@ def review_ad(
 |------------|------|-----------|------|
 | `document` | str | -（必須） | 広告文。1〜4,000 字 |
 | `title` | str | "無題" | 名前（ログの表示用） |
+| `separate_page` | bool | `False` | 特商法の表記は別ページにあると**利用者が言ったときだけ**真にする。支払・引渡時期・事業者名を判定せず、そのことを `warnings` に入れる |
 
 | 項目 | 内容 |
 |------|------|
-| **Input** | `document: str`, `title: str = "無題"` |
-| **Process** | 1. `_run_core(run_review_agent_core, 規程のコレクション, 1 回の上限, document=document, document_title=title, ruleset="ec_ad", use_web=False)`<br>2. 指摘を `AdFinding` に詰め替える |
+| **Input** | `document: str`, `title: str = "無題"`, `separate_page: bool = False` |
+| **Process** | 1. `_run_core(run_review_agent_core, 規程のコレクション, 1 回の上限, document=document, document_title=title, ruleset="ec_ad", use_web=False, separate_page=separate_page)`<br>2. 指摘を `AdFinding` に詰め替える |
 | **Output** | `ReviewOutput`: `{findings, high, medium, low, truncated, warnings, cost_usd}` |
 
 **戻り値例**（確認の 1 回の値。指摘 6 件のうち 2 件だけを示す。「…」は省略）:
@@ -870,7 +872,7 @@ pydantic の `BaseModel`。SDK が、この型から出力の定義（JSON Schem
 | `unanswered_questions` | list[str] | `deferred_questions` | 今回答えなかった質問 |
 | `out_of_scope_questions` | list[str] | `out_of_scope_questions` | 担当外の質問 |
 | `guidance` | str | `out_of_scope_guidance` | 担当外のときの案内 |
-| `warnings` | list[str] | `usage`・検索のログ・`scope_warning`・`security_notes` | 一部の失敗・費用の上限で止めたこと・業界のナレッジが無いこと・怪しい文が見つかったこと |
+| `warnings` | list[str] | `usage`・検索のログ・`scope_warning`・`review_notes`・`security_notes` | 一部の失敗・費用の上限で止めたこと・業界のナレッジが無いこと・検査で判定しなかった項目・怪しい文が見つかったこと |
 | `cost_usd` | float | `usage["cost_usd"]` | この 1 回の LLM 代 |
 
 #### `AdFinding` / `ReviewOutput`
@@ -1231,6 +1233,7 @@ __all__ = [
 | 3.1 | 2026-12-20 | 怪しい文の警告（`warnings`）と、有人へ回す理由 `suspicious_source` を追加（`grace/docs/untrusted.md`）。§3.5 に、作業用コピー（worktree）ではつながらない注意を追加 |
 | 3.2 | 2026-12-21 | Claude Code（デスクトップアプリの Code タブ）からつながり、検索を 1 回呼べたことを記録した（§6.2）。§3.5 の worktree の注意を「`.venv-mcp` が無い作業用コピーではつながらない」に直した（v3.1 の書き方は言い過ぎだった） |
 | 3.3 | 2026-12-21 | `ask_support` の `warnings` に、業界のナレッジが Qdrant に無いときの警告（`scope_warning`）を足した |
+| 3.4 | 2026-12-23 | `review_ad` に `separate_page` を追加。判定しなかった項目は `warnings` に入る |
 
 ---
 

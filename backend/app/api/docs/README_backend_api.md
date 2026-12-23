@@ -1,6 +1,6 @@
 # README_backend_api.md - backend/app/api/ ディレクトリ概要
 
-**Version 1.4** | 最終更新: 2026-12-23
+**Version 1.5** | 最終更新: 2026-12-23
 
 `backend/app/api/` の入口となる文書。FastAPI のルーター 5 本（25 エンドポイント）を置く。各エンドポイントの引数・戻り値は
 各モジュールの文書（IPO）に置き、ここには書かない。アプリの組み立ては [`../../docs/README_backend_app.md`](../../docs/README_backend_app.md)、
@@ -110,10 +110,10 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | モジュール | 文書 | 種別 | 行数 | Ver | 概要 |
 |---|---|---|---:|---|---|
 | `support.py`（90 行） | [`support.md`](support.md) | E | 525 | 1.9 | GRACE-Support のジョブ（4 本） |
-| `review.py`（105 行） | [`review.md`](review.md) | E | 639 | 1.9 | GRACE-Review のジョブ（4 本） |
+| `review.py`（106 行） | [`review.md`](review.md) | E | 642 | 1.10 | GRACE-Review のジョブ（4 本） |
 | `data.py`（196 行） | [`data.md`](data.md) | E | 434 | 1.7 | データ準備のジョブ（起動 4 本＋共通 3 本） |
 | `qdrant.py`（200 行） | [`qdrant.md`](qdrant.md) | E | 360 | 1.5 | Qdrant の参照（読み取り専用・5 本） |
-| `meta.py`（121 行） | [`meta.md`](meta.md) | E | 579 | 1.12 | メタ情報（5 本） |
+| `meta.py`（122 行） | [`meta.md`](meta.md) | E | 583 | 1.15 | メタ情報（5 本） |
 
 > 行数は文書の行数（実測）。`__init__.py` は空（§3）。全エンドポイントの一覧・SSE のワイヤ形式・HTTP ステータスの使い分けは §4。
 
@@ -397,3 +397,4 @@ PYTHONPATH=. .venv/bin/python -m pytest tests/test_review_api.py tests/test_sse_
 | 1.2 | 2026-10-14 | 索引の改名（frontend/docs/README.md → README_frontend.md、README_api.md → README_backend_api.md、README_core.md → README_backend_core.md）に合わせて参照を付け替えた |
 | 1.3 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
 | 1.4 | 2026-12-23 | ジョブが `logs/jobs.sqlite3` に保存されるようになったのに追随した（§5 の制約 2 は「再起動すると消える」のままだった）。§4.2 に承認待ちの種類ごとの待ち方と再起動時の扱い、§4.4 に結果へ増えた項目への参照を足した |
+| 1.5 | 2026-12-23 | 特商法の表記が別ページにある広告（`separate_page`）の実装に追随（索引の行数・Ver） |

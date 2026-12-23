@@ -47,6 +47,22 @@ def purchase_shipping_shown(document: str) -> bool:
     return False
 
 
+# 表記の別ページへのリンクと分かる語。「表記」「表示」のどちらの書き方にも当たるよう
+# 「表」までで切る。
+SEPARATE_PAGE_LINK_WORDS = (
+    "特定商取引法に基づく表", "特定商取引に関する法律に基づく表", "特商法に基づく表", "会社概要",
+)
+
+
+def separate_page_link_shown(document: str) -> bool:
+    """別ページの表記へのリンクと分かる語が広告文にあるか。
+
+    「詳しくはこちら」だけでは、リンク先に何があるか分からないので数えない。
+    ⚠️ 文言の有無だけを見る。貼り付けた文章からは、実際にリンクが働くかは分からない。
+    """
+    return any(word in (document or "") for word in SEPARATE_PAGE_LINK_WORDS)
+
+
 # --- 返品条件 ----------------------------------------------------------------
 
 # 返品を受け付ける条件として使われる語（多いほど顧客に厳しい）

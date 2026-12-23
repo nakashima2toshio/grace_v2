@@ -884,7 +884,7 @@ cd frontend && npm run lint && npm test && npm run build # frontend
 | 評価 | スクリプト | 課金 | 詳細 |
 |---|---|---|---|
 | GRACE-Support の回答 | `scripts/eval_support.py` | あり | [`eval_support.md`](scripts/docs/eval_support.md) |
-| GRACE-Review の指摘 | `scripts/eval_review.py` | あり（全 22 本で約 $0.4） | [`eval_review.md`](scripts/docs/eval_review.md) |
+| GRACE-Review の指摘 | `scripts/eval_review.py` | あり（全 25 本で約 $0.5） | [`eval_review.md`](scripts/docs/eval_review.md) |
 | 攻撃文にだまされないか | `scripts/eval_injection.py` | あり（全 16 件で約 $0.35） | [`eval_injection.md`](scripts/docs/eval_injection.md) |
 | ④' 情報なし判定だけ | `scripts/eval_no_info_judge.py` | あり（数セント） | [`eval_no_info_judge.md`](scripts/docs/eval_no_info_judge.md) |
 | 検索だけ（正しい出典が何位か） | `scripts/eval_retrieval.py` | Embedding だけ（$0.001 未満） | [`eval_retrieval.md`](scripts/docs/eval_retrieval.md) |

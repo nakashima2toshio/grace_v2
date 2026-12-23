@@ -1,6 +1,6 @@
 # api/review.py - 文書レビュー API ドキュメント
 
-**Version 1.9** | 最終更新: 2026-12-23
+**Version 1.10** | 最終更新: 2026-12-23
 
 > **本書の位置づけ**: `backend/app/api/review.py`（Review のジョブ起動 / SSE / HITL / 結果取得）の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -349,7 +349,8 @@ print(c.get("/api/review/result/unknown").status_code)
 
 # 出力例:
 # ['action_map', 'always_check_count', 'collections', 'confirm_th', 'critical_keywords',
-#  'id', 'laws', 'name', 'notify_th', 'prompt_addendum', 'rule_count']
+#  'id', 'laws', 'name', 'notify_th', 'prompt_addendum', 'rule_count',
+#  'separate_page_rules']
 # 422
 # 404
 # 404
@@ -373,7 +374,7 @@ def submit_document(request: ReviewRequest) -> QueryAccepted
 
 | 項目 | 内容 |
 |------|------|
-| **Input** | `request: ReviewRequest`（`document` / `document_title` / `ruleset` / `use_web` / `do_action` / `dry_run` / `verbose`） |
+| **Input** | `request: ReviewRequest`（`document` / `document_title` / `ruleset` / `use_web` / `do_action` / `dry_run` / `verbose` / `separate_page`） |
 | **Process** | 1. Pydantic が `document` の長さ（1〜50,000）と `ruleset` の値域を検証（違反は 422）<br>2. `ReviewParams` へ詰め替える<br>3. `job_manager.start()` でワーカースレッドを起動する |
 | **Output** | `QueryAccepted`: `{job_id, stream_url}`（HTTP 202） |
 
@@ -534,6 +535,7 @@ def get_result(job_id: str) -> ReviewJobStatusResponse
 |---|---|---|
 | `usage` | `LLMUsageModel` または null | LLM の使用量。`calls`・`input_tokens`・`output_tokens`・`cache_read_tokens`・`cache_write_tokens`・`cost_usd`・`llm_sec` と、モデル別（`by_model`）・ステップ別（`by_step`）の内訳。`limit_usd` は上限、`limited` は上限のために止めた呼び出しがあったか（[`usage.md`](../../../../grace/docs/usage.md)） |
 | `security_notes` | `List[str]` | 文書に、検査を操作しようとする文（AI への命令）があったときの警告。指摘は変えない |
+| `review_notes` | `List[str]` | `separate_page=true` のとき、判定しなかった項目の名前と、リンクの文言が無いことの知らせ |
 
 LLM 代が上限（`config.cost.per_review_limit_usd`・$3.00）に達すると、残りを判定せずに `truncated=True` で返す。
 
@@ -605,6 +607,7 @@ const unsubscribe = subscribeStream(
 | 1.7 | 2026-10-14 | 索引の改名（frontend/docs/README.md → README_frontend.md、README_api.md → README_backend_api.md、README_core.md → README_backend_core.md）に合わせて参照を付け替えた |
 | 1.8 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
 | 1.9 | 2026-12-23 | `get_result` に、増えた項目（`usage`・`security_notes`）、LLM 代の上限に達したときの `truncated`、ジョブの保存（`logs/jobs.sqlite3`）と再起動時の扱いを足した |
+| 1.10 | 2026-12-23 | `submit` に `separate_page`、結果に `review_notes` を追加 |
 
 ---
 

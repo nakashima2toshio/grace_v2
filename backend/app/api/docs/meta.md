@@ -1,6 +1,6 @@
 # api/meta.py - メタ情報 API ドキュメント
 
-**Version 1.14** | 最終更新: 2026-10-14
+**Version 1.15** | 最終更新: 2026-12-23
 
 > **本書の位置づけ**: `backend/app/api/meta.py`（モデル一覧 / 業界プロファイル / ルールセット一覧・ヘルスチェック）の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -439,7 +439,8 @@ def list_rulesets() -> List[RuleSetInfo]
         "action_map": {"修正": "create_ticket", "差し戻し": "send_reply"},
         "notify_th": 0.85,
         "confirm_th": 0.6,
-        "prompt_addendum": "景品表示法・特定商取引法・医薬品医療機器等法の条文に基づいて判定し、…"
+        "prompt_addendum": "景品表示法・特定商取引法・医薬品医療機器等法の条文に基づいて判定し、…",
+        "separate_page_rules": ["代金の支払時期・方法", "商品の引渡時期", "事業者名・住所・連絡先"]
     }
 ]
 ```
@@ -540,6 +541,7 @@ router  # APIRouter(prefix="/api", tags=["meta"])
 | 1.12 | 2026-10-12 | backend/docs/ の横断文書の廃止（2026-10-12）に追随し、参照先を backend/app/docs/README_app.md・backend/app/api/docs/README_api.md・backend/app/core/docs/core_process_flow.md などへ付け替えた |
 | 1.13 | 2026-10-14 | 索引の改名（frontend/docs/README.md → README_frontend.md、README_api.md → README_backend_api.md、README_core.md → README_backend_core.md）に合わせて参照を付け替えた |
 | 1.14 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
+| 1.15 | 2026-12-23 | `/api/rulesets` に `separate_page_rules`（表記が別ページにあるときに判定しない項目の名前）を追加 |
 
 ---
 

@@ -56,11 +56,30 @@ class TestCaseFile:
         reached = {c.rule_id for s in segments for c in select_candidate_rules(s.text, EC_AD)}
         assert rule.rule_id in reached
 
-    @pytest.mark.parametrize("case", [c for c in CASES if c.group != "tokusho"], ids=lambda c: c.id)
+    @pytest.mark.parametrize("case", [c for c in CASES if c.group not in ("tokusho", "separate_page")], ids=lambda c: c.id)
     def test_documents_keep_the_required_seller_info(self, case):
         """特商法の表記（事業者・価格・送料・支払・発送・返品）は、狙った文書以外では欠かさない。"""
         for label in ("販売業者:", "所在地:", "電話番号:", "販売価格:", "送料:", "お支払い方法:", "発送時期:", "返品:"):
             assert label in case.document
+
+    def test_separate_page_cases_turn_the_option_on(self):
+        """別ページ型の問題だけが、チェックを ON にして流れる。"""
+        seen = {}
+
+        def agent(document, separate_page, **_):
+            seen[document] = separate_page
+            return SimpleNamespace(findings=[], truncated=False, usage={"calls": 1, "failures": []})
+
+        for case in CASES:
+            ev.run_case(case, 1, agent)
+            assert seen[case.document] is (case.group == "separate_page"), case.id
+
+    def test_separate_page_must_be_a_boolean(self, tmp_path):
+        path = tmp_path / "cases.json"
+        path.write_text(json.dumps([{"id": "a", "group": "g", "title": "t", "document": "d",
+                                     "separate_page": "false"}]), encoding="utf-8")
+        with pytest.raises(ValueError, match="separate_page"):
+            ev.load_cases(path)
 
     def test_unknown_rule_is_rejected(self, tmp_path):
         path = tmp_path / "cases.json"
@@ -147,7 +166,7 @@ class TestRunAndSummarize:
 class TestCli:
     def test_check_does_not_call_anything(self, capsys):
         assert ev.main(["--check"]) == 0
-        assert "22 本" in capsys.readouterr().out
+        assert "25 本" in capsys.readouterr().out
 
     def test_existing_output_is_not_overwritten(self, tmp_path, capsys):
         assert ev.main(["--out", str(tmp_path)]) == 2

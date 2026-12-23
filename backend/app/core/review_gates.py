@@ -126,7 +126,9 @@ class RuleCandidate(BaseModel):
 # ① 第1段: キーワード候補検出（LLM 呼び出しなし）
 # =============================================================================
 
-def select_document_rules(ruleset: Optional[RuleSet]) -> List[RuleCandidate]:
+def select_document_rules(
+    ruleset: Optional[RuleSet], separate_page: bool = False,
+) -> List[RuleCandidate]:
     """**文書全体**に対して第2段へ回すルール候補（`always_check=True`）を返す。
 
     ⚠️ **表記漏れの判定単位はセグメントではなく文書全体。**
@@ -146,6 +148,10 @@ def select_document_rules(ruleset: Optional[RuleSet]) -> List[RuleCandidate]:
     キーワード一致では原理的に不可能」だが、**同じ理屈はセグメント単位の判定にも
     当てはまる**。1 行を見て「文書に無い」とは言えない。
 
+    Args:
+        separate_page: 特商法の表記が別ページにあるか。真なら `separate_page_ok` の
+            ルールを外す（外したことは `review_agent._separate_page_notes` が知らせる）。
+
     Returns:
         候補のリスト。文書 1 通あたり `len(always_check_rules)` 回の判定で済む
         （以前は セグメント数 × ルール数 だった）。
@@ -155,6 +161,7 @@ def select_document_rules(ruleset: Optional[RuleSet]) -> List[RuleCandidate]:
     return [
         RuleCandidate(rule_id=rule.rule_id, always_check=True)
         for rule in ruleset.always_check_rules
+        if not (separate_page and rule.separate_page_ok)
     ]
 
 

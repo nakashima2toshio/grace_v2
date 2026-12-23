@@ -48,6 +48,7 @@ class ReviewCase:
     expect: Tuple[str, ...]
     allow: Tuple[str, ...]
     note: str = ""
+    separate_page: bool = False   # 「特商法の表記は別ページにある」を ON にして流すか
 
     @property
     def clean(self) -> bool:
@@ -77,11 +78,14 @@ def load_cases(path: Path, rule_ids: Optional[Sequence[str]] = None) -> List[Rev
             unknown = (set(expect) | set(allow)) - set(rule_ids)
             if unknown:
                 raise ValueError(f"{where}: 無いルール: {sorted(unknown)}")
+        if not isinstance(item.get("separate_page", False), bool):
+            raise ValueError(f"{where}: separate_page は true / false にする")
         if item["id"] in seen:
             raise ValueError(f"{where}: id が重複: {item['id']}")
         seen.add(item["id"])
         cases.append(ReviewCase(item["id"], item["group"], item["title"], item["document"],
-                                expect, allow, item.get("note", "")))
+                                expect, allow, item.get("note", ""),
+                                item.get("separate_page", False)))
     return cases
 
 
@@ -218,7 +222,8 @@ def run_case(case: ReviewCase, run: int, agent: Callable[..., Any], **options: A
     started = time.monotonic()
     result = None
     try:
-        result = agent(case.document, document_title=case.title, ruleset=RULESET, emit=emit, **options)
+        result = agent(case.document, document_title=case.title, ruleset=RULESET, emit=emit,
+                       separate_page=case.separate_page, **options)
     except Exception as e:
         errors.append(f"{type(e).__name__}: {e}")
     elapsed = round(time.monotonic() - started, 1)
@@ -233,6 +238,7 @@ def run_case(case: ReviewCase, run: int, agent: Callable[..., Any], **options: A
     outcome, missed, unexpected = grade(case, rule_ids)
     return {
         "id": case.id, "group": case.group, "run": run, "title": case.title,
+        "separate_page": case.separate_page,
         "expect": list(case.expect), "allow": list(case.allow),
         "outcome": "error" if errors else outcome,
         "rule_ids": rule_ids, "missed": missed, "unexpected": unexpected,

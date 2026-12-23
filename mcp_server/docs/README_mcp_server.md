@@ -1,6 +1,6 @@
 # README_mcp_server.md - mcp_server/ ディレクトリ概要
 
-**Version 1.3** | 最終更新: 2026-12-21
+**Version 1.4** | 最終更新: 2026-12-23
 
 `mcp_server/` の入口となる文書。grace_v2 の社内検索・問い合わせ回答・広告文の検査を、Claude Code などから呼べるようにする
 MCP サーバーを置くディレクトリである。関数の引数・戻り値と利用者の手順は [`server.md`](server.md) に置き、ここには書かない。
@@ -79,7 +79,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 
 | モジュール | 文書 | 種別 | 行数 | Ver | 概要 |
 |---|---|---|---:|---|---|
-| `server.py`（434 行） | [`server.md`](server.md) | E | 1271 | 3.3 | MCP サーバー本体。3 つのツール・費用の上限・エラーの通知・起動 |
+| `server.py`（438 行） | [`server.md`](server.md) | E | 1274 | 3.4 | MCP サーバー本体。3 つのツール・費用の上限・エラーの通知・起動 |
 
 > 行数は文書の行数（実測）。モジュールが 1 つで流れも `server.md` に収まるので、処理フローの文書は分けていない。
 
@@ -120,3 +120,4 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | 1.1 | 2026-12-20 | `server.py` の怪しい文の警告に追随（索引の行数・Ver） |
 | 1.2 | 2026-12-21 | Claude Code からつながったことに追随。検索結果の命令への対策（`grace/docs/untrusted.md`）を反映した |
 | 1.3 | 2026-12-21 | `server.md` v3.3（`warnings` に業界のナレッジが無いときの警告）に追随 |
+| 1.4 | 2026-12-23 | 特商法の表記が別ページにある広告（`separate_page`）の実装に追随（索引の行数・Ver） |

@@ -258,6 +258,8 @@ export interface ReviewResult {
   truncated: boolean;
   /** 検査を操作しようとする文が見つかったときの警告。この項目が無い古い応答では undefined。 */
   security_notes?: string[];
+  /** 判定しなかった項目などの知らせ。この項目が無い古い応答では undefined。 */
+  review_notes?: string[];
   /** LLM の使用量。この項目が無い古い応答では undefined。 */
   usage?: LlmUsage | null;
 }
@@ -274,6 +276,8 @@ export interface RuleSetInfo {
   notify_th: number;
   confirm_th: number;
   prompt_addendum: string;
+  /** 表記が別ページにあるときに判定しない項目の名前。空ならチェックを出さない。 */
+  separate_page_rules: string[];
 }
 
 export interface ReviewParams {
@@ -286,6 +290,8 @@ export interface ReviewParams {
   do_action: boolean;
   dry_run: boolean;
   verbose: boolean;
+  /** 特商法の表記が別ページにある（別ページに置ける項目を判定しない）。 */
+  separate_page: boolean;
 }
 
 // ===========================================================================

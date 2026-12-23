@@ -375,6 +375,9 @@ def review_ad(
         Field(description="検査する広告文。長いときは分けて渡す"),
     ],
     title: Annotated[str, Field(max_length=100, description="名前（記録用）")] = "無題",
+    separate_page: Annotated[bool, Field(
+        description="特商法の表記は別ページにあると利用者が言ったときだけ真にする。"
+                    "支払・引渡時期・事業者名を判定しなくなる")] = False,
 ) -> ReviewOutput:
     """広告文を、EC の広告表示の規則（景表法・薬機法・特商法・社内方針）に照らして検査する（1 回 約 $0.03）。
 
@@ -391,6 +394,7 @@ def review_ad(
         list(RULESETS["ec_ad"].collections),
         get_config().cost.per_review_limit_usd,
         document=document, document_title=title, ruleset="ec_ad", use_web=False,
+        separate_page=separate_page,
     )
     return ReviewOutput(
         findings=[
@@ -401,7 +405,7 @@ def review_ad(
         medium=result.summary.medium,
         low=result.summary.low,
         truncated=result.truncated,
-        warnings=warnings + result.security_notes,
+        warnings=warnings + result.review_notes + result.security_notes,
         cost_usd=round(cost, 4),
     )
 

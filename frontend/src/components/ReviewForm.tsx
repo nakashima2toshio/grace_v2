@@ -101,10 +101,11 @@ export function ReviewForm({ rulesets, model, running, onSubmit, onDocumentChang
   const [useWeb, setUseWeb] = useState(restored.useWeb);
   const [dryRun, setDryRun] = useState(restored.dryRun);
   const [verbose, setVerbose] = useState(restored.verbose);
+  const [separatePage, setSeparatePage] = useState(restored.separatePage);
 
   useEffect(() => {
-    rememberReviewForm({ document, title, ruleset, useWeb, dryRun, verbose });
-  }, [document, title, ruleset, useWeb, dryRun, verbose]);
+    rememberReviewForm({ document, title, ruleset, useWeb, dryRun, verbose, separatePage });
+  }, [document, title, ruleset, useWeb, dryRun, verbose, separatePage]);
 
   useEffect(() => {
     onDocumentChange?.(document);
@@ -125,6 +126,7 @@ export function ReviewForm({ rulesets, model, running, onSubmit, onDocumentChang
       do_action: true,
       dry_run: dryRun,
       verbose,
+      separate_page: separatePage,
     });
   };
 
@@ -234,6 +236,17 @@ export function ReviewForm({ rulesets, model, running, onSubmit, onDocumentChang
           />
           詳細ログ（-v 相当）
         </label>
+        {!!selected?.separate_page_rules?.length && (
+          <label>
+            <input
+              type="checkbox"
+              checked={separatePage}
+              onChange={(e) => setSeparatePage(e.target.checked)}
+              disabled={running}
+            />
+            特商法の表記は別ページにある（{selected.separate_page_rules.join(' / ')} を判定しない）
+          </label>
+        )}
       </div>
 
       {selected && (
@@ -253,6 +266,8 @@ export function ReviewForm({ rulesets, model, running, onSubmit, onDocumentChang
             onClick={() => {
               setDocument(example.document);
               setTitle(example.title);
+              // 例文は特商法の表記を本文に書く前提なので、前の設定を持ち越さない
+              setSeparatePage(false);
             }}
           >
             {example.label}

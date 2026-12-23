@@ -1,6 +1,6 @@
 # backend テストの地図 ドキュメント
 
-**Version 2.37** | 最終更新: 2026-12-23
+**Version 2.38** | 最終更新: 2026-12-23
 
 ---
 
@@ -81,7 +81,7 @@ uv run --no-sync pytest tests -q -rs
 > ⚠️ **`tests` が import するパッケージを足したら `requirements-test.txt` に追記する。**
 > CI はこのファイルを読むので、YAML 側を直す必要は無い。
 
-**実測（2026-12-23・Mac・Qdrant / Redis に接続しない状態）**: `1898 passed, 34 skipped in 24.13s`。
+**実測（2026-12-23・Mac・Qdrant / Redis に接続しない状態）**: `1919 passed, 34 skipped in 22.95s`。
 スキップの内訳は、結合テスト 26 件（§1.1）・E2E 7 件（§1.2）・`test_mcp_server.py` 1 件。
 
 ### 1.1 結合テスト（実 Qdrant / Redis）
@@ -301,6 +301,7 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | `test_review_document_context.py` | 段落単位の ③ Detect に文書の文脈（題名＋冒頭）を渡す（yakki-01 が商品の種類を判断できる）・文書全体のルールには渡さない・tokusho-01 の税込表記の判定基準 |
 | `test_review_keyword_excludes.py` | 第1段の候補検出で `keyword_excludes` の一部としてだけ現れた keyword を数えない（keihyo-09 が「期間限定」に反応しない・数量限定は引き続き拾う） |
 | `test_review_facts.py` | 文字列で決まる事実（`review_facts`）: 購入時の送料の有無（返品の行は数えない）・返品条件の比較（期限・条件語・返送料）と、③ の取りこぼし補完／④' の抑止の配線 |
+| `test_review_separate_page.py` | 特商法の表記が別ページにある広告（`separate_page`）: OFF は今までと同じ・ON は 3 項目だけ判定しない・返品は判定し続ける・判定しなかった項目を必ず知らせる・API の往復（17 件） |
 | `test_review_document_scope.py` / `test_review_document_excerpt.py` / `test_review_absence_excerpt.py` | 文書全体スコープ（`always_check`）の扱い |
 | `test_review_detect_criteria_in_prompt.py` / `test_review_detect_failure_status.py` | ③ Detect のプロンプトと判定失敗時の安全側 |
 | `test_review_ground_sources.py` / `test_review_undecided_groundedness.py` | ④ Ground の出典と「判定できていない」の扱い |
@@ -479,3 +480,4 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | 2.35 | 2026-12-21 | `test_job_store.py`（ジョブと承認待ちの保存・再開・18 件）を §2.3 に足した |
 | 2.36 | 2026-12-22 | §2 に `test_answer_amount_conflicts.py`（24 件）を追加。`test_eval_support.py` は 66 件になった |
 | 2.37 | 2026-12-23 | §1 の全体の実測を 2026-12-23 の値（1898 passed, 34 skipped）に更新し、スキップの内訳を書いた（2026-09-16 の 978 passed のままだった） |
+| 2.38 | 2026-12-23 | §2 に `test_review_separate_page.py`（17 件）を追加し、§1 の全体の実測を更新 |

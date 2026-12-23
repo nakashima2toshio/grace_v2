@@ -1,6 +1,6 @@
 # formMemory.ts - タブ切替・再読み込み時のフォーム入力の退避 ドキュメント
 
-**Version 1.1** | 最終更新: 2026-12-23
+**Version 1.2** | 最終更新: 2026-12-23
 
 ---
 
@@ -119,6 +119,7 @@ export interface ReviewFormMemory {
   useWeb: boolean;
   dryRun: boolean;
   verbose: boolean;
+  separatePage: boolean;
 }
 export const DEFAULT_REVIEW_FORM: ReviewFormMemory
 export function recallReviewForm(): ReviewFormMemory
@@ -197,6 +198,7 @@ true
 | `ReviewForm` | `ruleset` | `'ec_ad'` | 定義済みのルールセットは 1 つ（`backend/app/core/rulesets.py`） |
 | | `useWeb` | `false` | 2026-10-01 に ON から変更（API の `ReviewRequest.use_web` と同じ）。検索結果の裏取りの価値が小さい一方、全体を最大 5 秒待たせる |
 | | `dryRun` / `verbose` | `false` / `true` | 起票は ⑦ の HITL CONFIRM で承認してから |
+| | `separatePage` | `false` | 判定を減らす設定なので、必要なときだけ入れる |
 | | `document` / `title` | `''` | — |
 
 ---
@@ -217,3 +219,4 @@ true
 |---|---|---|
 | 1.0 | 2026-10-12 | 新規作成（`a_react_page_md_format.md` §2.4 の軽量構成）。使用例は esbuild + node で実行して確かめた |
 | 1.1 | 2026-12-23 | 入力を `sessionStorage` にも置き、ページの再読み込みのあとに戻すようにした（注文番号・メールアドレスは除く）。テスト 13 → 19 件 |
+| 1.2 | 2026-12-23 | `ReviewFormMemory.separatePage`（特商法の表記は別ページにある）を追加 |

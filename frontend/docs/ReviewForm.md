@@ -1,6 +1,6 @@
 # ReviewForm.tsx - 文書レビュー入力フォーム ドキュメント
 
-**Version 1.11** | 最終更新: 2026-12-23
+**Version 1.12** | 最終更新: 2026-12-23
 
 ---
 
@@ -24,7 +24,7 @@
 | 項目 | 内容 |
 |---|---|
 | ファイル | `frontend/src/components/ReviewForm.tsx`（264 行） |
-| 種別 | **状態保持コンポーネント**（`useState` × 7） |
+| 種別 | **状態保持コンポーネント**（`useState` × 8） |
 | 親 | `ReviewPanel.tsx` |
 | 子 | なし（モデルの選択はヘッダー＝`App` に移した） |
 | 主な依存 | `../state/formMemory`（`recallReviewForm` / `rememberReviewForm`）/ `../state/documentLimit`（`documentLimit`）/ `../state/submitKey`（`isSubmitKey`） |
@@ -113,7 +113,7 @@ flowchart TB
         RP["ReviewPanel.tsx<br>useReducer(reviewReducer)<br>useState(rulesets ほか)"]
     end
     subgraph Form["入力（ローカル state の所有者）"]
-        RF["ReviewForm.tsx<br>useState(restored, document, title,<br>ruleset, useWeb, dryRun, verbose)"]
+        RF["ReviewForm.tsx<br>useState(restored, document, title,<br>ruleset, useWeb, dryRun, verbose, separatePage)"]
     end
     subgraph Pure["純関数"]
         FM["state/formMemory.ts<br>recallReviewForm / rememberReviewForm"]
@@ -174,7 +174,7 @@ interface Props {
 
 ## 3. 状態管理
 
-### 3.1 ローカル state（`useState` × 7）
+### 3.1 ローカル state（`useState` × 8）
 
 | 変数 | 型 | 初期値 | 更新契機 | 説明 |
 |---|---|---|---|---|
@@ -185,6 +185,7 @@ interface Props {
 | `useWeb` | `boolean` | `restored.useWeb` | チェックボックス | **既定 OFF**（2026-10-01 に ON から変更。API の `ReviewRequest.use_web` の既定と同じ。裏取りの価値が小さく、SerpAPI の遅延で全体を最大 5 秒待たせるため。必要なときだけ ON） |
 | `dryRun` | `boolean` | `restored.dryRun` | チェックボックス | **既定 OFF**（ON で起票せずログのみ） |
 | `verbose` | `boolean` | `restored.verbose`（既定 `true`） | チェックボックス | 詳細ログ |
+| `separatePage` | `boolean` | `restored.separatePage`（既定 `false`） | チェックボックス / 例文チップ（OFF に戻す） | 特商法の表記は別ページにある。選んだルールセットの `separate_page_rules` が空ならチェックを出さない |
 
 > ⚠️ **`restored` は `useState(() => recallReviewForm())` の遅延初期化で 1 度だけ引く。**
 > 毎レンダーで読み直すと**入力中に上書きされる**。
@@ -224,13 +225,13 @@ interface Props {
 
 | # | 目的 | 依存配列 | クリーンアップ | 備考 |
 |---|---|---|---|---|
-| 1 | 入力内容の退避 | `[document, title, ruleset, useWeb, dryRun, verbose]` | なし | 変更のたびに `rememberReviewForm()` を呼ぶ |
+| 1 | 入力内容の退避 | `[document, title, ruleset, useWeb, dryRun, verbose, separatePage]` | なし | 変更のたびに `rememberReviewForm()` を呼ぶ |
 | 2 | 入力欄の文書を親へ知らせる | `[document, onDocumentChange]` | なし | 初回マウント時と、文書が変わるたび（例文ボタンで差し替えたときも）に `onDocumentChange?.(document)`。`ReviewPanel` が結果の古さを判定する（`state/staleResult.ts`） |
 
 ```tsx
 useEffect(() => {
-  rememberReviewForm({ document, title, ruleset, useWeb, dryRun, verbose });
-}, [document, title, ruleset, useWeb, dryRun, verbose]);
+  rememberReviewForm({ document, title, ruleset, useWeb, dryRun, verbose, separatePage });
+}, [document, title, ruleset, useWeb, dryRun, verbose, separatePage]);
 
 useEffect(() => {
   onDocumentChange?.(document);
@@ -273,8 +274,8 @@ class Mount,Recall,State,Input,Remember,Derive,Submit,Stop,Params,Parent default
 | タイトル入力 | `change` | `setTitle` | — | `running` |
 | 文書 textarea | `change` | `setDocument` | — | `running` |
 | ルールセット | `change` | `setRuleset` | — | `running` |
-| Web 裏取り / dry-run / 詳細ログ | `change` | 各 setter | — | `running` |
-| 例文チップ（3 件） | `click` | `setDocument` + `setTitle` | 例文を流し込む | `running` |
+| Web 裏取り / dry-run / 詳細ログ / 別ページ | `change` | 各 setter | — | `running` |
+| 例文チップ（3 件） | `click` | `setDocument` + `setTitle` + `setSeparatePage(false)` | 例文を流し込む。例文は表記を本文に書く前提なので、別ページのチェックを OFF に戻す | `running` |
 | 送信ボタン | `click`（submit） | 同上 | ラベルは `running ? '点検中…' : '表示チェックを実行'` | `!canSubmit` |
 
 ### 5.2 送信時の変換
@@ -284,10 +285,12 @@ onSubmit({
   document,
   document_title: title.trim() || '無題',
   ruleset: ruleset || null,
+  model: model.trim() || null,
   use_web: useWeb,
   do_action: true,
   dry_run: dryRun,
   verbose,
+  separate_page: separatePage,
 });
 ```
 
@@ -426,3 +429,4 @@ onSubmit({
 | 1.9 | 2026-10-03 | **`onDocumentChange` prop を追加**（任意）。入力欄の文書が変わるたびに親へ知らせ、`ReviewPanel` が「結果が前の文書のものか」を判定できるようにした（例文ボタンは入力欄を差し替えるだけで実行しないため、前回の結果を今の文書の結果と読み違えた。実測 2026-10-03） |
 | 1.10 | 2026-10-12 | §4.1 の副作用表に 2 つ目の `useEffect`（`[document, onDocumentChange]`。v1.9 で追加したのに表へ載っていなかった）を追加。テスト件数を 2026-10-12 の `npx vitest run` の実測へ更新（全体 23 ファイル / 318 件 → 26 ファイル / 346 件） |
 | 1.11 | 2026-12-23 | ページを再読み込みしても文書・題名・設定が戻るようになったこと（`formMemory.ts`）に追随。再読み込みのあとに「前にチェックした文書のものです」と誤って出ていたのも直った |
+| 1.12 | 2026-12-23 | 「特商法の表記は別ページにある」のチェック（`separatePage`）を追加。§5.2 の送信の例に抜けていた `model` を足した |

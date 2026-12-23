@@ -48,6 +48,7 @@ def submit_document(request: ReviewRequest) -> QueryAccepted:
         do_action=request.do_action,
         dry_run=request.dry_run,
         verbose=request.verbose,
+        separate_page=request.separate_page,
     ))
     return QueryAccepted(job_id=job.job_id, stream_url=f"/api/review/stream/{job.job_id}")
 

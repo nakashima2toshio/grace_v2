@@ -1,6 +1,6 @@
 # GRACE-Review 規程 RAG の整備 TODO
 
-**Version 3.11** | 作成日: 2026-09-30 | 最終更新: 2026-10-13 | 対象コミット: `2e9f3a3`（master）＋本 PR
+**Version 3.12** | 作成日: 2026-09-30 | 最終更新: 2026-12-23 | 対象コミット: `2e9f3a3`（master）＋本 PR
 
 ---
 
@@ -102,7 +102,7 @@ Claude の実行環境からは e-Gov などへ到達できない。記憶から
 | 2.6 | 低 | 登録スクリプトの入力上書きガード | Claude | 入力と UI 用 CSV の出力先が同じパスのとき書き込まないか警告する。今は `--no-create-ui-csv` を覚えている前提 |
 | 2.7 | 任意 | grace_v2: 並列度 8 の実験 | 利用者 | `GRACE_REVIEW_WORKERS=8 ./run_dev.sh`。③④ が全体の約 75%。429 が出たら 4 に戻す |
 | 2.8 | 任意 | grace_v2_local: ③④ の並列化の実験 | 利用者 | `OLLAMA_NUM_PARALLEL=2 ollama serve` ＋ `GRACE_REVIEW_WORKERS=2`。現状 9 分のうち約 9 分が直列の Ollama 待ち。`ollama ps` でメモリを見る。速くならなければ 1 に戻す |
-| 2.9 | 中 | **特商法の表記が別ページにある LP の扱い** | 利用者（方針）→ Claude | LP の抜粋を点検すると tokusho-02〜05（支払方法・引渡時期・返品特約・事業者名）が必ず出る（両モデル共通）。案: 画面に「特商法表記は別ページ」のチェックを足し、ON なら tokusho-02〜05 を判定しない。方針が決まれば実装する |
+| 2.9 | 中 | **特商法の表記が別ページにある LP の扱い** | 利用者（方針）→ Claude | LP の抜粋を点検すると tokusho-02〜05（支払方法・引渡時期・返品特約・事業者名）が必ず出る（両モデル共通）。**2026-12-23 に対応済み**: 画面・API・MCP の `separate_page` で、支払・引渡時期・事業者名の 3 項目を判定せず、そのことを結果に表示する。返品は LP 本体への表示を求めるガイドラインがあるので判定を続ける（[`core_process_flow.md`](../backend/app/core/docs/core_process_flow.md) §2.4.1）。本物の LLM の評価 3 本も期待どおり |
 | 2.10 | 低 | 該当箇所を問題の語句に絞る | Claude | Opus 5.5 で文・行全体を該当箇所にしがち（§0.3）。既定の Sonnet 5.5 では問題が小さい |
 | 2.11 | — | PR #244 の修正後の実測 | 利用者 | ✅ 2026-10-03 完了（§0.3.2）。化粧品LP案で keihyo-08 が出ない・keihyo-07 が「要確認」、表記漏れLP案で修正案が期限だけを直すことを確認した |
 | 2.12 | — | 段落単位の判定に文書の文脈を渡す | Claude | ✅ PR #245・grace_v2_local #167。実機で yakki-01 の誤検知が消えるかは gemma4 26b で再測定 |
@@ -189,3 +189,4 @@ class A,B,C,D,E,F,G,H default
 | 3.9 | 2026-10-10 | Legacy ReAct 経路（`services/agent_service.py`・`agent_parallel_search.py`・`agent_cache.py`・`executor._execute_legacy_agent_step`・`run_legacy_agent` アクション）を 2026-10-10 に削除したのに追随 |
 | 3.10 | 2026-10-12 | backend/docs/ の横断文書の廃止（2026-10-12）に追随し、参照先を backend/app/docs/README_app.md・backend/app/api/docs/README_api.md・backend/app/core/docs/core_process_flow.md などへ付け替えた |
 | 3.11 | 2026-10-13 | §0.2・§0.3 の実測ログを要約（詳細は git 履歴の v3.10） |
+| 3.12 | 2026-12-23 | 2.9（特商法の表記が別ページにある LP）を対応済みにした |

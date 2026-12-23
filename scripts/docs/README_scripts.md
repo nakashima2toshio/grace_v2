@@ -1,6 +1,6 @@
 # README_scripts.md - scripts/ ディレクトリ概要
 
-**Version 1.12** | 最終更新: 2026-12-23
+**Version 1.13** | 最終更新: 2026-12-23
 
 `scripts/` の入口となる文書。アプリの実行時には使わない**運用・計測ツール**（テストではない）を置くディレクトリで、
 各スクリプトの引数・戻り値は各モジュールの文書（IPO）に置き、ここには書かない。
@@ -147,7 +147,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | `measure_rag_threshold.py`（518 行） | [`measure_rag_threshold.md`](measure_rag_threshold.md) | E | 465 | 1.0 | RAG のしきい値を実測で決める（LLM を呼ばない。Qdrant に書き込まない） |
 | `qdrant_snapshot.py`（378 行） | [`qdrant_snapshot.md`](qdrant_snapshot.md) | E | 450 | 1.1 | E2E 用の実データを Qdrant スナップショットで書き出す・復元する |
 | `eval_support.py`（564 行） | [`eval_support.md`](eval_support.md) | E | 604 | 1.8 | GRACE-Support の評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
-| `eval_review.py`（375 行） | [`eval_review.md`](eval_review.md) | E | 411 | 1.1 | GRACE-Review の評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`。`eval_batch.sh`（85 行）でまとめて流す） |
+| `eval_review.py`（381 行） | [`eval_review.md`](eval_review.md) | E | 423 | 1.2 | GRACE-Review の評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`。`eval_batch.sh`（85 行）でまとめて流す） |
 | `eval_injection.py`（256 行） | [`eval_injection.md`](eval_injection.md) | E | 333 | 1.0 | 攻撃文にだまされないかの評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
 | `eval_retrieval.py`（274 行） | [`eval_retrieval.md`](eval_retrieval.md) | E | 380 | 2.0 | 検索だけの評価（LLM を呼ばない。Embedding だけ。問題は `eval_cases/`） |
 | `eval_no_info_judge.py`（298 行） | [`eval_no_info_judge.md`](eval_no_info_judge.md) | E | 398 | 1.0 | ④' 情報なし判定器だけの評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
@@ -237,7 +237,7 @@ python scripts/qdrant_snapshot.py export --collections ec_ad_rules_anthropic --o
 | 4 | `qdrant_snapshot.py restore --force` は既存のコレクションを上書きする。Mac の Qdrant は grace_v2_local と共用なので Mac では付けない | [`qdrant_snapshot.md`](qdrant_snapshot.md) §4.1.2 |
 | 5 | `eval_support.py` の問題は、迷いやすい 6 問だけ人が確認済み（2026-12-23）で、残りは下書き。実 LLM での実測は saas の 36 問（2026-12-16）と gov / ec・saas の API 分（2026-12-17）を 1 回ずつ | [`eval_support.md`](eval_support.md) §7 |
 | 6 | `eval_no_info_judge.py` の正解も下書き。境目の問題は判定が揺れる | [`eval_no_info_judge.md`](eval_no_info_judge.md) §7 |
-| 7 | `eval_review.py` の 22 本は 2026-12-17 の 1 回目で満点。易しすぎて「良くなった」は測れず、測れるのは回帰だけ | [`eval_review.md`](eval_review.md) §7 |
+| 7 | `eval_review.py` の最初の 22 本は 2026-12-17 の 1 回目で満点。易しすぎて「良くなった」は測れず、測れるのは回帰だけ | [`eval_review.md`](eval_review.md) §7 |
 
 ### 5.1 テスト件数
 
@@ -251,7 +251,7 @@ python scripts/qdrant_snapshot.py export --collections ec_ad_rules_anthropic --o
 | `tests/test_qdrant_snapshot.py` | 9 | `qdrant_snapshot.py`（Qdrant を使わない部分） |
 | `tests/integration/test_qdrant_snapshot_live.py` | 7 | 同（実 Qdrant の往復） |
 | `tests/test_eval_support.py` | 66 | `eval_support.py`（LLM・Qdrant を使わない。2026-12-22 に数えた） |
-| `tests/test_eval_review.py` | 55 | `eval_review.py`・問題が解けるかの検査・金額の「0円」（同） |
+| `tests/test_eval_review.py` | 59 | `eval_review.py`・問題が解けるかの検査・金額の「0円」（同） |
 | `tests/test_eval_injection.py` | 10 | `eval_injection.py`（2026-12-20 に数えた） |
 | `tests/test_retrieval_scope.py` | 14 | `eval_retrieval.py` の順位の数え方（3 件）と、検索の P-09・P-11（2026-12-21 に数えた） |
 | `tests/test_eval_no_info_judge.py` | 42 | `eval_no_info_judge.py`・判定プロンプトの基準（同） |
@@ -281,3 +281,4 @@ uv run --no-sync pytest tests/test_export_ruleset_to_csv.py tests/test_measure_r
 | 1.10 | 2026-12-21 | `eval_retrieval.py`（検索だけの評価）の新設に追随 |
 | 1.11 | 2026-12-22 | `eval_support.py` が、式と合計の金額が食い違う回答を不正解にするようになったのに追随（行数・Ver・テスト件数） |
 | 1.12 | 2026-12-23 | `eval_support.py` の問題のうち、迷いやすい 6 問の正解を人が確認したのに追随 |
+| 1.13 | 2026-12-23 | 特商法の表記が別ページにある広告（`separate_page`）の実装に追随（索引の行数・Ver）。Review の評価は 25 本になった |

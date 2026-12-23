@@ -1,6 +1,6 @@
 # ReviewPanel.tsx - 文書 → 指摘 パネル ドキュメント
 
-**Version 1.12** | 最終更新: 2026-12-22
+**Version 1.13** | 最終更新: 2026-12-23
 
 ---
 
@@ -48,7 +48,7 @@ GRACE-Review（**文書 → 指摘**）のタブ本体。
 - HITL CONFIRM の承認 / 拒否をバックエンドへ送る
 - ルールセット一覧を取得し、**失敗理由を `MetaErrorBanner` で伝える**
 - 指摘の選択状態（`selectedFindingId`）を持ち、左右ペインで共有する
-- 打ち切り（`truncated`）・怪しい文の警告（`security_notes`）と KPI を表示する
+- 打ち切り（`truncated`）・判定しなかった項目の知らせ（`review_notes`）・怪しい文の警告（`security_notes`）と KPI を表示する
 - 実行中・完了したジョブを（文書と題名ごと）覚えておき、タブ切替・ページの再読み込みのあとにつなぎ直す（2026-12-21〜）
 
 ### 各責務対応のモジュール
@@ -60,7 +60,7 @@ GRACE-Review（**文書 → 指摘**）のタブ本体。
 | 3 | HITL の承認 / 拒否 | `ReviewPanel.tsx` / `ConfirmModal.tsx` | `confirmReviewIntervention` |
 | 4 | ルールセット取得と失敗通知 | `ReviewPanel.tsx` / `state/metaFetch.ts` / `MetaErrorBanner.tsx` | `fetchRuleSets`。失敗理由は `metaErrorMessage` |
 | 5 | 指摘の選択状態の共有 | `ReviewPanel.tsx` | `selectedFindingId` を `DocumentView` と `FindingList` へ渡す |
-| 6 | 打ち切り・警告・KPI の表示 | `ReviewPanel.tsx` / `FindingList.tsx`（`FindingSummaryBar`） | `truncated`・`security_notes` と件数サマリ |
+| 6 | 打ち切り・警告・KPI の表示 | `ReviewPanel.tsx` / `FindingList.tsx`（`FindingSummaryBar`） | `truncated`・`review_notes`・`security_notes` と件数サマリ |
 | 7 | つなぎ直し | `ReviewPanel.tsx` / `state/activeJobs.ts` / `api/client.ts` | `'review'` で覚える。指摘のハイライトに要る文書は API の結果に入らないので、`recallJobContext('review')` から戻す |
 
 ### 主要機能一覧
@@ -74,6 +74,7 @@ GRACE-Review（**文書 → 指摘**）のタブ本体。
 | 指摘の選択 | `select(findingId)` | `dispatch('select_finding')`。左右ペインで共有 |
 | メタ取得失敗の可視化 | `metaErrorMessage()` + `MetaErrorBanner` | **握りつぶさない**。`onRetry` で再取得 |
 | 所要時間の表示 | `useJobTiming(state.phase)` | 開始は押下時、完了は phase の決着で自動記録 |
+| 判定しなかった項目の知らせ | `result.review_notes` | 指摘が 0 件でも出す（すべて確かめたと読まれないように） |
 | 怪しい文の警告 | `result.security_notes` | 「検査を操作しようとする文が含まれています…人が確認してください」 |
 | 打ち切りの警告 | `result.truncated` | 「分割して再実行してください」 |
 | 結果が古いことの警告 | `isResultStale(state.document, draftDocument, running)` | 入力欄の文書がチェックした文書と違えば警告し、結果を薄く表示する（[`state/staleResult.md`](state/staleResult.md)） |
@@ -468,6 +469,7 @@ sequenceDiagram
 | `JobStartLine` | 常時（`timing` に開始時刻が入ってから中身が出る） |
 | `ReviewTimeline` | 常時 |
 | 結果ブロック（`FindingSummaryBar` / `review-panes` / KPI / `JobFinishLine`） | `result` が非 null |
+| `div.warn-banner`（判定しなかった項目・`role="status"`） | `result.review_notes` が 1 件以上 |
 | `div.warn-banner`（怪しい文・`role="alert"`） | `result.security_notes` が 1 件以上 |
 | `div.warn-banner`（打ち切り） | `result.truncated` |
 | `div.warn-banner`（結果が古い・`role="status"`）＋結果ブロックを薄く（`.review-result-stale`） | `isResultStale(state.document, draftDocument, running)`。入力欄の文書がチェックした文書と違うとき（例文ボタンで差し替えて未実行など） |
@@ -607,3 +609,4 @@ class S,V,R,Go,Err,Fail,Stream,I,M,D,Sel default
 | 1.10 | 2026-12-20 | `security_notes` の警告の表示を追加 |
 | 1.11 | 2026-12-21 | タブ切替・ページの再読み込みのあとに、実行中・完了したジョブへつなぎ直すようにした（起動したら `rememberJob('review', id, {document, documentTitle})`、マウント時に `recallJob` → `fetchJobStatus` → 覚えた文書で `dispatch('started')` → 再購読。404 なら `forgetJob`）。購読を `subscribe()` に切り出した。[`job_store.md`](../../backend/app/core/docs/job_store.md) |
 | 1.12 | 2026-12-22 | 承認・拒否を送った直後に、購読をつなぎ直すようにした（`StreamSubscription.refresh()`。承認待ちのあいだに backend が再起動すると切断が画面へ伝わらず、結果が出るまで約 40 秒「実行中…」のままだった。[`api/client.md`](api/client.md) §3.2） |
+| 1.13 | 2026-12-23 | `review_notes`（判定しなかった項目の知らせ）の表示を追加 |

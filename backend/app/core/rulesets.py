@@ -132,6 +132,12 @@ class RuleItem:
     #                                              言い切れるなら指摘を抑止する
     missing_fact_check: str = ""
     counter_check: str = ""
+    # True なら、「特商法の表記は別ページにある」と利用者が指定したときに判定しない。
+    #
+    # ⚠️ 返品（tokusho-04）には付けない。消費者庁の返品特約のガイドラインは、別ページを
+    # 使う場合も、返品の重要事項を各商品の広告に表示する方法を示している。
+    # 根拠と案の比較は `backend/app/core/docs/core_process_flow.md` §2.4.1。
+    separate_page_ok: bool = False
 
     # --- ② Retrieve の上書き（既定は空 = RuleSet 既定に従う） ------------------
     #
@@ -210,6 +216,11 @@ class RuleSet:
     def always_check_rules(self) -> List[RuleItem]:
         """keywords 不問で毎回第2段へ進めるルール（表記漏れ検出用）。"""
         return [r for r in self.rules if r.always_check]
+
+    @property
+    def separate_page_rules(self) -> List[RuleItem]:
+        """表記が別ページにあるときに判定しないルール。"""
+        return [r for r in self.rules if r.separate_page_ok]
 
     @property
     def keyword_rules(self) -> List[RuleItem]:
@@ -552,6 +563,7 @@ _TOKUSHO_RULES: List[RuleItem] = [
         ),
         severity_default="medium",
         always_check=True,
+        separate_page_ok=True,
     ),
     RuleItem(
         rule_id="tokusho-03",
@@ -565,6 +577,7 @@ _TOKUSHO_RULES: List[RuleItem] = [
         ),
         severity_default="medium",
         always_check=True,
+        separate_page_ok=True,
     ),
     RuleItem(
         rule_id="tokusho-04",
@@ -593,6 +606,7 @@ _TOKUSHO_RULES: List[RuleItem] = [
         ),
         severity_default="high",
         always_check=True,
+        separate_page_ok=True,
     ),
     RuleItem(
         rule_id="tokusho-06",

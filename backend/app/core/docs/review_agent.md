@@ -1,6 +1,6 @@
 # core/review_agent.py - GRACE-Review コアパイプライン ドキュメント
 
-**Version 1.15** | 最終更新: 2026-12-20
+**Version 1.16** | 最終更新: 2026-12-23
 
 > **本書の位置づけ**: `backend/app/core/review_agent.py`（GRACE-Review のコアパイプライン（`run_review_agent_core`））の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -304,6 +304,7 @@ style REG fill:#1a1a1a,stroke:#fff,color:#fff
 | `do_action` | bool | `True` | アクション実行 |
 | `dry_run` | bool | `True` | ドライラン |
 | `verbose` | bool | `False` | 詳細ログ |
+| `separate_page` | bool | `False` | 特商法の表記が別ページにあるか。真なら別ページに置ける 3 項目を判定しない |
 
 #### Segment（dataclass）
 
@@ -350,6 +351,7 @@ style REG fill:#1a1a1a,stroke:#fff,color:#fff
 | `forced_high` | int | `0` | 強制 high にした数 |
 | `truncated` | bool | `False` | ガード上限（セグメント数・判定回数・LLM 代）で打ち切ったか |
 | `security_notes` | List[str] | `[]` | 題名か本文に、検査を操作しようとする文が見つかったときの警告。指摘は変えない（[`grace/docs/untrusted.md`](../../../../grace/docs/untrusted.md)） |
+| `review_notes` | List[str] | `[]` | 検査の範囲についての知らせ。`separate_page=True` のとき、判定しなかった項目の名前などが入る（`_separate_page_notes`） |
 | `usage` | Optional[Dict[str, Any]] | `None` | LLM の呼び出し回数・トークン・料金。合計とモデル別・ステップ別（[`grace/docs/usage.md`](../../../../grace/docs/usage.md) §4.2 `summary`） |
 
 #### `_Job` / `_Judged`（dataclass・内部）
@@ -560,12 +562,14 @@ def run_review_agent_core(
     document: str,
     document_title: str = "無題",
     ruleset: Optional[str] = "ec_ad",
+    model: Optional[str] = None,
     use_web: bool = False,
     do_action: bool = True,
     dry_run: bool = True,
     verbose: bool = False,
     emit: Optional[EmitFn] = None,
     confirm: Optional[ConfirmFn] = None,
+    separate_page: bool = False,
 ) -> Optional[ReviewResult]
 ```
 
@@ -574,16 +578,18 @@ def run_review_agent_core(
 | `document` | str | - | 点検対象の文書 |
 | `document_title` | str | `"無題"` | 表示用タイトル |
 | `ruleset` | Optional[str] | `"ec_ad"` | 適用するルールセット ID |
+| `model` | Optional[str] | `None` | 使う LLM。`None` なら設定の既定値 |
 | `use_web` | bool | `False` | ⑥ Web 裏取りを行うか |
 | `do_action` | bool | `True` | ⑦ Action を行うか |
 | `dry_run` | bool | `True` | アクションをドライランにするか |
 | `verbose` | bool | `False` | 詳細ログを出すか |
 | `emit` | Optional[EmitFn] | `None` | 進捗イベントのコールバック |
 | `confirm` | Optional[ConfirmFn] | `None` | HITL CONFIRM の解決コールバック |
+| `separate_page` | bool | `False` | 特商法の表記が別ページにあるか（[`core_process_flow.md`](core_process_flow.md#241-特商法の表記が別ページにある広告separate_page) §2.4.1） |
 
 | 項目 | 内容 |
 |------|------|
-| **Input** | 上記 9 パラメータ |
+| **Input** | 上記 11 パラメータ |
 | **Process** | 1. `ANTHROPIC_API_KEY` を確認（未設定なら error イベント＋`None`）<br>2. config を**ディープコピー**し、ルールセットを注入（S1）<br>3. `split_segments` で分割（①）<br>4. セグメント × 候補ルールで ②〜④' を回す<br>5. ⑥ Web 裏取り（`use_web=True` かつ指摘ありのとき）<br>6. ⑤ 重大度を確定<br>7. ⑦ レポート → HITL → アクション実行<br>8. result イベントを発火して `ReviewResult` を返す |
 | **Output** | `Optional[ReviewResult]`: APIキー未設定なら `None` |
 
@@ -622,6 +628,22 @@ result = run_review_agent_core(
 )
 print(f"指摘 {len(result.findings)} 件（重大 {result.summary.high}）")
 ```
+
+##### 表記が別ページにある広告（`separate_page=True`）
+
+`tests/conftest.py` の `review_stub`（LLM の代わりに「違反なし」と答える）で流した出力（2026-12-23）:
+
+```python
+result = run_review_agent_core(
+    "うるおいを与える美容液です。\n\n価格 4,980円（税込）・送料無料", separate_page=True)
+print(result.findings)
+print(result.review_notes)
+# []
+# ['特商法の表記は別ページにあるものとして、次の 3 項目は判定していません: 代金の支払時期・方法 / 商品の引渡時期 / 事業者名・住所・連絡先。別ページに書かれていることを確かめてください。',
+#  '広告文に「特定商取引法に基づく表記」などのリンクの文言が見当たりません。広告から別ページへ分かりやすく移動できるか確かめてください。']
+```
+
+知らせの文は `_separate_page_notes(document, ruleset)` が作る。`separate_page_rules` が空のルールセットなら空の一覧を返す。
 
 ##### ⚠️ config をディープコピーする理由
 
@@ -870,6 +892,7 @@ job = job_manager.start(ReviewParams(
     do_action=request.do_action,
     dry_run=request.dry_run,
     verbose=request.verbose,
+    separate_page=request.separate_page,
 ))
 # → jobs.py が params の型から _review_runner を解決して実行する
 ```
@@ -943,6 +966,7 @@ else:
 | 1.13 | 2026-12-17 | LLM 代の上限（`per_review_limit_usd`）で残りの判定をやめ、`truncated` にするようになったのに追随 |
 | 1.14 | 2026-12-18 | ③ Detect の先頭の 1 件だけを先に送り、残りがプロンプトキャッシュを使えるようにした（§5.4・`CACHE_WARMUP_TIMEOUT`） |
 | 1.15 | 2026-12-20 | `ReviewResult.security_notes` を追加。広告文に AI への命令のような文があれば警告する（`grace/docs/untrusted.md`） |
+| 1.16 | 2026-12-23 | `separate_page`（引数・`ReviewParams`）と `ReviewResult.review_notes`・`_separate_page_notes()` を追加。`run_review_agent_core` の引数表に抜けていた `model` を足した |
 
 ---
 
