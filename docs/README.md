@@ -1,6 +1,6 @@
 # docs 棚卸し（リポジトリ直下 `docs/`）
 
-**Version 3.38** | 最終更新: 2026-12-24
+**Version 3.40** | 最終更新: 2026-12-24
 
 リポジトリ直下 `docs/` の一覧と、**どのディレクトリに何を置くかの境界**をまとめる。
 各領域の棚卸しは backend（[`README_backend_app.md`](../backend/app/docs/README_backend_app.md)・[`README_backend_api.md`](../backend/app/api/docs/README_backend_api.md)・[`README_backend_core.md`](../backend/app/core/docs/README_backend_core.md)） /
@@ -106,7 +106,7 @@ CLAUDE.md §9.1 の表を、判断に使える形へ具体化したもの。
 | 文書 | 種別 | 内容 | またがる領域 | 行数 | Ver |
 |---|:--:|---|---|---:|---|
 | `data_prep_install.md` | B | データ準備（チャンク化 → Q/A 生成 → Qdrant 登録）の環境構築。MeCab・Docker（Qdrant / Redis）・Celery の起動とトラブル対応（§5。2026-10-13 に `celery_quick_start.md` を統合）・API キー（2026-10-11 に `qa_qdrant/docs/01_install.md` から移した） | chunking + qa_generation + qa_qdrant | 925 | 2.10 |
-| `testing.md` | B | テストの地図。実行方法（結合テスト・E2E）・どこを触ったらどれを流すか・CI の 4 ゲート（2026-10-12 に `backend/docs/` から移した） | tests + backend + frontend + scripts | 483 | 2.38 |
+| `testing.md` | B | テストの地図。実行方法（結合テスト・E2E）・どこを触ったらどれを流すか・CI の 4 ゲート（2026-10-12 に `backend/docs/` から移した） | tests + backend + frontend + scripts | 485 | 2.39 |
 
 ### 3.2 モジュール IPO（トップレベル `.py`）
 
@@ -118,8 +118,8 @@ CLAUDE.md §9.1 の表を、判断に使える形へ具体化したもの。
 
 | 文書 | 種別 | 内容 | 行数 | Ver |
 |---|:--:|---|---:|---|
-| `review_rag_rules_todo.md` | C | GRACE-Review の規程 RAG 整備 TODO。条文が根拠に届かない問題は両リポジトリで解消済み。**規程の雛形は grace_v2 にだけ置く方針**、残作業（policy-01 の規程登録ほか）と課題（Web 裏取りの価値・gemma4 の判定の質など）。Sonnet 5.5 / Opus 5.5 のモデル比較（3 サンプルで指摘が完全一致・既定は Sonnet 5.5 のまま） | 193 | 3.13 |
-| `performance_levers.md` | C | 回答品質・レイテンシ・コストを決めている箇所と、**残っている改善候補**（未実装の P-02・P-10、測って見送った P-05・P-07）と実施順序。2026-10-13 に実装済みレバーの経緯を要約して縮めた | 409 | 2.17 |
+| `review_rag_rules_todo.md` | C | GRACE-Review の規程 RAG 整備 TODO。条文が根拠に届かない問題は両リポジトリで解消済み。**規程の雛形は grace_v2 にだけ置く方針**、残作業（policy-01 の規程登録ほか）と課題（Web 裏取りの価値・gemma4 の判定の質など）。Sonnet 5.5 / Opus 5.5 のモデル比較（3 サンプルで指摘が完全一致・既定は Sonnet 5.5 のまま） | 196 | 3.15 |
+| `performance_levers.md` | C | 回答品質・レイテンシ・コストを決めている箇所と、**残っている改善候補**（未実装の P-02、調べて見送った P-05・P-07・P-10）と実施順序。2026-10-13 に実装済みレバーの経緯を要約して縮めた | 416 | 2.19 |
 
 ### 3.4 資材ディレクトリ
 
@@ -270,3 +270,5 @@ EOF
 | 3.36 | 2026-12-23 | `testing.md` v2.37 に追随（行数・Ver） |
 | 3.37 | 2026-12-23 | 特商法の表記が別ページにある広告への対応（TODO 2.9）に追随。`review_rag_rules_todo.md` の行数・Ver を更新 |
 | 3.38 | 2026-12-24 | §3.3 の `review_rag_rules_todo.md` を v3.13 へ（2.2・2.5・2.6 の完了） |
+| 3.39 | 2026-12-24 | §3.3 の `performance_levers.md` を v2.18 へ（P-10 の見送り）、`review_rag_rules_todo.md` を v3.14 へ（2.19 の追加） |
+| 3.40 | 2026-12-24 | `testing.md` v2.39・`review_rag_rules_todo.md` v3.15・`performance_levers.md` v2.19 に追随（TODO 2.19 の対応） |

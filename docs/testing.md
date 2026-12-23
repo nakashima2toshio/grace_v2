@@ -1,6 +1,6 @@
 # backend テストの地図 ドキュメント
 
-**Version 2.38** | 最終更新: 2026-12-23
+**Version 2.39** | 最終更新: 2026-12-24
 
 ---
 
@@ -81,7 +81,7 @@ uv run --no-sync pytest tests -q -rs
 > ⚠️ **`tests` が import するパッケージを足したら `requirements-test.txt` に追記する。**
 > CI はこのファイルを読むので、YAML 側を直す必要は無い。
 
-**実測（2026-12-23・Mac・Qdrant / Redis に接続しない状態）**: `1919 passed, 34 skipped in 22.95s`。
+**実測（2026-12-24・Mac・Qdrant / Redis に接続しない状態。4 つに分けて並行実行した合計）**: `1925 passed, 34 skipped`。
 スキップの内訳は、結合テスト 26 件（§1.1）・E2E 7 件（§1.2）・`test_mcp_server.py` 1 件。
 
 ### 1.1 結合テスト（実 Qdrant / Redis）
@@ -367,6 +367,7 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | `test_config_isolation.py` / `test_config_file_and_memory.py` / `test_scope_and_models.py` / `test_model_table_coverage.py` | 設定・モデル解決 |
 | `test_celery_worker_init.py` | Celery ワーカー起動時の初期化（`configure_worker_process`）と `python celery_config.py`（`__main__`）が ERROR を出さず、タスクが実際に使う `qa_generation.smart_qa_generator` を確かめる（削除済みの `qa_generation.generation` を見ていた回帰） |
 | `test_qa_generation_core.py` | **Q/A 生成の中核**（`QAPipeline.run()` / `SmartQAGenerator.process_chunk()` / `analyze_coverage()`）を偽 LLM・偽 Embedding で直接実行する。`test_data_jobs.py` は `run_qa_generation_sync` をスタブにするので、パイプライン本体はここでしか走らない |
+| `test_register_requires_qa_columns.py` | 登録（`qa_qdrant/register_to_qdrant.py`）: `question` / `answer` の列が無い CSV を、Qdrant・Embedding に触る前に止める（6 件） |
 | `integration/test_*_live.py`（4 ファイル） | **実 Qdrant / Redis の結合テスト**（§1.1。未起動なら skip） |
 | `test_qdrant_snapshot.py` | `scripts/qdrant_snapshot.py` の Qdrant を使わない部分（対象コレクションの集め方・tar の検査・CLI） |
 | `test_measure_rag_threshold.py` / `integration/test_measure_rag_threshold_live.py` | `scripts/measure_rag_threshold.py`（RAG のしきい値の実測・LLM 不使用）の判定（分離可否・推奨値・今のしきい値での帯。**他業界の質問は判定に混ぜず参考として別に数える**）と業界ごとの集計・質問の組み立て／実 Qdrant で全コレクション中の最良スコアを拾えるか。grace_v2_local と同じ内容 |
@@ -481,3 +482,4 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | 2.36 | 2026-12-22 | §2 に `test_answer_amount_conflicts.py`（24 件）を追加。`test_eval_support.py` は 66 件になった |
 | 2.37 | 2026-12-23 | §1 の全体の実測を 2026-12-23 の値（1898 passed, 34 skipped）に更新し、スキップの内訳を書いた（2026-09-16 の 978 passed のままだった） |
 | 2.38 | 2026-12-23 | §2 に `test_review_separate_page.py`（17 件）を追加し、§1 の全体の実測を更新 |
+| 2.39 | 2026-12-24 | §2 に `test_register_requires_qa_columns.py`（6 件）を追加し、§1 の全体の実測を更新 |
