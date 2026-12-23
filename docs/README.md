@@ -269,4 +269,4 @@ EOF
 | 3.35 | 2026-12-23 | `performance_levers.md` v2.17（P-07 を調べて見送り）に追随 |
 | 3.36 | 2026-12-23 | `testing.md` v2.37 に追随（行数・Ver） |
 | 3.37 | 2026-12-23 | 特商法の表記が別ページにある広告への対応（TODO 2.9）に追随。`review_rag_rules_todo.md` の行数・Ver を更新 |
-| 3.38 | 2026-12-24 | §3.3 の `review_rag_rules_todo.md` を v3.13 へ（2.2 の完了） |
+| 3.38 | 2026-12-24 | §3.3 の `review_rag_rules_todo.md` を v3.13 へ（2.2・2.5・2.6 の完了） |

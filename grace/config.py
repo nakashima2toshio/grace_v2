@@ -238,8 +238,8 @@ class QdrantConfig(BaseModel):
     # 検索を許可するコレクションの許可リスト（空=制限なし）。業界プロファイル等で
     # 検索範囲（フォールバック連鎖を含む）をスコープするために使う。一致判定は
     # search_priority と同じ部分一致（例: "wikipedia_ja" は "wikipedia_ja_5per" に一致）。
-    # 有効コレクション（次元一致・実体あり）との一致が 1 つも無い場合は制限を適用せず
-    # 従来どおり検索する（コレクション未登録の段階でもデモが動くようにするため。警告ログを出す）。
+    # 有効コレクション（次元一致・実体あり）との一致が 1 つも無い場合は**検索しない**
+    # （業界の外は探さず、回答の上に警告を出す。grace/tools.py::_apply_allowed_collections）。
     allowed_collections: list = Field(default_factory=list)
     # 横断検索から**常に**外すコレクション（部分一致）。
     #
