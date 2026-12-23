@@ -1,6 +1,6 @@
 # README_backend_api.md - backend/app/api/ ディレクトリ概要
 
-**Version 1.3** | 最終更新: 2026-10-14
+**Version 1.4** | 最終更新: 2026-12-23
 
 `backend/app/api/` の入口となる文書。FastAPI のルーター 5 本（25 エンドポイント）を置く。各エンドポイントの引数・戻り値は
 各モジュールの文書（IPO）に置き、ここには書かない。アプリの組み立ては [`../../docs/README_backend_app.md`](../../docs/README_backend_app.md)、
@@ -109,8 +109,8 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 
 | モジュール | 文書 | 種別 | 行数 | Ver | 概要 |
 |---|---|---|---:|---|---|
-| `support.py`（90 行） | [`support.md`](support.md) | E | 510 | 1.6 | GRACE-Support のジョブ（4 本） |
-| `review.py`（105 行） | [`review.md`](review.md) | E | 623 | 1.6 | GRACE-Review のジョブ（4 本） |
+| `support.py`（90 行） | [`support.md`](support.md) | E | 525 | 1.9 | GRACE-Support のジョブ（4 本） |
+| `review.py`（105 行） | [`review.md`](review.md) | E | 639 | 1.9 | GRACE-Review のジョブ（4 本） |
 | `data.py`（196 行） | [`data.md`](data.md) | E | 434 | 1.7 | データ準備のジョブ（起動 4 本＋共通 3 本） |
 | `qdrant.py`（200 行） | [`qdrant.md`](qdrant.md) | E | 360 | 1.5 | Qdrant の参照（読み取り専用・5 本） |
 | `meta.py`（121 行） | [`meta.md`](meta.md) | E | 579 | 1.12 | メタ情報（5 本） |
@@ -312,6 +312,13 @@ SSE  → {"type":"intervention","status":"resolved","data":{"action":"proceed"}}
 | `not_waiting` | その `intervention_id` は待機中でない（タイムアウト済み・ID 違い） | **200**（エラーにしない。タイムアウト済みの応答は異常ではない） |
 | `not_found` | ジョブが存在しない | 404 |
 
+| 承認待ち | 待ち方 | backend が再起動したら |
+|---|---|---|
+| Support ⑥ のアクション | 承認待ちを保存してスレッドを終える（`JobManager`）。`data.deadline` に期限の時刻が入る | 期限内なら、同じ `intervention_id` で承認できる |
+| Support 0-(A) の話題の選択・Review ⑦・データ準備の作り直しと削除 | スレッドを止めて待つ（`InterventionBridge`） | 中断（`failed`）。何も実行しない |
+
+API の形はどちらも同じである。同じ承認を 2 回送っても、2 回目は `not_waiting` になり実行されない。
+
 無応答のまま `timeout_seconds` を過ぎると `status:"timeout"` が流れ、**アクションは実行されない**（安全側）。`selected_option` は選択肢つきの介入
 （0-(A) 主質問の選択）でのみ使う。
 
@@ -334,6 +341,7 @@ SSE  → {"type":"intervention","status":"resolved","data":{"action":"proceed"}}
 ### 4.4 スキーマ ↔ `types.ts` 対応表
 
 `backend/app/schemas.py` の Pydantic モデルと `frontend/src/types.ts` の対応。**片方だけ変えると frontend ゲート（`tsc`）で落ちる。**
+結果（`SupportResultModel` / `ReviewResultModel`）に 2026-12-17 以降に増えた項目は、[`support.md`](support.md)・[`review.md`](review.md) の `get_result` にある。
 応答モデルに無いキーは黙って落ちるので、runner の戻り値に項目を足したら両方に足す（[`schemas.md`](../../docs/schemas.md)）。
 
 | backend（`schemas.py`） | frontend（`types.ts`） | 使う画面 |
@@ -357,7 +365,7 @@ SSE  → {"type":"intervention","status":"resolved","data":{"action":"proceed"}}
 | # | 内容 | 詳細 |
 |---|------|------|
 | 1 | **入力ファイルの誤りは 400 ではなく、ジョブの失敗で返る**（`POST /api/chunking/run` 等は常に 202。検証は runner 側）。`schemas.py` のコメント「許可ディレクトリ外は 400」は実装と食い違う | [`data.md`](data.md) §3.1.1・[`README_backend_app.md`](../../docs/README_backend_app.md) §5 |
-| 2 | ジョブはインメモリ（`JobManager`）。プロセスを再起動すると消え、完了ジョブは 50 件を超えると古いものから消える（404 になる） | [`core/docs/jobs.md`](../../core/docs/jobs.md)・[`core_process_flow.md`](../../core/docs/core_process_flow.md) §3.3 |
+| 2 | ジョブは `logs/jobs.sqlite3` に保存するので、再起動しても結果と進捗を読める（2026-12-21〜）。ただし、再起動の時点で実行中だったジョブは `failed`（中断）になり、続きから動くのは GRACE-Support ⑥ の承認待ちだけ。完了ジョブは 50 件を超えると古いものから消える（404 になる） | [`core/docs/job_store.md`](../../core/docs/job_store.md)・[`core/docs/jobs.md`](../../core/docs/jobs.md)・[`core_process_flow.md`](../../core/docs/core_process_flow.md) §3.3 |
 | 3 | `/api/qdrant/collections` は Qdrant が落ちていると空配列を返す（0 件と区別できない）。先に `/api/qdrant/health` を見る | [`qdrant.md`](qdrant.md) §3.1.1 |
 | 4 | 承認待ちのある SSE は `TestClient` で読めない（応答を溜める）。テスト・例は uvicorn＋httpx か、`job_manager.confirm()` を直接呼ぶ | [`support.md`](support.md) §4.1.1 |
 
@@ -388,3 +396,4 @@ PYTHONPATH=. .venv/bin/python -m pytest tests/test_review_api.py tests/test_sse_
 | 1.1 | 2026-10-12 | `backend/docs/` の廃止にあわせ、§4 に `api_contract.md` の契約（全 25 エンドポイントの一覧・モデル選択の契約・3 点セット・SSE のワイヤ形式・ステップ ID・HITL の往復・HTTP ステータス・`schemas.py` ↔ `types.ts` 対応表）と `pitfalls.md` の「直してはいけないもの」のうち API の 3 件を移した |
 | 1.2 | 2026-10-14 | 索引の改名（frontend/docs/README.md → README_frontend.md、README_api.md → README_backend_api.md、README_core.md → README_backend_core.md）に合わせて参照を付け替えた |
 | 1.3 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
+| 1.4 | 2026-12-23 | ジョブが `logs/jobs.sqlite3` に保存されるようになったのに追随した（§5 の制約 2 は「再起動すると消える」のままだった）。§4.2 に承認待ちの種類ごとの待ち方と再起動時の扱い、§4.4 に結果へ増えた項目への参照を足した |

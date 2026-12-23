@@ -1,6 +1,6 @@
 # config.py - GRACE 設定管理 ドキュメント
 
-**Version 1.23** | 最終更新: 2026-12-19
+**Version 1.24** | 最終更新: 2026-12-23
 
 > 📌 **`config.GeminiConfig` の LLM モデル一覧は後方互換である。**
 > `config.py::GeminiConfig` の docstring にあるとおり、`GeminiConfig` は
@@ -827,6 +827,8 @@ LLM（本プロジェクトは Anthropic Claude を使用）の設定。
 | `groundedness_effort` | Effort | `"low"` | 根拠検証（`GroundednessVerifier`。Support / Review 共用）の思考の深さ |
 | `detect_effort` | Effort | `"low"` | Review ③ Detect の思考の深さ |
 | `react_effort` | Effort | `"low"` | ReAct で次の検索を決める呼び出しの思考の深さ（`executor.react_enabled` のとき） |
+| `prompt_addendum` | str | `""` | 回答生成のプロンプトへ足す業務方針。業界プロファイルがリクエストごとに入れる |
+| `prompt_closing` | str | `""` | 【回答の構成ルール】の**後ろ**に置く最後の指示。担当範囲外の断りに使う（前に置くと構成ルールに負けて落ちた） |
 
 > 💡 **effort**（`Effort` = `low` / `medium` / `high` / `xhigh` / `max`）は、思考を無効化できないモデル（既定モデルを含む）でだけ効く。
 > 上げると費用と待ち時間が増える。2026-12-18 に回答生成と根拠検証を `medium` にして 5 問を比べたところ、どちらも 5 / 5 正解で
@@ -888,6 +890,7 @@ Embedding（Gemini）の設定。
 | `coverage_weight` | float | `0.15` | 網羅度（従）の重み |
 | `search_aux_weight` | float | `0.2` | 検索ベース集約値（補助）の重み |
 | `calibration_path` | str | `"config/calibration.json"` | 較正パラメータの保存先 |
+| `clarification_confidence` | float | `0.3` | 最終回答が無く `ask_user` で終わる計画の全体信頼度。0.4 未満なので ESCALATE になる |
 | `groundedness_coverage_strength` | float | `0.3` | **支持率の網羅度減衰**の強さ（0=減衰なし） |
 | `groundedness_coverage_target` | float | `0.8` | 減衰をかけ始める網羅度の目標値 |
 | `groundedness_exclude_absence_claims` | bool | `True` | 「〜は情報源に記載がない」型の主張（答えられない部分を断る文）を、支持率・判定率の母数から外す（`confidence.py::is_absence_claim`） |
@@ -906,6 +909,7 @@ Embedding（Gemini）の設定。
 | `default_timeout` | int | `300` | 介入のデフォルトタイムアウト秒（5分） |
 | `auto_proceed_on_timeout` | bool | `False` | タイムアウト時に自動続行するか |
 | `max_clarification_rounds` | int | `3` | 確認ラウンドの最大数 |
+| `interactive` | bool | `True` | 真なら CONFIRM で一時停止して確認を求める（逐次実行のとき）。ブロッキング実行（`execute_plan`）は CONFIRM では止まらない（ESCALATE は止まる） |
 
 ### 5.7 ReplanConfig
 
@@ -954,7 +958,10 @@ Embedding（Gemini）の設定。
 | `search_limit` | int | `5` | 検索結果の取得件数 |
 | `score_threshold` | float | `0.35` | 検索スコア下限 |
 | `rag_sufficient_score` | float | `0.64` | RAG結果が十分と判断するスコア（未満ならweb_search動的実行・以上は LLM の適合性チェック）。**`executor.reasoning_min_rag_score` 以下にする**（2026-10-04 まで 0.7 で、採用した社内ナレッジがあるのに 0.64〜0.7 で無条件に Web も検索していた。`tests/test_web_search_toggle.py`）。実データでの分布は `scripts/measure_rag_threshold.py` で測る |
+| `restrict_to_collection` | bool | `False` | 真なら 1 つのコレクションだけを検索し、横断しない（計測用） |
 | `search_priority` | list | `["wikipedia_ja", "livedoor", "cc_news", "japanese_text"]` | 検索優先コレクション順 |
+| `allowed_collections` | list | `[]` | 検索してよいコレクション（部分一致。空は制限なし）。業界プロファイルがリクエストごとに入れる。**1 つも一致しなければ検索しない**（2026-12-21〜） |
+| `excluded_collections` | list | `["cc_news", "fineweb", "wikipedia", "livedoor", "japanese_text"]` | 横断検索から常に外すコレクション（部分一致）。汎用コーパスはどんな質問にも 0.5〜0.6 台で当たるため。運用で yml を書き換える値（CLAUDE.md §3.1） |
 
 ### 5.12 WebSearchConfig
 
@@ -964,6 +971,9 @@ Embedding（Gemini）の設定。
 | `num_results` | int | `5` | 取得件数 |
 | `language` | str | `"ja"` | 検索言語 |
 | `timeout` | int | `30` | タイムアウト秒 |
+| `max_retries` | int | `3` | タイムアウト・一時エラーのときに試す回数の合計 |
+| `retry_backoff_seconds` | float | `2.0` | 再試行までの待ち時間の基準（待機 = この値 × 試行回数） |
+| `fallback_backend` | str | `"duckduckgo"` | 主バックエンドが失敗・0 件のとき 1 度だけ試す代わり（`""` で無効） |
 | `google_cse_api_key` | str | `""` | Google CSE APIキー（新規受付停止） |
 | `google_cse_engine_id` | str | `""` | Google CSE エンジンID |
 | `serpapi_api_key` | str | `""` | SerpAPI APIキー |
@@ -1003,6 +1013,7 @@ Embedding（Gemini）の設定。
 | `max_parallel_steps` | int | `4` | 並列実行ステップ数の上限 |
 | `prefetch_final_evaluation` | bool | `True` | 回答生成（reasoning）の直後に、最終評価（自己評価・網羅度）と Groundedness 検証を**バックグラウンドで先行実行**する。`False` で従来どおり順番に実行（問題の切り分け用）。判定は `executor.py::_prefetch_enabled` |
 | `react_enabled` | bool | `False` | 真なら Claude が検索結果を見て次の検索を決める（ReAct。[`executor.md`](./executor.md) §4.1.5）。偽は計画どおり |
+| `reasoning_min_rag_score` | float | `0.64` | 社内検索の結果を根拠に採る下限。Embedding を変えたら測り直す |
 | `react_max_iterations` | int | `8` | ReAct のやり取りの回数と、検索の合計の両方の上限 |
 | `relevance_check_model` | str | `""` | **RAG 適合性チェックのモデルを明示指定**（M-3・A/B や巻き戻し用）。空なら `llm.light_model` → `llm.model` の順にフォールバック |
 
@@ -1091,6 +1102,7 @@ __all__ = [
 | 1.21 | 2026-12-17 | §5.8 `CostConfig` に `per_review_limit_usd` を追加し、`per_query_limit_usd` が実際に効くようになったこと・残りの 3 項目は未使用であることを書いた |
 | 1.22 | 2026-12-18 | `LLMConfig` に用途別の effort（`reasoning_effort` / `groundedness_effort` / `detect_effort`）と `llm_effort()` を追加 |
 | 1.23 | 2026-12-19 | `executor.react_enabled` の既定を偽にし、`llm.react_effort` を追加、`executor.react_complexity_threshold` を削除したのに追随（§5.15 に抜けていた ReAct の 2 項目も足した） |
+| 1.24 | 2026-12-23 | 設定の表に抜けていた 11 項目を足した（`prompt_addendum`・`prompt_closing`・`clarification_confidence`・`interactive`・`restrict_to_collection`・`allowed_collections`・`excluded_collections`・`max_retries`・`retry_backoff_seconds`・`fallback_backend`・`reasoning_min_rag_score`） |
 
 ---
 

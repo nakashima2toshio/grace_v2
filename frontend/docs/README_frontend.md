@@ -1,6 +1,6 @@
 # README_frontend.md - frontend/ 責務・構成・モジュール構造
 
-**Version 3.15** | 最終更新: 2026-12-23
+**Version 3.16** | 最終更新: 2026-12-23
 
 `frontend/`（Vite + React 18 + TypeScript）の**入口文書**である。
 前半（§1〜§7）で frontend の責務・構成・モジュール構造・データの流れを説明し、
@@ -564,8 +564,8 @@ result の型が違うため**無理にジェネリック化しない**方針で
 |---|---|---:|---|:--:|
 | `QueryForm.md` | `components/QueryForm.tsx` | 272 | 1.10 | ★★★ |
 | `ReviewForm.md` | `components/ReviewForm.tsx` | 264 | 1.11 | ★★ |
-| `ConfirmModal.md` | `components/ConfirmModal.tsx` — HITL アクション承認 | 142 | 1.3 | ★★ |
-| `QuestionSelectModal.md` | `components/QuestionSelectModal.tsx` — 0-(A) 主質問の選択 | 76 | 1.3 | ★★ |
+| `ConfirmModal.md` | `components/ConfirmModal.tsx` — HITL アクション承認 | 142 | 1.4 | ★★ |
+| `QuestionSelectModal.md` | `components/QuestionSelectModal.tsx` — 0-(A) 主質問の選択 | 76 | 1.4 | ★★ |
 
 ### 8.3 表示コンポーネント
 
@@ -575,8 +575,8 @@ result の型が違うため**無理にジェネリック化しない**方針で
 | `FindingList.md` | `components/FindingList.tsx` | 141 | 1.4 | ★★ |
 | `Markdown.md` | `components/Markdown.tsx`（`markdown/parseMarkdown.ts`） | 114 | 1.3 | ★★ |
 | `Timeline.md` | `components/Timeline.tsx` | 77 | 1.2 | ★★ |
-| `StepTimeline.md` | `components/StepTimeline.tsx` | 45 | 1.2 | ★★ |
-| `ReviewTimeline.md` | `components/ReviewTimeline.tsx` | 64 | 1.2 | ★ |
+| `StepTimeline.md` | `components/StepTimeline.tsx` | 45 | 1.3 | ★★ |
+| `ReviewTimeline.md` | `components/ReviewTimeline.tsx` | 64 | 1.3 | ★ |
 | `DocumentView.md` | `components/DocumentView.tsx` | 62 | 1.5 | ★ |
 | `JobClock.md` | `components/JobClock.tsx` — 開始行 / 完了行 | 47 | 1.1 | ★ |
 | `MetaErrorBanner.md` | `components/MetaErrorBanner.tsx` — メタ取得失敗の表示 | 24 | 1.1 | ★ |
@@ -585,8 +585,8 @@ result の型が違うため**無理にジェネリック化しない**方針で
 
 | 文書 | 内容 | 版 | 備考 |
 |---|---|---|---|
-| `README.md` | 本書（責務・構成・モジュール構造・棚卸し） | 3.5 | — |
-| `review_ui.md` | GRACE-Review 画面全体の設計を俯瞰する**横断文書** | 1.9 | 対応する `.tsx` は無い。個別仕様は各 `<Component>.md` が正 |
+| `README_frontend.md` | 本書（責務・構成・モジュール構造・棚卸し） | 冒頭の Version | — |
+| `review_ui.md` | GRACE-Review 画面全体の設計を俯瞰する**横断文書** | 1.11 | 対応する `.tsx` は無い。個別仕様は各 `<Component>.md` が正 |
 
 ### 8.5 純ロジック（`state/` ・ `api/` ・ `markdown/`）
 
@@ -596,7 +596,7 @@ result の型が違うため**無理にジェネリック化しない**方針で
 
 | 文書 | 対象 | 版 |
 |---|---|---|
-| [`state/*.md`](state/)（25 本） | `src/state/*.ts`（§10 の全モジュール） | 1.0 |
+| [`state/*.md`](state/)（25 本） | `src/state/*.ts`（§10 の全モジュール） | 1.0〜1.2（各文書の冒頭） |
 | [`api/client.md`](api/client.md) | `src/api/client.ts` — backend との通信の全関数・SSE の張り直し | 1.2 |
 | [`markdown/parseMarkdown.md`](markdown/parseMarkdown.md) | `src/markdown/parseMarkdown.ts` — 回答本文の Markdown パーサ（描画は `Markdown.md`） | 1.0 |
 
@@ -810,3 +810,4 @@ rm docs/state/_ex.ts
 | 3.13 | 2026-12-21 | ジョブの保存にあわせ、`activeJobs` の置き場所が `sessionStorage` になったこと（§7.4）、GRACE-Support / GRACE-Review もつなぎ直すこと、`fetchJobStatus` を足したこと、行数・Ver・テスト件数（354 件）を追随させた |
 | 3.14 | 2026-12-22 | 承認・拒否の直後のつなぎ直し（`StreamSubscription.refresh()`）にあわせ、`api/client.ts` と 4 つのパネルの行数・Ver、テスト件数（357 件）を追随させた |
 | 3.15 | 2026-12-23 | 再読み込みのあとに開いていたタブと入力欄が戻るようにしたのにあわせ、§7.4 のブラウザストレージを表にし、`tabMemory.ts`・`browserStorage.ts` を追加（state 23 → 25）。行数・Ver・テスト件数（368 件）を追随させた |
+| 3.16 | 2026-12-23 | §8 の索引の版を各文書の実際の版へそろえた（`ConfirmModal`・`QuestionSelectModal`・`StepTimeline`・`ReviewTimeline`・`review_ui`・`state/*.md`）。本書の行のファイル名を `README_frontend.md` に直した |

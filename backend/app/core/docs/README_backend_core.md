@@ -1,6 +1,6 @@
 # README_backend_core.md - backend/app/core/ ディレクトリ概要
 
-**Version 1.13** | 最終更新: 2026-12-23
+**Version 1.14** | 最終更新: 2026-12-23
 
 `backend/app/core/` の入口となる文書。2 つのエージェント（GRACE-Support / GRACE-Review）のパイプライン本体と、
 データ準備を含む 3 系統が共有するジョブ基盤を置く。各モジュールの引数・戻り値は各モジュールの文書（IPO）に置き、ここには書かない。
@@ -148,12 +148,12 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | `review_gates.py`（560 行） | [`review_gates.md`](review_gates.md) | E | 937 | 1.9 | Review の判定（二段判定・指摘ゲート・救済・重大度） |
 | `rulesets.py`（712 行） | [`rulesets.md`](rulesets.md) | E | 880 | 1.9 | ルールセット（EC 広告 23 ルール） |
 | `review_facts.py`（150 行） | [`review_facts.md`](review_facts.md) | E | 421 | 1.0 | 文字列だけで決まる事実（送料・返品条件） |
-| `jobs.py`（555 行） | [`jobs.md`](jobs.md) | E | 830 | 1.12 | ジョブの管理・runner の登録・SSE の keepalive と終端・保存と再開の配線 |
+| `jobs.py`（555 行） | [`jobs.md`](jobs.md) | E | 839 | 1.13 | ジョブの管理・runner の登録・SSE の keepalive と終端・保存と再開の配線 |
 | `job_store.py`（369 行） | [`job_store.md`](job_store.md) | E | 741 | 1.4 | ジョブと承認待ちの保存（SQLite）・再起動の後始末・⑥ の承認からの再開（2026-12-21 新設） |
-| `intervention_bridge.py`（139 行） | [`intervention_bridge.md`](intervention_bridge.md) | E | 507 | 1.6 | HITL の承認待ち（同期 ⇔ 非同期） |
+| `intervention_bridge.py`（139 行） | [`intervention_bridge.md`](intervention_bridge.md) | E | 520 | 1.7 | HITL の承認待ち（同期 ⇔ 非同期） |
 | `job_logs.py`（193 行） | [`job_logs.md`](job_logs.md) | E | 390 | 1.6 | `logging` → 進捗イベント |
 | `data_jobs.py`（781 行） | [`data_jobs.md`](data_jobs.md) | E | 568 | 1.16 | データ準備の 4 種の runner |
-| —（ディレクトリ全体） | [`core_process_flow.md`](core_process_flow.md) | A | 612 | 1.12 | Support / Review の 1 周・設計判断とジョブ基盤の流れ（2026-10-12 新設。旧 `backend/docs/support_flow.md` / `review_flow.md` / `job_runtime.md`） |
+| —（ディレクトリ全体） | [`core_process_flow.md`](core_process_flow.md) | A | 615 | 1.13 | Support / Review の 1 周・設計判断とジョブ基盤の流れ（2026-10-12 新設。旧 `backend/docs/support_flow.md` / `review_flow.md` / `job_runtime.md`） |
 
 > 行数は文書の行数（実測）。`__init__.py` は空（§3）。1 周の処理フローは [`core_process_flow.md`](core_process_flow.md)（本書 §4 に案内）。
 
@@ -323,3 +323,4 @@ PYTHONPATH=. .venv/bin/python -m pytest tests/test_support_agent_core.py tests/t
 | 1.11 | 2026-12-21 | `job_store.py`（ジョブと承認待ちの保存・再開。2026-12-21）を索引・責務・構成図・制約・テスト件数に足し、`jobs.py`・`support_agent.py`・`core_process_flow.md` の行数と版を更新した |
 | 1.12 | 2026-12-22 | `job_store.md`（1.3）・`jobs.py` の行数を更新した |
 | 1.13 | 2026-12-23 | `job_store.md`（1.4）の行数・Ver を更新した |
+| 1.14 | 2026-12-23 | `jobs.md` v1.13・`intervention_bridge.md` v1.7・`core_process_flow.md` v1.13 に追随（行数・Ver） |

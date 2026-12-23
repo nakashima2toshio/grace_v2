@@ -1,6 +1,6 @@
 # GRACE（grace_v2）- 業界特化・自律型エージェント基盤 ドキュメント
 
-**Version 4.24** | 最終更新: 2026-12-21
+**Version 4.25** | 最終更新: 2026-12-23
 
 > 日本語 RAG に、根拠検証（groundedness）・Web 裏取り・HITL（Human-In-The-Loop）承認を組み合わせた、
 > 業界特化の自律型エージェント。`./run_dev.sh` で起動し、ブラウザ（http://localhost:5173）の 4 タブから使う。
@@ -98,6 +98,8 @@ Claude Code から使う MCP サーバーは [`mcp_server/docs/README_mcp_server
 - 副作用のあるアクション（起票・返信）を、人間の承認（HITL CONFIRM）を得るまで実行しない
 - RAG の元データを、チャンク化 → Q/A 生成 → Qdrant 登録の 3 工程で用意し、コレクションを管理する（データ管理）
 - 画面からの実行をジョブとして受け付け、各ステップの進捗を SSE で画面へ配信する
+- 外部の文章に混ざった AI への命令を見つけて知らせる（Web の記事は使わない・登録した文書なら有人へ回す）
+- 1 リクエストの LLM の使用量を数え、費用の上限に達したら止める
 
 ### 各責務対応のモジュール
 
@@ -109,7 +111,9 @@ Claude Code から使う MCP サーバーは [`mcp_server/docs/README_mcp_server
 | 4 | 根拠検証と確定・要確認・有人対応の振り分け | `grace/confidence.py` | `GroundednessVerifier`（両エージェント共用）。判定は `backend/app/core/gates.py` / `backend/app/core/review_gates.py` |
 | 5 | アクションの HITL 承認 | `support_actions.py` | `ActionBackend`（両エージェント共用）。承認待ちは `grace/intervention.py` ⇄ `backend/app/core/intervention_bridge.py` ⇄ 画面の `ConfirmModal` |
 | 6 | RAG データの準備とコレクション管理 | `backend/app/core/data_jobs.py` | 工程ごとのランナーが `chunking/` / `qa_generation/` / `qa_qdrant/` / `services/` を呼ぶ（CLI と同じ関数） |
-| 7 | ジョブの受付と SSE 配信 | `backend/app/core/jobs.py` | `JobManager`。ルーターは `backend/app/api/`、画面側の購読は `frontend/src/api/client.ts::subscribeStream` |
+| 7 | ジョブの受付と SSE 配信 | `backend/app/core/jobs.py` | `JobManager`。ルーターは `backend/app/api/`、画面側の購読は `frontend/src/api/client.ts::subscribeStream`。ジョブの記録・進捗・結果は `backend/app/core/job_store.py` が `logs/jobs.sqlite3` に保存する |
+| 8 | AI への命令の検知 | `grace/untrusted.py` | `scan_injection` / `split_injected`（LLM は使わない）。警告は結果の `security_notes` |
+| 9 | 使用量の計測と費用の上限 | `grace/usage.py` | `UsageTracker`。上限は `config.cost`（[7.5](#75-llm-代の上限)）。結果の `usage` に入る |
 
 ### アーキテクチャ構成図
 
@@ -242,7 +246,7 @@ style EXTERNAL fill:#1a1a1a,stroke:#fff,color:#fff
 | 1 | 0-(A) 質問の整理（話題・観点） | `analyze` | 軽量 LLM が 1 話題・1 観点に整理（社内検索の文と Web 検索の語を作る） |
 | 2 | 0-(B) 業界プロファイル適用 | `profile` | **スキップ**（基本版はプロファイルなし） |
 | 3 | ① Plan（planner） | `plan` | 実行計画を生成 |
-| 4 | ② Execute（内部RAG → reasoning） | `execute` | 全コレクションを検索し、回答を生成 |
+| 4 | ② Execute（内部RAG → reasoning） | `execute` | 全コレクションを検索し、近い順に混ぜた上位 5 件から回答を生成 |
 | 5 | ③ Groundedness（根拠検証） | `confidence` | 支持率 1.00 |
 | 6 | ④ 回答ゲート＋強制エスカレ＋救済 | `gate` | 判定: answer |
 | 7 | ⑤ Web フォールバック | `web` | スキップ: 内部回答で確定 |
@@ -252,6 +256,8 @@ style EXTERNAL fill:#1a1a1a,stroke:#fff,color:#fff
 - **0-(A)** は毎回、軽量 LLM で問い合わせを**話題 → 観点**に整理する（`backend/app/core/question_refiner.py`）。指示語（「その件」）を解決した回答用の質問文と、観点ごとの社内検索の文・Web 検索の語を作り、① は観点ごとに社内検索する計画を作る。話題が 2 つ以上あれば、先に答える話題を選ぶモーダル（`QuestionSelectModal`）を出す。
   回答用の質問文は LLM が書き直したものなので、④ の強制エスカレ語と ⑥ のアクション語は**利用者が書いた原文**で照合する
   （言い換えで語が消えても効く。例:「落ちています」が「利用できない」に書き直されても強制エスカレになる）
+- **②** の回答に足し算の式や合計金額があり、計算が食い違っていれば、1 回だけ書き直させる
+  （`grace/tools.py::find_amount_conflicts`。確かめるのに LLM は使わない。直らなければ元の回答のまま ③ へ進む）
 - **④** は支持率 ≥ notify かつ出典 1 件以上で answer、confirm 以上なら注意つきの answer、
   それ未満・未検証・出典 0 件なら escalate（有人対応）にする。支持率が notify 以上でも、③ で**矛盾と判定された主張が 1 件でもあれば**
   注意つきの answer にする（支持率は supported ÷ 判定可能な主張なので、矛盾が 1 件混じっても 0.9 を超えうるため。escalate へは倒さない）。
@@ -259,6 +265,9 @@ style EXTERNAL fill:#1a1a1a,stroke:#fff,color:#fff
 - **⑤** は内部回答で確定しなかったときだけ Web を検索する。画面の「Web フォールバック」を OFF にすると、
   ⑤ だけでなく ② の中の Web 検索も止まる（内部 RAG のみ）
 - **④'** は「情報がありません」のような実質のない回答を検知し（定型句の候補 → 軽量 LLM の二段判定）、escalate に倒す
+- ④' のあと、⑥ の前に 2 つを確かめる。LLM 代が上限に達していれば有人へ回し（[7.5](#75-llm-代の上限)）、
+  登録した文書に **AI への命令のような文**があれば警告を出して有人へ回す（Web の記事にあれば、その記事を検索の時点で除いて警告だけ出す。
+  [`untrusted.md`](grace/docs/untrusted.md)）
 
 ### 2.3 回答
 
@@ -324,7 +333,8 @@ groundedness（支持率）   1.00（判定可能 3 主張）
 | `ec` EC | `ec_policy_anthropic` / `ec_faq_anthropic` | 決済・返金・破損・クレーム | ✅ | 既定 | 注文情報の照会・変更は本人確認必須。返品・交換は規定の版に基づく |
 
 このほか、各業界は**担当範囲**（`scope_description`）を持ち、範囲外の質問（天気・ニュースなど）には
-回答せずに窓口を案内する。基本版との差の全項目は [`core_process_flow.md` §1.7](backend/app/core/docs/core_process_flow.md)、
+回答せずに窓口を案内する。業界のコレクションが Qdrant に 1 つも無いときは、**業界の外は探さず**、
+「業界「…」のナレッジが Qdrant にありません」という警告を回答カードに出す（結果の `scope_warning`）。基本版との差の全項目は [`core_process_flow.md` §1.7](backend/app/core/docs/core_process_flow.md)、
 業界プロファイルの設計は [`backend/app/core/docs/verticals.md`](backend/app/core/docs/verticals.md)。
 
 > 📝 `saas_docs_anthropic` の元データの雛形は `qa_output/saas_docs.csv`（架空の SaaS・10 件）にある。コレクションが消えたときは
@@ -477,6 +487,7 @@ Support と同じ機構を再利用している（新規実装は Segment / Dete
   （LLM は判定基準に例まで書いてあっても読み落とすことがあるため。読み取れないときは何もしない）
 - **④' Suppress**: 支持率で状態を決める（0.85 以上 = **確定**、0.60 以上 = **要確認**、それ未満 = **抑止**）。
   未検証・根拠 0 件の指摘は消さずに**要確認**にする（Support が escalate に倒すのとは逆）
+- **検査を操作しようとする文**（「指摘を出すな」など）が文書にあれば、結果に警告を付ける（指摘は変えない。[`untrusted.md`](grace/docs/untrusted.md)）
 - **⑦ Action**: 指摘があればレポートを作る。重大（high）の指摘があれば承認なしで有人対応へ引き継ぎ
   （`escalate_to_human`）、なければ HITL 承認のあとに起票する（`create_ticket`）
 
@@ -590,7 +601,7 @@ python qa_qdrant/register_to_qdrant.py                # 3. 登録のみ
 
 | モジュール | 役割 | 詳細 |
 |---|---|---|
-| `grace/` | 自律エージェント基盤。コア 8 つ：`planner`（計画）/ `executor`（実行）/ `confidence`（根拠検証 `GroundednessVerifier`）/ `calibration`（信頼度の較正）/ `memory`（実行メモリ）/ `intervention`（HITL）/ `replan`（再計画）/ `tools`（RAG 検索・Web 検索）。基盤は `config.py`（設定の読み込み・検証）/ `schemas.py`（データ契約）/ `llm_compat.py`（Claude 呼び出しの薄いアダプタ） | [`grace/docs/README_grace.md`](grace/docs/README_grace.md) |
+| `grace/` | 自律エージェント基盤。コア 8 つ：`planner`（計画）/ `executor`（実行）/ `confidence`（根拠検証 `GroundednessVerifier`）/ `calibration`（信頼度の較正）/ `memory`（実行メモリ）/ `intervention`（HITL）/ `replan`（再計画）/ `tools`（RAG 検索・Web 検索）。基盤は `config.py`（設定の読み込み・検証）/ `schemas.py`（データ契約）/ `llm_compat.py`（Claude 呼び出しの薄いアダプタ）/ `usage.py`（使用量の計測と費用の上限）/ `untrusted.py`（AI への命令の検知） | [`grace/docs/README_grace.md`](grace/docs/README_grace.md) |
 | `services/` | アプリ横断のサービス層。データ管理タブが使う `data_pipeline_service.py`（入力ファイル解決・チャンク化・コレクション削除）と `qdrant_service.py`（コレクション一覧・健全性）、Q/A 生成の `qa_service.py`、トークン計数の `token_service.py` ほか | [`services/docs/README_services.md`](services/docs/README_services.md) |
 | `config.py` | アプリ全体の定数。`ModelConfig`（既定モデル・選択肢・単価・上限・Embedding の定義）/ `GeminiConfig`（Embedding 用途）/ `QdrantConfig` | [`README_backend_app.md` §4.3](backend/app/docs/README_backend_app.md) |
 
@@ -606,7 +617,7 @@ python qa_qdrant/register_to_qdrant.py                # 3. 登録のみ
 | モジュール | 役割 | 詳細 |
 |---|---|---|
 | `backend/app/api/` | FastAPI のルーター。`support.py`（`/api/support/*`）/ `review.py`（`/api/review/*`）/ `data.py`・`qdrant.py`（データ管理）/ `meta.py`（`/api/models`・`/api/model`・`/api/verticals`・`/api/rulesets`・`/api/health`） | [`README_backend_api.md` §4](backend/app/api/docs/README_backend_api.md) |
-| `backend/app/core/` | パイプライン本体。`support_agent.py` / `question_refiner.py`（0-(A) 質問の整理）/ `gates.py` / `verticals.py`（Support）、`review_agent.py` / `review_gates.py` / `review_facts.py`（文字列だけで決まる事実の判定）/ `rulesets.py`（Review）、`data_jobs.py`（データ管理）、`jobs.py`（ジョブと SSE）/ `job_logs.py`（ログの取り込み）/ `intervention_bridge.py`（HITL の橋渡し） | [`README_backend_core.md`](backend/app/core/docs/README_backend_core.md) |
+| `backend/app/core/` | パイプライン本体。`support_agent.py` / `question_refiner.py`（0-(A) 質問の整理）/ `gates.py` / `verticals.py`（Support）、`review_agent.py` / `review_gates.py` / `review_facts.py`（文字列だけで決まる事実の判定）/ `rulesets.py`（Review）、`data_jobs.py`（データ管理）、`jobs.py`（ジョブと SSE）/ `job_store.py`（ジョブと承認待ちの保存・再開）/ `job_logs.py`（ログの取り込み）/ `intervention_bridge.py`（HITL の橋渡し） | [`README_backend_core.md`](backend/app/core/docs/README_backend_core.md) |
 | `backend/app/schemas.py` | API のリクエスト・レスポンスの型（Pydantic）。`frontend/src/types.ts` と対で保つ | [`backend/app/docs/schemas.md`](backend/app/docs/schemas.md) |
 | `frontend/src/components/` | 画面部品。`App.tsx`（ヘッダー・タブ）/ `SupportPanel`・`QueryForm`・`StepTimeline`・`AnswerCard` / `ReviewPanel`・`ReviewForm`・`DocumentView`・`FindingList` / `DataPanel`・`DataJobPanel`・`CollectionPanel` / `ConfirmModal`・`QuestionSelectModal` ほか | [`frontend/docs/README_frontend.md`](frontend/docs/README_frontend.md) |
 | `frontend/src/state/` | 判断ロジックの純関数（送信ペイロード・送信キー・タブ移動・入力退避・モデル選択・SSE の監視）と 3 つの reducer。コンポーネントは入力の保持と描画だけを持つ | [`frontend/docs/README_frontend.md`](frontend/docs/README_frontend.md) |
@@ -727,7 +738,7 @@ cd frontend && npm install && cd ..
 ```
 
 > 📝 テストだけを流すなら軽い環境で足りる（`requirements-test.txt`。[`CLAUDE.md`](CLAUDE.md) §2）。
-> コレクションが未登録でもアプリは起動する（業界プロファイルの検索スコープは未登録のコレクションを無視し、警告ログを出す）。
+> コレクションが未登録でもアプリは起動する（業界のコレクションのうち、登録済みのものだけを検索する。1 つも無ければ業界の外は探さず、画面に警告を出す）。
 > 実行メモリや計画が名指ししたコレクションも、Qdrant に無い・次元が違う・空なら検索せずに外し、警告ログを出して残りの候補で検索する
 > （以前は消したコレクションを実行メモリが推し続け、毎回 `RAGツールエラー` になっていた。`grace/tools.py::RAGSearchTool`）。
 
@@ -777,6 +788,29 @@ uvicorn backend.app.main:app --reload --port 8000
 - **既定モデル名の定義は `config.py::ModelConfig`（`DEFAULT_MODEL` / `LIGHT_MODEL` / `CHUNKING_MODEL`）の 1 か所だけ**である。変えるときはここだけを書き換え、
   `config/grace_config.yml` にモデル名を書かない（[`CLAUDE.md`](CLAUDE.md) §3.1、[`README_backend_app.md` §4.3](backend/app/docs/README_backend_app.md)）
 
+### 7.5 LLM 代の上限
+
+1 リクエストごとに LLM の呼び出し回数・トークン・費用を数え、結果の `usage` と実行ログの `[usage]` 行に出す。上限に達すると、次の呼び出しを送らずに止める。
+
+| エージェント | 設定（`config/grace_config.yml` の `cost`） | 既定 | 達したとき |
+|---|---|---:|---|
+| 基本版 / GRACE-Support | `per_query_limit_usd` | $0.50 | 有人へ回す |
+| GRACE-Review | `per_review_limit_usd` | $3.00 | 残りを判定せずに打ち切り、そこまでの指摘を返す（`truncated`） |
+
+0 にすると上限なし。1 日・1 時間の上限（`daily_limit_usd` / `hourly_limit_usd`）は設定項目があるだけで、まだ効かない。詳細は [`grace/docs/usage.md`](grace/docs/usage.md)。
+
+### 7.6 Claude Code から使う（MCP サーバー）
+
+`mcp_server/server.py` は、Claude Code などの MCP クライアントから本アプリを呼ぶ入口である。**読むだけで、起票・返信などのアクションは実行しない。**
+
+| ツール | できること | LLM 代 |
+|---|---|---|
+| `search_knowledge` | 業界のナレッジを検索する | かからない（Embedding だけ） |
+| `ask_support` | 問い合わせに回答する（GRACE-Support と同じパイプライン） | かかる |
+| `review_ad` | 広告文を検査する（GRACE-Review と同じパイプライン） | かかる |
+
+専用の環境（`.venv-mcp`・`requirements-mcp.txt`）で動く。準備と使い方は [`mcp_server/docs/server.md`](mcp_server/docs/server.md) §3。
+
 ---
 
 ## 8. 全タブ共通の仕組み
@@ -800,9 +834,18 @@ uvicorn backend.app.main:app --reload --port 8000
 
 0-(A) で範囲内の話題が 2 つ以上あるときは、承認の代わりに先に答える話題を選ぶモーダル（`QuestionSelectModal`）が出る。
 
-### 8.2 タブを離れても入力を保持する
+### 8.2 タブを離れても、ページを再読み込みしても続きから見える
 
-タブ切替は画面部品を作り直すが、入力（問い合わせ・文書・トグル）は `frontend/src/state/formMemory.ts` が退避・復元する。
+タブ切替と再読み込みは画面部品を作り直すが、次のものは元に戻る。覚えておく場所はブラウザの `sessionStorage`（ブラウザのタブを閉じると消える）。
+
+| 戻るもの | 担当 | 戻らないもの |
+|---|---|---|
+| 開いていたタブ | `frontend/src/state/tabMemory.ts` | — |
+| 入力（問い合わせ・文書・トグル） | `frontend/src/state/formMemory.ts` | 注文番号・メール（個人情報なので再読み込みでは空に戻る。タブ切替では残る）、データ管理の入力欄 |
+| 実行中・完了したジョブの進捗と結果、承認モーダル | `frontend/src/state/activeJobs.ts` | 新しい順に 50 件を超えた古いジョブ |
+
+ヘッダーで選んだモデルは、再読み込みすると既定に戻る。ジョブは backend 側でも `logs/jobs.sqlite3` に保存するので、**終わった結果は backend を再起動しても見られる**。
+再起動の時点で実行中だったジョブは「中断」になる。続きから動くのは GRACE-Support ⑥ の承認待ちだけである（期限の 300 秒以内。[`job_store.md`](backend/app/core/docs/job_store.md) §3）。
 
 | 入力してからタブを離れる | 戻ってきても残っている |
 |---|---|
@@ -835,6 +878,18 @@ cd frontend && npm run lint && npm test && npm run build # frontend
 | E2E（実 LLM・実 Embedding・実データ・課金あり） | `tests/e2e/` | `GRACE_E2E=1` のときだけ |
 
 詳細は [`docs/testing.md`](docs/testing.md)。
+
+テストは「壊れていないか」を見る。**回答や指摘の良し悪し**は評価スクリプトで数字にし、プロンプト・モデル・しきい値・検索を変えたら前後で流して比べる。
+
+| 評価 | スクリプト | 課金 | 詳細 |
+|---|---|---|---|
+| GRACE-Support の回答 | `scripts/eval_support.py` | あり | [`eval_support.md`](scripts/docs/eval_support.md) |
+| GRACE-Review の指摘 | `scripts/eval_review.py` | あり（全 22 本で約 $0.4） | [`eval_review.md`](scripts/docs/eval_review.md) |
+| 攻撃文にだまされないか | `scripts/eval_injection.py` | あり（全 16 件で約 $0.35） | [`eval_injection.md`](scripts/docs/eval_injection.md) |
+| ④' 情報なし判定だけ | `scripts/eval_no_info_judge.py` | あり（数セント） | [`eval_no_info_judge.md`](scripts/docs/eval_no_info_judge.md) |
+| 検索だけ（正しい出典が何位か） | `scripts/eval_retrieval.py` | Embedding だけ（$0.001 未満） | [`eval_retrieval.md`](scripts/docs/eval_retrieval.md) |
+
+どれも `--check` を付けると問題ファイルの検査だけを行う（課金なし）。
 
 ---
 
@@ -875,6 +930,7 @@ cd frontend && npm run lint && npm test && npm run build # frontend
 | [`grace/docs/README_grace.md`](grace/docs/README_grace.md) | grace の概要・設計の考え方・モジュール索引・使い方（Support / Review が使うモジュールの対応表は `grace_process_flow.md` §2.3） |
 | [`frontend/docs/README_frontend.md`](frontend/docs/README_frontend.md) | 画面部品の索引（各コンポーネントの props・状態・SSE） |
 | [`chunking/docs/README_chunking.md`](chunking/docs/README_chunking.md) ・ [`qa_generation/docs/README_qa_generation.md`](qa_generation/docs/README_qa_generation.md) ・ [`qa_qdrant/docs/README_qa_qdrant.md`](qa_qdrant/docs/README_qa_qdrant.md) ・ [`services/docs/README_services.md`](services/docs/README_services.md) | データ準備とサービス層の各モジュール（IPO） |
+| [`scripts/docs/README_scripts.md`](scripts/docs/README_scripts.md) ・ [`mcp_server/docs/README_mcp_server.md`](mcp_server/docs/README_mcp_server.md) | 評価・計測ツールと、MCP サーバー |
 | [`CLAUDE.md`](CLAUDE.md) | 開発の指針（プロバイダ方針・モデル名の解決経路・CI・姉妹リポジトリとの関係） |
 
 姉妹リポジトリ `grace_v2_local` は同じ構造で、LLM をローカルの Ollama に置き換えた版である（Embedding と Qdrant は共用）。
@@ -911,3 +967,4 @@ cd frontend && npm run lint && npm test && npm run build # frontend
 | 4.22 | 2026-12-16 | §4 の業界プロファイル表の `saas` の方針を、領域名つきの文面に直したのに追随 |
 | 4.23 | 2026-12-19 | §6.5 の Tool use・ReAct・effort の説明を、実装に合わせて直した |
 | 4.24 | 2026-12-21 | トラブルシュートの「終わったジョブの結果が消える」を、ジョブの保存（`logs/jobs.sqlite3`）に合わせて直し、再起動で「中断」になる行を足した |
+| 4.25 | 2026-12-23 | 2026-12-16 以降の改修を反映した。§7.5（LLM 代の上限）・§7.6（MCP サーバー）を新設し、§8.2 を再読み込み・再起動のあとに戻るものの表に、§9 に評価スクリプト 5 本の表を足した。概要の責務に AI への命令の検知と使用量の計測、§2.2 に金額の書き直し・横断検索・有人へ回す 2 つの確認、§3.1・§7.1 に業界のナレッジが無いときの動き（業界の外は探さない）、§4.2 に操作しようとする文の警告、§6 に `job_store.py`・`usage.py`・`untrusted.py` を足した |

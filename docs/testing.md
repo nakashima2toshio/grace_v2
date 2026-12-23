@@ -1,6 +1,6 @@
 # backend テストの地図 ドキュメント
 
-**Version 2.36** | 最終更新: 2026-12-22
+**Version 2.37** | 最終更新: 2026-12-23
 
 ---
 
@@ -81,8 +81,8 @@ uv run --no-sync pytest tests -q -rs
 > ⚠️ **`tests` が import するパッケージを足したら `requirements-test.txt` に追記する。**
 > CI はこのファイルを読むので、YAML 側を直す必要は無い。
 
-**実測（2026-09-16）**: `978 passed, 1 skipped, 3 warnings in 9.51s`。
-スキップ 1 件は `test_config_file_and_memory.py`（`logs/` が無い環境では対象外）。
+**実測（2026-12-23・Mac・Qdrant / Redis に接続しない状態）**: `1898 passed, 34 skipped in 24.13s`。
+スキップの内訳は、結合テスト 26 件（§1.1）・E2E 7 件（§1.2）・`test_mcp_server.py` 1 件。
 
 ### 1.1 結合テスト（実 Qdrant / Redis）
 
@@ -478,3 +478,4 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | 2.34 | 2026-12-21 | §2.2 に `test_retrieval_scope.py`（14 件）を追加。`test_mcp_server.py` は 37 件になった |
 | 2.35 | 2026-12-21 | `test_job_store.py`（ジョブと承認待ちの保存・再開・18 件）を §2.3 に足した |
 | 2.36 | 2026-12-22 | §2 に `test_answer_amount_conflicts.py`（24 件）を追加。`test_eval_support.py` は 66 件になった |
+| 2.37 | 2026-12-23 | §1 の全体の実測を 2026-12-23 の値（1898 passed, 34 skipped）に更新し、スキップの内訳を書いた（2026-09-16 の 978 passed のままだった） |

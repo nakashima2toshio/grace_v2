@@ -1,6 +1,6 @@
-# core/jobs.py - ジョブ管理（インメモリ）ドキュメント
+# core/jobs.py - ジョブ管理 ドキュメント
 
-**Version 1.12** | 最終更新: 2026-12-21
+**Version 1.13** | 最終更新: 2026-12-23
 
 > **本書の位置づけ**: `backend/app/core/jobs.py`（ジョブ管理・runner 注入・イベント蓄積）の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -32,7 +32,7 @@
 
 ## 概要
 
-`backend/app/core/jobs.py` は、GRACE の**エージェント実行のジョブ管理（インメモリ）**を
+`backend/app/core/jobs.py` は、GRACE の**エージェント実行のジョブ管理**を
 担うモジュール。1 リクエスト = 1 ジョブとし、ジョブはワーカースレッドで**実行関数（runner）**を
 呼び、進捗イベントを蓄積する。SSE 購読者はイベント列を先頭から追いかけるため、再接続・
 途中購読でも全イベントをリプレイできる。
@@ -243,7 +243,8 @@ style MANAGER fill:#1a1a1a,stroke:#fff,color:#fff
 | メソッド | 概要 |
 |---------|------|
 | `emit(event)` | 進捗イベントを蓄積し購読者を起こす |
-| `finish(status, result)` | 状態と結果を確定 |
+| `finish(status, result)` | 状態と結果を確定（保存を先に、メモリをあとに書く） |
+| `from_stored(stored, store)`（classmethod） | 保存から読み出した 1 件を `Job` に組み立てる（runner は無い） |
 | `done`（property） | running でなければ True |
 | `stream_events(poll_timeout)` | イベントを先頭から返すブロッキングイテレータ |
 
@@ -257,7 +258,11 @@ style MANAGER fill:#1a1a1a,stroke:#fff,color:#fff
 | `confirm(job_id, intervention_id, approve, selected_option)` | HITL 応答を注入。bridge に無ければ ⑥ の承認待ちを取り出して再開 |
 | `recover()` | 起動時の後始末（`RecoverSummary` を返す） |
 | `_run(job)` | ワーカー本体（runner 実行。`DeferredAction` なら `_park`） |
-| `_park(job, payload)` / `_take_parked()` / `_resume()` / `_arm_timer()` / `_expire()` | ⑥ の承認待ち（[`job_store.md`](job_store.md) §4.5） |
+| `_park(job, payload)` | ⑥ の承認待ち（`_Parked`：承認 ID・期限・再開に要る情報）を置いて保存し、`intervention`(waiting) を出す |
+| `_arm_timer()` / `_expire()` | 期限の見張りを付ける / 期限が来たらタイムアウトとして閉じる |
+| `_take_parked()` | 承認待ちを取り出して消す。取り出せた 1 回だけが実行できる |
+| `_start_resume()` / `_resume()` | 新しいスレッドで ⑥ だけを閉じ、ジョブを終える（AI は呼ばない。[`job_store.md`](job_store.md) §4.5） |
+| `_restore_parked()` | 起動時に、保存していた承認待ちをメモリへ戻す |
 | `_gc_finished_locked()` | 完了ジョブの GC |
 
 #### モジュール関数
@@ -502,7 +507,7 @@ def finish(self, status: str, result: Optional[Dict[str, Any]] = None) -> None
 | 項目 | 内容 |
 |------|------|
 | **Input** | `status`, `result` |
-| **Process** | Condition ロック下で status/result/finished_at を設定し `notify_all()` |
+| **Process** | Condition ロック下で、1. 保存先があれば `store.finish()` で保存<br>2. `result`・`finished_at`・`status` の順にメモリへ書く<br>3. `notify_all()` |
 | **Output** | `None` |
 
 **戻り値例**:
@@ -514,6 +519,9 @@ def finish(self, status: str, result: Optional[Dict[str, Any]] = None) -> None
 # 使用例
 job.finish("completed", result_to_dict(result))
 ```
+
+> ⚠️ **保存が先、`status` の書き換えが最後**（2026-12-21〜）。`done` は錠を取らずに `status` を読むので、逆順だと
+> 「終わったのに、保存ではまだ実行中」の隙ができる（CI で実際に起きた）。
 
 #### メソッド: `stream_events`
 
@@ -651,7 +659,7 @@ job = job_manager.start(my_params, runner=my_runner, kind="custom")
 
 #### メソッド: `get`
 
-**概要**: ジョブ ID からジョブを参照する（無ければ None）。
+**概要**: ジョブ ID からジョブを参照する。メモリに無ければ保存から読み出す（どちらにも無ければ None）。
 
 ```python
 def get(self, job_id: str) -> Optional[Job]
@@ -784,6 +792,7 @@ RecoverSummary, INTERRUPTED_MESSAGE
 | 1.10 | 2026-10-14 | 索引の改名（frontend/docs/README.md → README_frontend.md、README_api.md → README_backend_api.md、README_core.md → README_backend_core.md）に合わせて参照を付け替えた |
 | 1.11 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
 | 1.12 | 2026-12-21 | ジョブの保存と再開を追記した（`JobManager(store=...)`・`get()` は保存からも読む・`recover()`・`RecoverSummary`・`INTERRUPTED_MESSAGE`・`Job.from_stored()`・⑥ の承認待ちを `DeferredAction` で受けて置く `_park` / `_take_parked` / `_resume`）。詳細は [`job_store.md`](job_store.md) |
+| 1.13 | 2026-12-23 | 題名と概要に残っていた「インメモリ」を外した（保存先があれば再起動のあとも読める）。`finish()` が保存を先に行う順序と理由、`Job.from_stored()`、⑥ の承認待ちの内部メソッドの役割を足した |
 
 ---
 
