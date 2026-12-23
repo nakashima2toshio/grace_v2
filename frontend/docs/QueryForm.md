@@ -1,6 +1,6 @@
 # QueryForm.tsx - 問い合わせ入力フォーム ドキュメント
 
-**Version 1.9** | 最終更新: 2026-10-12
+**Version 1.10** | 最終更新: 2026-12-23
 
 ---
 
@@ -247,7 +247,7 @@ useEffect(() => {                                                 // 変更の�
 | 記憶のキー | `'basic'` / `'vertical'` に**分ける**。基本版で切り替えた dry-run が GRACE-Support へ漏れない |
 | 復元のタイミング | `useState` の遅延初期化で**マウント時 1 回だけ**。毎レンダーで読むと入力中に上書きされる |
 | 保存のタイミング | `useEffect` で毎回。アンマウント時のクリーンアップに寄せると古い値を書きやすい |
-| 寿命 | ページ再読み込みで消える（`sessionStorage` にはしない。起動直後は既定値から始まるほうが分かりやすい） |
+| 寿命 | ブラウザのタブを閉じるまで（`sessionStorage`。ページを再読み込みしても戻る・2026-12-23〜）。**`orderId` / `email` だけはメモリのみ**で、再読み込みで空に戻る（個人情報） |
 
 ### 3.2 reducer state（`useReducer`）
 
@@ -477,7 +477,7 @@ class S,Opt,Push,V,R,Build,Vert,Null,Sel,Act,Id,Send1,Send2 default
 | テストファイル | 対象 | 件数 | 実行 |
 |---|---|---:|---|
 | `src/state/queryParams.test.ts` | `buildQueryParams` / `isIdentityActive` / `identityNote` | 27 | `npm test` |
-| `src/state/formMemory.test.ts` | `recallQueryForm` / `rememberQueryForm` とその既定値 | 13 | `npm test` |
+| `src/state/formMemory.test.ts` | `recallQueryForm` / `rememberQueryForm` とその既定値 | 19 | `npm test` |
 | `src/state/submitKey.test.ts` | `isSubmitKey`（Ctrl/⌘+Enter・Shift+Enter・IME 変換中） | 10 | `npm test` |
 | `src/state/headerModel.test.ts` | ヘッダーのモデルセレクタ（表示値・選択肢・タブごとの初期値）。`model` prop の供給元 | 16 | `npm test` |
 
@@ -491,8 +491,8 @@ class S,Opt,Push,V,R,Build,Vert,Null,Sel,Act,Id,Send1,Send2 default
 > ⚠️ **`formMemory.test.ts` はストアの単体テストであって、配線の回帰テストではない。**
 > `QueryForm` が `recall` / `remember` を呼ぶのをやめてもこのテストは緑のままである。
 > レンダリングテストが無い以上ここが限界で、**配線はブラウザで実測して確認した**
-> （タブ往復でチェックと入力が保たれること、基本版と Support が独立していること、
-> リロードで既定値へ戻ること）。
+> （タブ往復でチェックと入力が保たれること、基本版と Support が独立していること。2026-12-23 には、
+> GRACE-Support で、再読み込みのあとに質問文・業界・dry-run が戻り、注文番号とメールアドレスは空に戻ること）。
 > `formMemory.ts` の既定値が `useState` の初期値とずれる事故は
 > 「既定値がコンポーネントの初期値と一致していること」の 2 件が押さえている。
 
@@ -527,3 +527,4 @@ class S,Opt,Push,V,R,Build,Vert,Null,Sel,Act,Id,Send1,Send2 default
 | 1.7 | 2026-09-24 | `a_react_page_md_format.md` v1.1 に追随（2026-09-24）。概要に「各責務対応のモジュール」（主な責務と 1:1）を追加し、`## 1.` を「アーキテクチャ構成図」として **1.1 システム全体での位置づけ（3 層）** と 1.2 コンポーネントツリー図の 2 枚構成にした。Mermaid の `classDef subgraphStyle` の欠落を補った |
 | 1.8 | 2026-09-26 | 「タブを切り替えても入力が消えない仕組み」の説明を、`dryRun` の既定が `false` になった現状に合わせた。「チェックを外した dry-run が勝手に ON へ復帰する」「基本版で外した dry-run」を、既定値に依存しない「切り替えた dry-run が勝手に既定値へ戻る」「基本版で切り替えた dry-run」へ改めた（1.1 の変更履歴は当時の記述として残す） |
 | 1.9 | 2026-10-12 | テスト件数を 2026-10-12 の `npx vitest run` の実測へ更新（`headerModel` 13 → 16） |
+| 1.10 | 2026-12-23 | ページを再読み込みしても入力が戻るようになったこと（`formMemory.ts`。注文番号・メールアドレスは除く）に追随 |

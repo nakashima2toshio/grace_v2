@@ -1,6 +1,6 @@
 # App.tsx - 4 タブのルートコンテナ ドキュメント
 
-**Version 1.8** | 最終更新: 2026-10-12
+**Version 1.9** | 最終更新: 2026-12-23
 
 ---
 
@@ -27,7 +27,7 @@
 | 種別 | **コンテナコンポーネント**（タブ選択・タブごとのモデル選択の `useState` ＋ モデル情報取得の `useEffect`） |
 | 親 | `main.tsx`（`createRoot`） |
 | 子 | `SupportPanel`（基本版 / Support の 2 用途）・`ReviewPanel`・`DataPanel` |
-| 主な依存 | `./components/SupportPanel` / `./components/ReviewPanel` / `./components/DataPanel` / `./state/headerModel` / `./api/client`（`fetchModelInfo` / `fetchModels`） |
+| 主な依存 | `./components/SupportPanel` / `./components/ReviewPanel` / `./components/DataPanel` / `./state/headerModel` / `./state/tabMemory` / `./api/client`（`fetchModelInfo` / `fetchModels`） |
 | 対応バックエンド | `GET /api/model` / `GET /api/models`（ヘッダーのモデルセレクタ。ジョブ系 API は子パネルが呼ぶ） |
 
 `App.tsx` は**タブの選択だけ**を持つ薄いルート。ジョブ状態・SSE 購読・承認状態は
@@ -51,6 +51,7 @@
 - 基本版 / Support で `SupportPanel` を**複製せず** `variant` で振り分ける
 - `key={tab}` を与えて、基本版 ⇄ Support の切替時にパネルを作り直させる
 - `h1` にアクティブなタブ名を出す
+- 開いていたタブを覚え、ページの再読み込みのあとに同じタブから始める
 - **ヘッダー（タイトル横）でモデルを選ばせる**（基本版 / Support / Review）。選択は
   タブごとに持ち、`SupportPanel` / `ReviewPanel` へ `model` prop で渡す
 
@@ -63,14 +64,15 @@
 | 3 | `SupportPanel` の共用 | `App.tsx` / `SupportPanel.tsx` | `variant="basic"` / `"vertical"` で振り分け |
 | 4 | `key={tab}` による作り直し | `App.tsx` | 基本版 ⇄ Support の切替で state を持ち越さない |
 | 5 | `h1` のタブ名 | `App.tsx` | アクティブなタブのラベルを見出しへ |
-| 6 | ヘッダーのモデル選択 | `App.tsx` / `state/headerModel.ts` / `api/client.ts` | 選択肢は `fetchModels`、既定値は `fetchModelInfo`。並べ方・表示値は `headerModel.ts` |
+| 6 | タブの記憶 | `App.tsx` / `state/tabMemory.ts` | `recallTab` / `rememberTab`（`sessionStorage`） |
+| 7 | ヘッダーのモデル選択 | `App.tsx` / `state/headerModel.ts` / `api/client.ts` | 選択肢は `fetchModels`、既定値は `fetchModelInfo`。並べ方・表示値は `headerModel.ts` |
 
 ### 主要機能一覧
 
 | 機能 | 実装 | 説明 |
 |---|---|---|
 | タブ定義 | `TABS` 定数 | `id` / `label` / `description` の 3 つ組 |
-| タブ選択 | `useState<Tab>('basic')` | **既定は基本版** |
+| タブ選択 | `useState<Tab>(() => recallTab('main', TAB_IDS, 'basic'))` | 再読み込みのあとは開いていたタブ。未記録なら**基本版** |
 | パネル振り分け | 条件レンダリング | `data` なら `DataPanel`、`review` なら `ReviewPanel`、他は `SupportPanel` |
 | 業界特化の有無 | `variant` prop | `tab === 'basic' ? 'basic' : 'vertical'` |
 | 再マウント強制 | `key={tab}` | 基本版 ⇄ Support の状態持ち越しを防ぐ |
@@ -174,7 +176,7 @@ style Panels fill:#1a1a1a,stroke:#fff,color:#fff
 
 | 変数 | 型 | 初期値 | 更新契機 | 説明 |
 |---|---|---|---|---|
-| `tab` | `'basic' \| 'support' \| 'review'` | `'basic'` | タブボタンの `click` | 表示するパネル。**既定は基本版** |
+| `tab` | `'basic' \| 'support' \| 'review' \| 'data'` | `recallTab('main', TAB_IDS, 'basic')` | タブボタンの `click`・矢印キー | 表示するパネル。再読み込みのあとは開いていたタブ、未記録なら**基本版** |
 | `modelInfo` | `ModelInfo \| null` | `null` | 初回の `fetchModelInfo()` | サーバーの既定モデル名（未選択時にセレクタへ出す値）。取得失敗なら `null` のまま |
 | `models` | `ModelChoice[]` | `[]` | 初回の `fetchModels()` | セレクタの選択肢。取得失敗なら空（既定モデルだけの選択肢に縮退） |
 | `headerModels` | `HeaderModels` | `INITIAL_HEADER_MODELS`（全スロット `''`） | ヘッダーのセレクタ変更 | スロット（`basic` / `support` / `review` / `chunking` / `qa`）ごとの選択。**空文字は「サーバーの既定値」**。`App` はアンマウントされないのでタブを切り替えても残る |
@@ -205,11 +207,12 @@ style Panels fill:#1a1a1a,stroke:#fff,color:#fff
 
 | # | 目的 | 依存配列 | クリーンアップ | 備考 |
 |---|---|---|---|---|
-| 1 | 既定モデル名の取得（`GET /api/model`） | `[]` | `alive = false`（`setState` の取りこぼし防止） | **失敗しても画面を壊さない** |
-| 2 | モデルの選択肢の取得（`GET /api/models`） | `[]` | `alive = false` | 失敗しても出さない。既定モデルだけの選択肢に縮退し、サーバーは設定どおりのモデルで走る |
+| 1 | 開いたタブの記憶（`rememberTab('main', tab)`） | `[tab]` | なし（購読を張らない） | 書けなくても例外にしない |
+| 2 | 既定モデル名の取得（`GET /api/model`） | `[]` | `alive = false`（`setState` の取りこぼし防止） | **失敗しても画面を壊さない** |
+| 3 | モデルの選択肢の取得（`GET /api/models`） | `[]` | `alive = false` | 失敗しても出さない。既定モデルだけの選択肢に縮退し、サーバーは設定どおりのモデルで走る |
 
 SSE 購読とジョブ系 API は引き続き各パネルの責務である。`App` が持つ副作用は
-**ヘッダーのモデルセレクタのためのこの 2 本だけ**。
+**タブの記憶とヘッダーのモデルセレクタのためのこの 3 本だけ**。
 
 > 📝 **モデルの選択はヘッダーで行う**（2026-09-23 以降・全タブ）。
 > 以前は各フォームに `ModelSelect` があり、ヘッダーは既定値の表示だけだった。
@@ -295,7 +298,7 @@ class Click,Set,Render,RP,SP,Unmount,Cleanup default
 
 ```mermaid
 flowchart TB
-    Start(["起動（既定: 基本版）"]) --> Show["選択中のパネルを描画"]
+    Start(["起動（前に開いていたタブ。<br>未記録なら基本版）"]) --> Show["選択中のパネルを描画"]
     Show --> Tab{"タブを押した？"}
     Tab -->|"いいえ"| Show
     Tab -->|"はい"| Same{"同じタブ？"}
@@ -352,6 +355,7 @@ class Start,Show,Tab,Same,Swap,New default
 | テストファイル | 対象 | 実行 |
 |---|---|---|
 | `src/state/tabKeys.test.ts` | タブの矢印キー移動（`handleTabKeyDown`） | `npm test`（12 件） |
+| `src/state/tabMemory.test.ts` | 開いていたタブの記憶（再読み込み・無くなったタブ名） | `npm test`（5 件） |
 | `src/state/modelLabel.test.ts` | 見出し文字列と単価つきラベル（`modelOptionLabel`。ヘッダーの選択肢が使う） | `npm test`（5 件） |
 | `src/state/headerModel.test.ts` | ヘッダーのモデルセレクタ（タブごとのスロット・表示値・選択肢・論理層の注記） | `npm test`（16 件） |
 
@@ -382,3 +386,4 @@ JSX のレンダリングテストは持たない。ガードは以下 2 つ。
 | 1.6 | 2026-09-24 | `a_react_page_md_format.md` v1.1 に追随（2026-09-24）。概要に「各責務対応のモジュール」（主な責務と 1:1）を追加し、`## 1.` を「アーキテクチャ構成図」として **1.1 システム全体での位置づけ（3 層）** と 1.2 コンポーネントツリー図の 2 枚構成にした。Mermaid の `classDef subgraphStyle` の欠落を補った |
 | 1.7 | 2026-09-26 | Embedding を `gemini-embedding-2` へ変更し、モデル名の定義を `config.py::ModelConfig.EMBEDDING_MODEL` の 1 箇所へ集約（2026-09-26）。`DataPanel` に `embeddingLabel` を渡すようにした。§4.2 のコード例が実装（モデル prop 追加後）より古かったので実装に合わせた |
 | 1.8 | 2026-10-12 | テスト件数を 2026-10-12 の `npx vitest run` の実測へ更新（`modelLabel` 2 → 5） |
+| 1.9 | 2026-12-23 | 開いていたタブを覚え、ページの再読み込みのあとに同じタブから始めるようにした（`state/tabMemory.ts`） |

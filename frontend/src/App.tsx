@@ -31,6 +31,7 @@ import {
 } from './state/headerModel';
 import { embeddingLabel } from './state/modelLabel';
 import { handleTabKeyDown } from './state/tabKeys';
+import { recallTab, rememberTab } from './state/tabMemory';
 import { DataPanel } from './components/DataPanel';
 import { ReviewPanel } from './components/ReviewPanel';
 import { SupportPanel } from './components/SupportPanel';
@@ -45,8 +46,12 @@ const TABS: Array<{ id: Tab; label: string; description: string }> = [
   { id: 'data', label: 'データ管理', description: 'チャンク化 → 登録 → コレクション管理' },
 ];
 
+const TAB_IDS = TABS.map((t) => t.id);
+
 export default function App() {
-  const [tab, setTab] = useState<Tab>('basic');
+  // 再読み込みのあとは、開いていたタブから始める（未記録なら基本版。state/tabMemory.ts）
+  const [tab, setTab] = useState<Tab>(() => recallTab('main', TAB_IDS, 'basic'));
+  useEffect(() => rememberTab('main', tab), [tab]);
   const active = TABS.find((t) => t.id === tab) ?? TABS[0];
   // 矢印キーで移動したときにフォーカスも運ぶ（WAI-ARIA の tablist パターン）
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
