@@ -1,6 +1,6 @@
 # activeJobs.ts - 実行中ジョブの job_id ストア ドキュメント
 
-**Version 1.1** | 最終更新: 2026-12-21
+**Version 1.2** | 最終更新: 2026-12-23
 
 ---
 
@@ -19,7 +19,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| ファイル | `frontend/src/state/activeJobs.ts`（147 行） |
+| ファイル | `frontend/src/state/activeJobs.ts`（118 行） |
 | 種別 | 純ロジック（モジュールスコープのストア ＋ `sessionStorage`） |
 | 利用元 | `components/SupportPanel.tsx`（基本版・業界版） / `components/ReviewPanel.tsx` / `components/DataJobPanel.tsx` / `components/CollectionPanel.tsx` |
 | 対応バックエンド | `backend/app/core/jobs.py`（`Job.stream_events()` が先頭からリプレイする）・`backend/app/core/job_store.py`（再起動しても同じ `job_id` で引ける） |
@@ -98,11 +98,7 @@ style Ext fill:#1a1a1a,stroke:#fff,color:#fff
 ```ts
 export type ActiveJobKind = DataJobKind | 'support-basic' | 'support-vertical' | 'review';
 export type JobContext = Record<string, string>;
-export interface KeyValueStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-}
+export type { KeyValueStorage };   // state/browserStorage.ts
 
 export function setJobStorage(next: KeyValueStorage | null): void   // テスト用
 export function rememberJob(kind: ActiveJobKind, jobId: string, context?: JobContext): void
@@ -116,7 +112,7 @@ export function clearAllJobs(): void   // テスト用
 |---|---|---|
 | `ActiveJobKind` | 型 | 覚える単位。データ管理の 4 つ（`DataJobKind`）に `support-basic`・`support-vertical`・`review` を足した 7 つ |
 | `JobContext` | 型 | `job_id` と一緒に覚える付帯情報（Review の `document` / `documentTitle`） |
-| `KeyValueStorage` | 型 | `sessionStorage` と同じ形の最小のインターフェース |
+| `KeyValueStorage` | 型 | `sessionStorage` と同じ形の最小のインターフェース（定義は [`browserStorage.md`](browserStorage.md)。再エクスポート） |
 | `setJobStorage` | 関数 | 置き場所を差し替える（`null` でメモリだけ）。メモリの記録は捨てる（テストでは「再読み込み」の代わりになる） |
 | `rememberJob` | 関数 | 種別 → `job_id`（と付帯情報）を記録する（上書き） |
 | `recallJob` | 関数 | 記録が無ければ `undefined` |
@@ -204,3 +200,4 @@ undefined job-2
 |---|---|---|
 | 1.0 | 2026-10-12 | 新規作成（`a_react_page_md_format.md` §2.4 の軽量構成）。使用例は esbuild + node で実行して確かめた |
 | 1.1 | 2026-12-21 | 覚える場所を `sessionStorage` にし（書けなければメモリ）、GRACE-Support（基本版・業界版）と GRACE-Review の種別、付帯情報（`recallJobContext`）、`setJobStorage` を足した（ジョブの保存にあわせて。[`job_store.md`](../../../backend/app/core/docs/job_store.md)）。使用例を書き直して実行した。テスト 8 → 16 件 |
+| 1.2 | 2026-12-23 | `sessionStorage` の読み書きを `browserStorage.ts` へ切り出した（`formMemory` / `tabMemory` と共用。動きは同じ） |

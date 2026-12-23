@@ -1,6 +1,6 @@
-# formMemory.ts - タブ切替時のフォーム入力の退避 ドキュメント
+# formMemory.ts - タブ切替・再読み込み時のフォーム入力の退避 ドキュメント
 
-**Version 1.0** | 最終更新: 2026-10-12
+**Version 1.1** | 最終更新: 2026-12-23
 
 ---
 
@@ -19,8 +19,8 @@
 
 | 項目 | 内容 |
 |---|---|
-| ファイル | `frontend/src/state/formMemory.ts`（123 行） |
-| 種別 | 純ロジック（モジュールスコープのストア） |
+| ファイル | `frontend/src/state/formMemory.ts`（166 行） |
+| 種別 | 純ロジック（モジュールスコープのストア ＋ `sessionStorage`） |
 | 利用元 | `components/QueryForm.tsx`（基本版 / GRACE-Support）/ `components/ReviewForm.tsx`（GRACE-Review） |
 | 対応バックエンド | なし（既定値は API の既定と合わせている。§3.2） |
 
@@ -31,13 +31,20 @@
 
 > ⚠️ **モデルの選択はここに入れない。** ヘッダー（`App`）のセレクタが持ち、`App` はアンマウントされないので退避が要らない（`headerModel.ts`）。
 >
-> 📌 ブラウザストレージは使わない（メモリ上のみ）。ページを再読み込みすれば既定値から始まる。
+2026-12-23 から、同じ内容をブラウザの `sessionStorage`（ブラウザのタブごと。タブを閉じると消える）にも置き、**ページを再読み込みしても戻す**。
+以前はメモリだけで、「起動直後は既定値から始まるほうが分かりやすい」としていた。しかし 2026-12-21 にジョブが再読み込みをまたぐようになり、
+結果と承認ダイアログだけが戻って入力欄が空になる食い違いが生まれた（GRACE-Review では「前にチェックした文書のものです」という
+間違った案内が出る。dry-run も OFF に戻る）。新しいブラウザのタブでは、今までどおり既定値から始まる。
+
+> 🔒 **注文番号（`orderId`）とメールアドレス（`email`）は `sessionStorage` に書かない。** 個人情報なので、メモリだけで覚える
+> （タブ切替では戻るが、再読み込みでは空に戻る）。backend の `job_store.py` が `identity` を保存しないのと同じ考え方。
 
 ### 主な責務
 
 - `QueryForm` の入力を、基本版と GRACE-Support で別々に退避・復元する
 - `ReviewForm` の入力を退避・復元する
 - 各フォームの `useState` 初期値（既定値）を 1 か所で持つ
+- 入力を `sessionStorage` にも置き、ページの再読み込みのあとに戻す（個人情報は除く）
 
 ### 各責務対応のモジュール
 
@@ -46,6 +53,7 @@
 | 1 | `QueryForm` の退避・復元 | `recallQueryForm` / `rememberQueryForm` / `QueryFormKey` | キーは `'basic'` / `'vertical'`。片方の設定がもう片方へ漏れない |
 | 2 | `ReviewForm` の退避・復元 | `recallReviewForm` / `rememberReviewForm` | 1 枠だけ |
 | 3 | 既定値 | `DEFAULT_QUERY_FORM` / `DEFAULT_REVIEW_FORM` | 未記録時に `recall*` が返す。値の理由は §3.2 |
+| 4 | 再読み込みをまたぐ保存 | 内部の `save` / `load` ＋ `state/browserStorage.ts` | キーは `grace.form.basic` / `grace.form.vertical` / `grace.form.review`。値は項目ごとに型を確かめてから使う |
 
 ---
 
@@ -66,16 +74,19 @@ flowchart TB
     end
     subgraph Ext["外部"]
         App["App.tsx<br>タブをアンマウントで切り替える"]
+        SS["sessionStorage<br>grace.form.（basic / vertical / review）"]
     end
     App -->|"マウント / アンマウント"| QF
     App -->|"マウント / アンマウント"| RF
     QF -->|"マウント時に recall・入力ごとに remember"| QS
     RF -->|"マウント時に recall・入力ごとに remember"| RS
+    QS <-->|"orderId / email を除く"| SS
+    RS <--> SS
     QS -.->|"未記録"| Def
     RS -.->|"未記録"| Def
 classDef default fill:#000,stroke:#fff,color:#fff
 classDef subgraphStyle fill:#1a1a1a,stroke:#fff,color:#fff
-class QF,RF,QS,RS,Def,App default
+class QF,RF,QS,RS,Def,App,SS default
 style Users fill:#1a1a1a,stroke:#fff,color:#fff
 style Mod fill:#1a1a1a,stroke:#fff,color:#fff
 style Ext fill:#1a1a1a,stroke:#fff,color:#fff
@@ -169,7 +180,11 @@ true
 | `recall` の結果を広げて `remember` | `DEFAULT_*` は書き換わらない |
 | 未記録で `recallReviewForm()` | `DEFAULT_REVIEW_FORM` |
 | `rememberReviewForm(s)` のあと | `s`（文書・ruleset・チェック） |
-| `clearFormMemory()` | 両方まとめて消える |
+| `clearFormMemory()` | 両方まとめて消える（`sessionStorage` の分も） |
+| ページを再読み込みしたあとの `recall*` | `sessionStorage` から戻す。`orderId` / `email` だけは `''` |
+| `sessionStorage` の値が壊れている | 無かったことにして既定値 |
+| 一部の項目が無い・型が違う（古い版が書いた値など） | その項目だけ既定値 |
+| `sessionStorage` が無い・書けない（容量超過など） | メモリだけで覚える（タブ切替では戻る）。書けなかったキーは消し、古い入力が戻らないようにする |
 
 既定値（各フォームの `useState` 初期値と 1:1）:
 
@@ -190,9 +205,9 @@ true
 
 | テストファイル | 対象 | 件数 | 実行 |
 |---|---|---:|---|
-| `src/state/formMemory.test.ts` | QueryForm 6 件・ReviewForm 4 件・`clearFormMemory` 1 件・既定値とコンポーネントの初期値の一致 2 件 | 13 | `npm test` |
+| `src/state/formMemory.test.ts` | QueryForm 6 件・ReviewForm 4 件・`clearFormMemory` 1 件・既定値とコンポーネントの初期値の一致 2 件・再読み込みをまたぐ 6 件 | 19 | `npm test` |
 
-件数は 2026-10-12 に `npx vitest run` で実測した。
+件数は 2026-12-23 に `npx vitest run` で実測した。再読み込みは、`vi.resetModules()` でモジュールを読み込み直して代わりにする。
 
 ---
 
@@ -201,3 +216,4 @@ true
 | バージョン | 日付 | 変更内容 |
 |---|---|---|
 | 1.0 | 2026-10-12 | 新規作成（`a_react_page_md_format.md` §2.4 の軽量構成）。使用例は esbuild + node で実行して確かめた |
+| 1.1 | 2026-12-23 | 入力を `sessionStorage` にも置き、ページの再読み込みのあとに戻すようにした（注文番号・メールアドレスは除く）。テスト 13 → 19 件 |

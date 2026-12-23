@@ -444,7 +444,8 @@ PYTHONPATH=. python3 scripts/eval_retrieval.py           # 検索だけの評価
 
 | 機能 | grace_v2 | grace_v2_local |
 |---|:--:|:--:|
-| `state/formMemory.ts`（タブ切替時の入力退避） | ✅ | ✅（2026-09-20 に移植） |
+| `state/formMemory.ts`（タブ切替時の入力退避） | ✅（2026-12-23 から再読み込みでも戻る） | ✅（2026-09-20 に移植。タブ切替だけ） |
+| `state/tabMemory.ts` / `state/browserStorage.ts`（再読み込みのあとに開いていたタブへ戻る） | ✅（2026-12-23） | ❌ |
 | `state/metaFetch.ts` / `state/timelineAnnounce.ts` | ✅ | ✅（2026-09-20 に移植） |
 | `components/MetaErrorBanner.tsx` | ✅ | ✅（2026-09-20 に移植） |
 | `state/documentLimit.ts`（文字数上限の判定・アナウンス文言） | ✅ | ✅（2026-09-20 に移植） |
@@ -456,7 +457,7 @@ PYTHONPATH=. python3 scripts/eval_retrieval.py           # 検索だけの評価
 | LLM プロバイダ | Anthropic | Ollama（ローカル） |
 
 > この表は、**ファイル単位で見た両リポジトリの差分**である。
-> 実測日: 2026-09-24（`frontend/src/` のファイル一覧を両リポジトリで突き合わせ、**ファイル集合は一致**した）。
+> 実測日: 2026-09-24（`frontend/src/` のファイル一覧を両リポジトリで突き合わせ、**ファイル集合は一致**した。2026-12-23 に足した `tabMemory.ts` / `browserStorage.ts` はこちらだけにある）。
 > **ファイル名が同じでも中身が同じとは限らない。** とくに次の 2 つは別物なので、
 > **コピーで持ち込まない**こと。
 > - `modelLabel.ts` — こちらは Anthropic の単価つきラベル、local は Ollama の
@@ -527,7 +528,8 @@ React の型（`KeyboardEvent` 等）に直接依存させず、必要なフィ�
 | `state/submitKey.ts` | textarea の送信キー（Ctrl+Enter / ⌘+Enter・**IME 変換中は送信しない**） |
 | `state/dataParams.ts` | データ準備フォームの入力 → API パラメータ組み立て（空欄・トリム・null 化・未選択モデルのキー省略） |
 | `state/tabKeys.ts` | タブの矢印キー移動 |
-| `state/formMemory.ts` | タブ切替時の入力退避と復元（モデルはヘッダー側が持つので含まない） |
+| `state/formMemory.ts` | タブ切替・再読み込み時の入力退避と復元（モデルはヘッダー側が持つので含まない。**注文番号・メールは `sessionStorage` に書かない**） |
+| `state/tabMemory.ts` / `browserStorage.ts` | 再読み込みのあとに開くタブ（無くなった名前なら既定）/ `sessionStorage` への入口（例外を受け止める） |
 | `state/headerModel.ts` | ヘッダーのモデルセレクタ（全タブ。データ管理タブは工程ごとに 2 つ）の並べ方・表示値・選択肢 |
 | `state/interventionKind.ts` | 承認待ちが action（⑥ 実行承認）か question（0-(A) 主質問の選択）か |
 | `state/documentLimit.ts` | 文字数上限の判定・表示文言・**アナウンス文言**（超過中は長さを含めず再読み上げを防ぐ） |

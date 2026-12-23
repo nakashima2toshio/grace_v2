@@ -1,6 +1,6 @@
 # DataPanel.tsx - データ管理タブのルート ドキュメント
 
-**Version 1.6** | 最終更新: 2026-10-12
+**Version 1.7** | 最終更新: 2026-12-23
 
 ---
 
@@ -28,7 +28,7 @@
 | 種別 | 状態保持コンポーネント（`useState` 1 個） |
 | 親 | `App.tsx`（4 タブ目「データ管理」） |
 | 子 | `DataJobPanel.tsx`（チャンキング / Q/A 生成 / 登録）、`CollectionPanel.tsx`（コレクション管理） |
-| 主な依存 | `./CollectionPanel`, `./DataJobPanel` |
+| 主な依存 | `./CollectionPanel`, `./DataJobPanel`, `../state/tabMemory`, `../state/tabKeys` |
 | 対応バックエンド | `backend/app/api/data.py`, `backend/app/api/qdrant.py` |
 
 ### 主な責務
@@ -36,6 +36,7 @@
 - データ準備の 3 工程（＋コレクション管理）を**パイプラインの流れ順**にサブタブとして並べる。
 - サブタブの切り替えでコンポーネントを**アンマウント**し、前工程の状態と SSE 購読を残さない。
 - 各工程の説明文を出し、何をする画面かを明示する。
+- 開いていたサブタブを覚え、タブ切替・ページの再読み込みのあとに同じサブタブから始める。
 
 ### 各責務対応のモジュール
 
@@ -44,6 +45,7 @@
 | 1 | 工程順のサブタブ | `DataPanel.tsx` | ① チャンキング → ② Q/A 作成 → ③ Qdrant 登録 → ④ コレクション管理 |
 | 2 | 切替時のアンマウント | `DataPanel.tsx` | 条件レンダリングで前工程の state と SSE 購読を残さない |
 | 3 | 工程の説明文 | `DataPanel.tsx` | サブタブごとの説明を出す |
+| 4 | サブタブの記憶 | `DataPanel.tsx` / `state/tabMemory.ts` | `recallTab` / `rememberTab`（`sessionStorage`） |
 
 ### なぜ入れ子のタブなのか
 
@@ -67,7 +69,7 @@ App.tsx
 
 | 機能 | 実装 | 説明 |
 |---|---|---|
-| サブタブ切替 | `useState<SubTab>` | 既定は `chunking`（パイプラインの先頭） |
+| サブタブ切替 | `useState<SubTab>` | 開いていたサブタブ。未記録なら `chunking`（パイプラインの先頭） |
 | 説明文 | `active.description` | 選択中の工程が何をするか |
 | アンマウント切替 | `key={sub}` | **必須**。無いと前工程の状態が残る |
 
@@ -177,9 +179,9 @@ export function DataPanel({
 
 | 変数 | 型 | 初期値 | 更新契機 | 説明 |
 |---|---|---|---|---|
-| `sub` | `SubTab`（`'chunking' \| 'qa' \| 'register' \| 'collections'`） | `'chunking'` | サブタブのクリック | 表示中の工程 |
+| `sub` | `SubTab`（`'chunking' \| 'qa' \| 'register' \| 'collections'`） | `recallTab('data', SUB_TAB_IDS, 'chunking')` | サブタブのクリック・矢印キー | 表示中の工程 |
 
-初期値が `'chunking'` なのは**パイプラインの先頭**だから。
+未記録のときの値が `'chunking'` なのは**パイプラインの先頭**だから。
 初めて開いたユーザーが工程順に進めるようにしている。
 
 ### 3.2 reducer state（`useReducer`）
@@ -199,7 +201,9 @@ export function DataPanel({
 
 ### 4.1 副作用一覧（`useEffect`）
 
-**なし。** 購読・タイマー・API 呼び出しのいずれも行わない。
+| # | 目的 | 依存配列 | クリーンアップ | 備考 |
+|---|---|---|---|---|
+| 1 | 開いたサブタブの記憶（`rememberTab('data', sub)`） | `[sub]` | なし（購読を張らない） | 購読・タイマー・API 呼び出しは行わない |
 
 ### 4.2 `key={sub}` が必須である理由
 
@@ -327,6 +331,7 @@ class Open,C1,C2,C3,C4 default
 | `src/state/dataReducer.test.ts` | 子が使う reducer（24 ケース） | `npm test` |
 | `src/state/dataParams.test.ts` | 子が使うフォーム純関数（35 ケース） | `npm test` |
 | `src/state/tabKeys.test.ts` | 矢印キーの移動先計算（12 ケース） | `npm test` |
+| `src/state/tabMemory.test.ts` | 開いていたサブタブの記憶（5 ケース） | `npm test` |
 | （本コンポーネントの専用テストなし） | — | — |
 
 **専用テストは未整備。** `@testing-library/react` を導入していないため
@@ -348,3 +353,4 @@ JSX のレンダリングテストが書けず、`tsc --noEmit` でガードし�
 | 1.4 | 2026-09-24 | `a_react_page_md_format.md` v1.1 に追随（2026-09-24）。概要に「各責務対応のモジュール」（主な責務と 1:1）を追加し、`## 1.` を「アーキテクチャ構成図」として **1.1 システム全体での位置づけ（3 層）** と 1.2 コンポーネントツリー図の 2 枚構成にした。Mermaid の `classDef subgraphStyle` の欠落を補った |
 | 1.5 | 2026-09-26 | Embedding を `gemini-embedding-2` へ変更し、モデル名の定義を `config.py::ModelConfig.EMBEDDING_MODEL` の 1 箇所へ集約（2026-09-26）。`embeddingLabel` prop を受け取り `DataJobPanel` へ渡すようにした（Props 2 → 3） |
 | 1.6 | 2026-10-12 | テスト件数を 2026-10-12 の `npx vitest run` の実測へ更新（`dataParams` 34 → 35） |
+| 1.7 | 2026-12-23 | 開いていたサブタブを覚え、タブ切替・ページの再読み込みのあとに同じサブタブから始めるようにした（`state/tabMemory.ts`） |

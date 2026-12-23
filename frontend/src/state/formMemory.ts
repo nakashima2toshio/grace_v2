@@ -22,11 +22,48 @@
 // `App` まで持ち上げる案もあるが、フォームの項目をすべて `App` が知ることになり
 // 「パネルが自分の状態を持つ」という設計を崩す。
 //
-// ローカル開発用のシングルページなので、ページを再読み込みすれば消えて構わない
-// （`sessionStorage` にはしない — 起動直後は既定値から始まるほうが分かりやすい）。
+// ## どこに覚えるか（2026-12-23〜）
+//
+// メモリに加えて、ブラウザの `sessionStorage`（ブラウザのタブごと。閉じると消える）にも置き、
+// ページの再読み込みのあとに戻す。以前はメモリだけだったが、ジョブが再読み込みを
+// またぐようになり（`activeJobs.ts`）、結果と承認ダイアログだけが戻って入力欄が空になる
+// 食い違いが生まれた（GRACE-Review では「前にチェックした文書のもの」という誤った案内が出る。
+// dry-run も OFF に戻る）。
+//
+// ⚠️ **注文番号とメールアドレスは `sessionStorage` に書かない**（個人情報）。メモリだけで覚える。
 
 // ⚠️ モデルの選択はここに入れない。ヘッダー（App）のセレクタが持ち、App は
 //    アンマウントされないので退避が要らない（state/headerModel.ts）。
+
+import { browserStorage, readItem, removeItem, writeItem } from './browserStorage';
+
+const PREFIX = 'grace.form.';
+
+/** `sessionStorage` から戻す。値が無い・壊れているなら既定値、型の違う項目はその項目だけ既定値。 */
+function load<T extends object>(name: string, defaults: T, skip: ReadonlyArray<keyof T> = []): T {
+  let saved: Partial<Record<keyof T, unknown>> | null;
+  try {
+    saved = JSON.parse(readItem(browserStorage(), PREFIX + name) ?? 'null');
+  } catch {
+    saved = null;
+  }
+  if (typeof saved !== 'object' || saved === null) return defaults;
+  const restored = { ...defaults };
+  for (const key of Object.keys(defaults) as Array<keyof T>) {
+    const value = saved[key];
+    if (!skip.includes(key) && typeof value === typeof defaults[key]) {
+      restored[key] = value as T[keyof T];
+    }
+  }
+  return restored;
+}
+
+/** `skip` の項目を除いて `sessionStorage` に書く。 */
+function save<T extends object>(name: string, state: T, skip: ReadonlyArray<keyof T> = []): void {
+  const kept = { ...state };
+  for (const key of skip) delete kept[key];
+  writeItem(browserStorage(), PREFIX + name, JSON.stringify(kept));
+}
 
 // ---------------------------------------------------------------------------
 // QueryForm（基本版 / GRACE-Support）
@@ -63,16 +100,20 @@ export const DEFAULT_QUERY_FORM: QueryFormMemory = {
  */
 export type QueryFormKey = 'basic' | 'vertical';
 
+/** 個人情報なので `sessionStorage` に書かない項目（`job_store.py` が `identity` を保存しないのと同じ）。 */
+const PERSONAL_FIELDS = ['orderId', 'email'] as const;
+
 const queryForms = new Map<QueryFormKey, QueryFormMemory>();
 
 /** 再マウント時に引く。未記録なら既定値。 */
 export function recallQueryForm(key: QueryFormKey): QueryFormMemory {
-  return queryForms.get(key) ?? DEFAULT_QUERY_FORM;
+  return queryForms.get(key) ?? load(key, DEFAULT_QUERY_FORM, PERSONAL_FIELDS);
 }
 
 /** 入力が変わるたびに退避する。 */
 export function rememberQueryForm(key: QueryFormKey, state: QueryFormMemory): void {
   queryForms.set(key, state);
+  save(key, state, PERSONAL_FIELDS);
 }
 
 // ---------------------------------------------------------------------------
@@ -107,11 +148,12 @@ export const DEFAULT_REVIEW_FORM: ReviewFormMemory = {
 let reviewForm: ReviewFormMemory | null = null;
 
 export function recallReviewForm(): ReviewFormMemory {
-  return reviewForm ?? DEFAULT_REVIEW_FORM;
+  return reviewForm ?? load('review', DEFAULT_REVIEW_FORM);
 }
 
 export function rememberReviewForm(state: ReviewFormMemory): void {
   reviewForm = state;
+  save('review', state);
 }
 
 // ---------------------------------------------------------------------------
@@ -120,4 +162,5 @@ export function rememberReviewForm(state: ReviewFormMemory): void {
 export function clearFormMemory(): void {
   queryForms.clear();
   reviewForm = null;
+  for (const name of ['basic', 'vertical', 'review']) removeItem(browserStorage(), PREFIX + name);
 }

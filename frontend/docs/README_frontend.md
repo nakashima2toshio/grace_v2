@@ -1,6 +1,6 @@
 # README_frontend.md - frontend/ 責務・構成・モジュール構造
 
-**Version 3.14** | 最終更新: 2026-12-22
+**Version 3.15** | 最終更新: 2026-12-23
 
 `frontend/`（Vite + React 18 + TypeScript）の**入口文書**である。
 前半（§1〜§7）で frontend の責務・構成・モジュール構造・データの流れを説明し、
@@ -167,7 +167,7 @@ GRACE のローカル開発用 Web UI。**唯一のエージェント実行入�
 | アクションの実行・安全側への倒し方（承認タイムアウト時は実行しない） | `support_actions.py`（`ActionBackend`）・`InterventionBridge` |
 | 業界プロファイル / ルールセットの定義 | `backend/app/core/verticals.py` / `rulesets.py`（frontend は `GET` で取得して選ばせるだけ） |
 | モデル名・単価・選択肢の決定 | `config.py::ModelConfig`（`SELECTABLE_MODELS` / `MODEL_PRICING` / Embedding は `EMBEDDING_MODEL`）。frontend は `GET /api/model` / `GET /api/models` が返した値をそのまま出す。**既定モデル名を frontend に書かない・モデル名を変換しない**（`state/modelLabel.ts` 冒頭・CLAUDE.md R1） |
-| 永続化 | ジョブは backend が保存する（`backend/app/core/job_store.py`）。frontend は実行中ジョブの `job_id` だけを `sessionStorage` に置く（§7.4） |
+| 永続化 | ジョブは backend が保存する（`backend/app/core/job_store.py`）。frontend は実行中ジョブの `job_id`・入力欄・開いていたタブを `sessionStorage` に置く（§7.4） |
 
 > frontend は **「決める」のではなく「見せて、選ばせて、返す」** 層である。
 > 判断が必要な箇所（送信ペイロードの組み立て・表示文言・キー操作）は
@@ -394,7 +394,8 @@ App
 | `Timeline` | `StepTimeline` / `ReviewTimeline` / `DataJobPanel` / `CollectionPanel` | マークアップと `aria-live` は共通、ステップ ID 集合とバッジは呼び出し側が渡す |
 | `JobClock` | 4 つのコンテナ・`AnswerCard` | 開始 / 完了時刻と所要時間を同じ書式で出す |
 | `MetaErrorBanner` | Support / Review | メタ取得失敗を無言で握りつぶさない |
-| `state/formMemory.ts` | `QueryForm` / `ReviewForm` | アンマウントで入力が消えないよう退避 |
+| `state/formMemory.ts` | `QueryForm` / `ReviewForm` | アンマウント・再読み込みで入力が消えないよう退避 |
+| `state/tabMemory.ts` | `App` / `DataPanel` | 再読み込みのあとに、開いていたタブから始める |
 | `state/submitKey.ts` | `QueryForm` / `ReviewForm` | Ctrl+Enter / ⌘+Enter 送信・IME 変換中は送らない |
 | `state/selectionKeys.ts` | `DocumentView` / `FindingList` | 指摘の選択を Enter / Space でも行い、トグル規則を 1 か所にそろえる |
 
@@ -516,17 +517,23 @@ result の型が違うため**無理にジェネリック化しない**方針で
 
 | 失われるもの | 補うモジュール | 保持するもの |
 |---|---|---|
+| 開いていたサブタブ（データ管理） | `state/tabMemory.ts` | `DataPanel` の `sub` |
 | フォームの入力（`useState`） | `state/formMemory.ts` | `QueryForm` / `ReviewForm` の入力（**モデルは含まない** — ヘッダー側が持つ） |
 | 実行中ジョブの `job_id` | `state/activeJobs.ts` | GRACE-Support（基本版・業界版）・GRACE-Review・データ準備ジョブの `job_id`（Review は文書も）。再マウント・再読み込みのときに SSE を購読し直し、承認待ちを見失わない |
 | モデルの選択 | `App` の state（`headerModel.ts`） | スロットごとの選択。`App` はアンマウントされない |
 
 ### 7.4 ブラウザストレージ
 
-`formMemory` は**メモリ上のみ**で、`localStorage` / `sessionStorage` にはしない（起動直後は既定値から始まるほうが分かりやすい）。
-ページをリロードすれば初期状態に戻る。
+`state/browserStorage.ts` を通して、**`sessionStorage`**（ブラウザのタブごと。再読み込みでは残り、タブを閉じると消える）に置く。
+`localStorage` は使わない。新しいブラウザのタブは、いつも「基本版」と空の入力欄から始まる。
 
-`activeJobs` だけは 2026-12-21 から **`sessionStorage`**（ブラウザのタブごと。閉じると消える）に置く。ジョブを backend が保存するようになり
-（[`job_store.md`](../../backend/app/core/docs/job_store.md)）、サーバーを再起動しても同じ `job_id` で引けるため。書けないときはメモリだけで覚える。
+| モジュール | キー | 置くもの | 置かないもの |
+|---|---|---|---|
+| `activeJobs`（2026-12-21〜） | `grace.activeJob.<種別>` | `job_id`（Review は文書と題名も）。backend がジョブを保存するので（[`job_store.md`](../../backend/app/core/docs/job_store.md)）、再起動のあとも引ける | — |
+| `formMemory`（2026-12-23〜） | `grace.form.<basic / vertical / review>` | 入力欄とチェックの内容 | **注文番号・メールアドレス**（個人情報。メモリだけ） |
+| `tabMemory`（2026-12-23〜） | `grace.tab.<main / data>` | 開いていたタブ・サブタブ | — |
+
+`activeJobs` と `formMemory` は、書けないときはメモリだけで覚える。ヘッダーのモデルの選択と、データ管理の入力欄は置かない（再読み込みで既定に戻る）。
 
 ### 7.5 所要時間
 
@@ -544,10 +551,10 @@ result の型が違うため**無理にジェネリック化しない**方針で
 
 | 文書 | 対象 | 実装行数 | 版 | 重要度 |
 |---|---|---:|---|:--:|
-| `App.md` | `App.tsx` — タブ切替・パネルの振り分け・ヘッダーのモデル選択 | 174 | 1.8 | ★★ |
+| `App.md` | `App.tsx` — タブ切替・パネルの振り分け・ヘッダーのモデル選択 | 179 | 1.9 | ★★ |
 | `SupportPanel.md` | `components/SupportPanel.tsx` — 基本版 / GRACE-Support 共用 | 230 | 1.11 | ★★★ |
 | `ReviewPanel.md` | `components/ReviewPanel.tsx` — GRACE-Review 本体 | 268 | 1.12 | ★★★ |
-| `DataPanel.md` | `components/DataPanel.tsx` — データ管理タブの枠（サブタブ） | 111 | 1.6 | ★★ |
+| `DataPanel.md` | `components/DataPanel.tsx` — データ管理タブの枠（サブタブ） | 116 | 1.7 | ★★ |
 | `DataJobPanel.md` | `components/DataJobPanel.tsx` — チャンキング / Q/A 作成 / 登録ジョブ | 741 | 1.14 | ★★★ |
 | `CollectionPanel.md` | `components/CollectionPanel.tsx` — コレクション管理 | 415 | 1.7 | ★★ |
 
@@ -555,8 +562,8 @@ result の型が違うため**無理にジェネリック化しない**方針で
 
 | 文書 | 対象 | 実装行数 | 版 | 重要度 |
 |---|---|---:|---|:--:|
-| `QueryForm.md` | `components/QueryForm.tsx` | 272 | 1.9 | ★★★ |
-| `ReviewForm.md` | `components/ReviewForm.tsx` | 264 | 1.10 | ★★ |
+| `QueryForm.md` | `components/QueryForm.tsx` | 272 | 1.10 | ★★★ |
+| `ReviewForm.md` | `components/ReviewForm.tsx` | 264 | 1.11 | ★★ |
 | `ConfirmModal.md` | `components/ConfirmModal.tsx` — HITL アクション承認 | 142 | 1.3 | ★★ |
 | `QuestionSelectModal.md` | `components/QuestionSelectModal.tsx` — 0-(A) 主質問の選択 | 76 | 1.3 | ★★ |
 
@@ -589,7 +596,7 @@ result の型が違うため**無理にジェネリック化しない**方針で
 
 | 文書 | 対象 | 版 |
 |---|---|---|
-| [`state/*.md`](state/)（23 本） | `src/state/*.ts`（§10 の全モジュール） | 1.0 |
+| [`state/*.md`](state/)（25 本） | `src/state/*.ts`（§10 の全モジュール） | 1.0 |
 | [`api/client.md`](api/client.md) | `src/api/client.ts` — backend との通信の全関数・SSE の張り直し | 1.2 |
 | [`markdown/parseMarkdown.md`](markdown/parseMarkdown.md) | `src/markdown/parseMarkdown.ts` — 回答本文の Markdown パーサ（描画は `Markdown.md`） | 1.0 |
 
@@ -600,7 +607,7 @@ result の型が違うため**無理にジェネリック化しない**方針で
 `frontend/src/components/*.tsx` は **19 件**、`App.tsx` を加えて **20 件**。
 対応する `<Component>.md` も **20 件**で、**欠落は無い**。
 
-`state/*.ts`（23）・`api/client.ts`・`markdown/parseMarkdown.ts` も、それぞれ `docs/` の同じ階層に文書がある（§8.5。2026-10-12〜）。
+`state/*.ts`（25）・`api/client.ts`・`markdown/parseMarkdown.ts` も、それぞれ `docs/` の同じ階層に文書がある（§8.5。2026-10-12〜）。
 
 > 📌 `main.tsx`（10 行）・`types.ts`（437 行）・`styles.css`（1,348 行）には個別文書が無い（**意図的に持たない**）。
 > `main.tsx` は `<App />` を描画するだけ、`types.ts` はバックエンドのスキーマと 1:1 で `backend/app/docs/schemas.md` が正、
@@ -618,7 +625,7 @@ result の型が違うため**無理にジェネリック化しない**方針で
 
 ## 10. state/ 純関数の一覧
 
-`state/` は 23 モジュール（テストを除く）。役割で分類する。各モジュールの文書は `state/<モジュール名>.md`（§8.5）。
+`state/` は 25 モジュール（テストを除く）。役割で分類する。各モジュールの文書は `state/<モジュール名>.md`（§8.5）。
 
 | 分類 | モジュール | 行数 | 切り出した判断 |
 |---|---|---:|---|
@@ -629,8 +636,10 @@ result の型が違うため**無理にジェネリック化しない**方針で
 | | `dataParams.ts` | 200 | データ準備フォーム → API パラメータ（空欄・トリム・null 化・未選択モデルのキー省略） |
 | **モデル選択** | `headerModel.ts` | 126 | ヘッダーのモデルセレクタ（タブごとのスロット・`chunking_model` / `qa_model` を既定に使う・論理層の注記） |
 | | `modelLabel.ts` | 42 | 見出し文字列・**単価つき**選択肢のラベル・Embedding の表示（`embeddingLabel`） |
-| **ストア** | `formMemory.ts` | 123 | タブ切替時の入力退避と復元（モデルは含まない） |
-| | `activeJobs.ts` | 147 | 実行中ジョブの `job_id` 保持（`sessionStorage`。再マウント・再読み込み時の再購読） |
+| **ストア** | `formMemory.ts` | 166 | タブ切替・再読み込み時の入力退避と復元（モデルは含まない。個人情報は `sessionStorage` に書かない） |
+| | `tabMemory.ts` | 28 | 開いていたタブの記憶（無くなったタブ名なら既定へ） |
+| | `browserStorage.ts` | 52 | `sessionStorage` への入口（例外を受け止める。上の 3 つが使う） |
+| | `activeJobs.ts` | 118 | 実行中ジョブの `job_id` 保持（`sessionStorage`。再マウント・再読み込み時の再購読） |
 | **表示用の派生値** | `citations.ts` | 76 | 出典文字列（`[社内]` / `[Web]`）の解析 |
 | | `highlight.ts` | 117 | 原文を非該当テキストと指摘スパンへ分割（XSS 回避のためデータだけ作る）。原文ペインの見出し（`documentViewHeading`） |
 | | `staleResult.ts` | 28 | GRACE-Review の結果が入力欄の文書のものか（例文ボタンで差し替えて未実行なら古い） |
@@ -656,11 +665,11 @@ result の型が違うため**無理にジェネリック化しない**方針で
 
 ## 11. テスト件数（実測）
 
-**2026-12-22 に `cd frontend && npx vitest run` を実行した実測値（`api/client.test.ts` が 6 → 9 件）。記憶で書かないこと。**
+**2026-12-23 に `cd frontend && npx vitest run` を実行した実測値（`formMemory.test.ts` が 13 → 19 件、`tabMemory.test.ts` 5 件を新設）。記憶で書かないこと。**
 
 ```
-Test Files  26 passed (26)
-     Tests  357 passed (357)
+Test Files  27 passed (27)
+     Tests  368 passed (368)
 ```
 
 | テストファイル | 件数 |
@@ -674,7 +683,7 @@ Test Files  26 passed (26)
 | `state/headerModel.test.ts` | 16 |
 | `markdown/parseMarkdown.test.ts` | 16 |
 | `state/reviewReducer.test.ts` | 13 |
-| `state/formMemory.test.ts` | 13 |
+| `state/formMemory.test.ts` | 19 |
 | `state/highlight.test.ts` | 18 |
 | `state/staleResult.test.ts` | 6 |
 | `state/citations.test.ts` | 13 |
@@ -689,13 +698,14 @@ Test Files  26 passed (26)
 | `state/streamWatch.test.ts` | 8 |
 | `api/client.test.ts` | 9 |
 | `state/jobReducer.test.ts` | 7 |
+| `state/tabMemory.test.ts` | 5 |
 | `state/interventionKind.test.ts` | 4 |
 | `state/modelLabel.test.ts` | 5 |
 
 > ⚠️ `serverTiming.test.ts` が検証するのは `elapsed.ts`（`state/serverTiming.ts` は**存在しない**）。
 > ファイル名から実装を推測しないこと。
 >
-> 📌 テストの無い `state/` モジュールは `useJobTiming.ts`（フック・判断を持たない）のみ。
+> 📌 テストの無い `state/` モジュールは `useJobTiming.ts`（フック・判断を持たない）と `browserStorage.ts`（使う側 3 つのテストが確かめる）のみ。
 
 ---
 
@@ -799,3 +809,4 @@ rm docs/state/_ex.ts
 | 3.12 | 2026-12-21 | `AnswerCard` の業界のナレッジが無いときの警告（`scope_warning`）に追随（行数・Ver） |
 | 3.13 | 2026-12-21 | ジョブの保存にあわせ、`activeJobs` の置き場所が `sessionStorage` になったこと（§7.4）、GRACE-Support / GRACE-Review もつなぎ直すこと、`fetchJobStatus` を足したこと、行数・Ver・テスト件数（354 件）を追随させた |
 | 3.14 | 2026-12-22 | 承認・拒否の直後のつなぎ直し（`StreamSubscription.refresh()`）にあわせ、`api/client.ts` と 4 つのパネルの行数・Ver、テスト件数（357 件）を追随させた |
+| 3.15 | 2026-12-23 | 再読み込みのあとに開いていたタブと入力欄が戻るようにしたのにあわせ、§7.4 のブラウザストレージを表にし、`tabMemory.ts`・`browserStorage.ts` を追加（state 23 → 25）。行数・Ver・テスト件数（368 件）を追随させた |

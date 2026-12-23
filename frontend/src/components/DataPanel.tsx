@@ -11,9 +11,10 @@
 //
 // ⚠️ `key={sub}` は必須。無いと React が同じ位置のコンポーネントを再利用し、
 // 前のサブタブの reducer 状態と SSE 購読が残る（App.tsx のタブ切替と同じ理由）。
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { handleTabKeyDown } from '../state/tabKeys';
+import { recallTab, rememberTab } from '../state/tabMemory';
 import { CollectionPanel } from './CollectionPanel';
 import { DataJobPanel } from './DataJobPanel';
 
@@ -42,6 +43,8 @@ const SUB_TABS: Array<{ id: SubTab; label: string; description: string }> = [
   },
 ];
 
+const SUB_TAB_IDS = SUB_TABS.map((t) => t.id);
+
 export function DataPanel({
   chunkingModel = '',
   qaModel = '',
@@ -54,7 +57,9 @@ export function DataPanel({
   /** ③ Qdrant 登録の注記に出す Embedding の表示。空文字 = 未取得。 */
   embeddingLabel?: string;
 } = {}) {
-  const [sub, setSub] = useState<SubTab>('chunking');
+  // タブ切替・再読み込みのあとは、開いていたサブタブから始める（state/tabMemory.ts）
+  const [sub, setSub] = useState<SubTab>(() => recallTab('data', SUB_TAB_IDS, 'chunking'));
+  useEffect(() => rememberTab('data', sub), [sub]);
   const active = SUB_TABS.find((t) => t.id === sub) ?? SUB_TABS[0];
   // 矢印キーで移動したときにフォーカスも運ぶ（WAI-ARIA の tablist パターン）
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);

@@ -30,6 +30,13 @@
 // 進捗の所有者はパネル側という設計を崩したくないため、
 // モジュールスコープの小さなストアにしてある。
 import type { DataJobKind } from '../types';
+import {
+  browserStorage,
+  readItem,
+  removeItem,
+  writeItem,
+  type KeyValueStorage,
+} from './browserStorage';
 
 /** 覚える単位。データ管理の 4 つに、基本版・業界版・Review を足した 7 つ。 */
 export type ActiveJobKind = DataJobKind | 'support-basic' | 'support-vertical' | 'review';
@@ -41,12 +48,7 @@ export type ActiveJobKind = DataJobKind | 'support-basic' | 'support-vertical' |
  */
 export type JobContext = Record<string, string>;
 
-/** `sessionStorage` と同じ形の最小のインターフェース（テストで差し替える）。 */
-export interface KeyValueStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-}
+export type { KeyValueStorage };
 
 const PREFIX = 'grace.activeJob.';
 
@@ -57,15 +59,6 @@ interface Entry {
 
 /** 書けなかったとき・`sessionStorage` が無いときの置き場所。 */
 const memory = new Map<ActiveJobKind, Entry>();
-
-function browserStorage(): KeyValueStorage | null {
-  try {
-    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
-  } catch {
-    // 一部のブラウザ設定では参照だけで例外になる
-    return null;
-  }
-}
 
 let storage: KeyValueStorage | null = browserStorage();
 
@@ -88,32 +81,15 @@ function parse(raw: string | null): Entry | undefined {
 function read(kind: ActiveJobKind): Entry | undefined {
   const inMemory = memory.get(kind);
   if (inMemory) return inMemory;
-  if (!storage) return undefined;
-  try {
-    return parse(storage.getItem(PREFIX + kind));
-  } catch {
-    return undefined;
-  }
+  return parse(readItem(storage, PREFIX + kind));
 }
 
 /** ジョブを起動したら覚える。`context` は一緒に戻したい値（Review の文書など）。 */
 export function rememberJob(kind: ActiveJobKind, jobId: string, context?: JobContext): void {
   const entry: Entry = context ? { jobId, context } : { jobId };
   memory.delete(kind);
-  if (storage) {
-    try {
-      storage.setItem(PREFIX + kind, JSON.stringify(entry));
-      return;
-    } catch {
-      // 容量超過など。メモリだけで覚える（再読み込みでは消えるが、タブ切替では戻る）
-      try {
-        storage.removeItem(PREFIX + kind);
-      } catch {
-        /* 何もしない */
-      }
-    }
-  }
-  memory.set(kind, entry);
+  // 書けない（容量超過など）ときはメモリだけで覚える（再読み込みでは消えるが、タブ切替では戻る）
+  if (!writeItem(storage, PREFIX + kind, JSON.stringify(entry))) memory.set(kind, entry);
 }
 
 /** 再マウント時に引く。無ければ undefined。 */
@@ -129,12 +105,7 @@ export function recallJobContext(kind: ActiveJobKind): JobContext | undefined {
 /** ジョブが消えていた（50 件を超えて消えた・保存ファイルを消した）ときに捨てる。 */
 export function forgetJob(kind: ActiveJobKind): void {
   memory.delete(kind);
-  if (!storage) return;
-  try {
-    storage.removeItem(PREFIX + kind);
-  } catch {
-    /* 何もしない */
-  }
+  removeItem(storage, PREFIX + kind);
 }
 
 const ALL_KINDS: ActiveJobKind[] = [

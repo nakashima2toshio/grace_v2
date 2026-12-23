@@ -1,6 +1,6 @@
 # ReviewForm.tsx - 文書レビュー入力フォーム ドキュメント
 
-**Version 1.10** | 最終更新: 2026-10-12
+**Version 1.11** | 最終更新: 2026-12-23
 
 ---
 
@@ -37,7 +37,7 @@ GRACE-Review の入力フォーム。**文書 textarea・ルールセットセ�
 
 - 点検対象の文書とタイトルを受け取り、`ReviewParams` を組み立てて親へ渡す
 - 文字数上限（50,000 字）を**送信前に**判定して弾く
-- タブ切替で入力が消えないよう `formMemory` へ退避・復元する
+- タブ切替・ページの再読み込みで入力が消えないよう `formMemory` へ退避・復元する
 - 例文チップで「押せば期待どおりの結果が出る」サンプルを流し込む
 
 ### 各責務対応のモジュール
@@ -392,7 +392,7 @@ onSubmit({
 | テストファイル | 対象 | 件数 |
 |---|---|---:|
 | `src/components/ReviewForm.examples.test.ts` | **`EXAMPLES` の中身**（各例文が満たすべき条件） | 17 |
-| `src/state/formMemory.test.ts` | 入力の退避と復元 | 13 |
+| `src/state/formMemory.test.ts` | 入力の退避と復元 | 19 |
 | `src/state/documentLimit.test.ts` | 上限の境界・表示文言・**アナウンス文言の不変性** | 10 |
 | `src/state/headerModel.test.ts` | ヘッダーのモデルセレクタ（`model` prop の供給元） | 16 |
 | `src/state/submitKey.test.ts` | 送信キーの判定（`QueryForm` と共用） | 10 |
@@ -425,3 +425,4 @@ onSubmit({
 | 1.8 | 2026-10-01 | **Web 裏取りの既定を OFF へ変更**（`DEFAULT_REVIEW_FORM.useWeb` とチェックボックスの表示「既定 OFF」）。API の既定（`ReviewRequest.use_web=False`）とフォームの既定が食い違っていたのも解消 |
 | 1.9 | 2026-10-03 | **`onDocumentChange` prop を追加**（任意）。入力欄の文書が変わるたびに親へ知らせ、`ReviewPanel` が「結果が前の文書のものか」を判定できるようにした（例文ボタンは入力欄を差し替えるだけで実行しないため、前回の結果を今の文書の結果と読み違えた。実測 2026-10-03） |
 | 1.10 | 2026-10-12 | §4.1 の副作用表に 2 つ目の `useEffect`（`[document, onDocumentChange]`。v1.9 で追加したのに表へ載っていなかった）を追加。テスト件数を 2026-10-12 の `npx vitest run` の実測へ更新（全体 23 ファイル / 318 件 → 26 ファイル / 346 件） |
+| 1.11 | 2026-12-23 | ページを再読み込みしても文書・題名・設定が戻るようになったこと（`formMemory.ts`）に追随。再読み込みのあとに「前にチェックした文書のものです」と誤って出ていたのも直った |

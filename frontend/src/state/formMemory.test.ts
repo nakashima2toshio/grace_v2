@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   DEFAULT_QUERY_FORM,
@@ -156,5 +156,106 @@ describe('既定値がコンポーネントの初期値と一致しているこ�
       dryRun: false,
       verbose: true,
     });
+  });
+});
+
+describe('ページの再読み込みをまたぐ（sessionStorage・2026-12-23〜）', () => {
+  // 再読み込み = モジュールが読み込み直されてメモリが空になり、sessionStorage だけが残る。
+  // vi.resetModules() で読み込み直して、それと同じ状態を作る。
+  const data = new Map<string, string>();
+  let failWrites = false;
+  const fake = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      if (failWrites) throw new Error('QuotaExceededError');
+      data.set(key, value);
+    },
+    removeItem: (key: string) => {
+      data.delete(key);
+    },
+  };
+  const loadPage = async () => {
+    vi.resetModules();
+    return import('./formMemory');
+  };
+
+  beforeEach(() => {
+    data.clear();
+    failWrites = false;
+    vi.stubGlobal('sessionStorage', fake);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('**質問文・業界・dry-run などのチェックが戻る**', async () => {
+    const before = await loadPage();
+    before.rememberQueryForm('vertical', {
+      ...DEFAULT_QUERY_FORM,
+      query: 'ログインできません', vertical: 'saas',
+      dryRun: true, useWeb: false, doAction: false, verbose: false,
+    });
+
+    const after = await loadPage();
+    expect(after.recallQueryForm('vertical')).toEqual({
+      ...DEFAULT_QUERY_FORM,
+      query: 'ログインできません', vertical: 'saas',
+      dryRun: true, useWeb: false, doAction: false, verbose: false,
+    });
+    // 基本版には漏れない
+    expect(after.recallQueryForm('basic')).toEqual(DEFAULT_QUERY_FORM);
+  });
+
+  it('**注文番号とメールアドレスはブラウザに保存しない**（タブ切替でだけ戻る）', async () => {
+    const before = await loadPage();
+    before.rememberQueryForm('vertical', {
+      ...DEFAULT_QUERY_FORM, query: '返品したい', orderId: '1001', email: 'a@example.com',
+    });
+    expect(before.recallQueryForm('vertical')).toMatchObject({ orderId: '1001', email: 'a@example.com' });
+    const written = [...data.values()].join();
+    expect(written).toContain('返品したい'); // 保存そのものはされている
+    expect(written).not.toContain('1001');
+    expect(written).not.toContain('a@example.com');
+
+    const after = await loadPage();
+    expect(after.recallQueryForm('vertical')).toMatchObject({ query: '返品したい', orderId: '', email: '' });
+  });
+
+  it('**GRACE-Review の文書・題名・設定が戻る**', async () => {
+    const form = {
+      document: '今だけ半額！', title: '例文 A', ruleset: 'other',
+      useWeb: true, dryRun: true, verbose: false,
+    };
+    (await loadPage()).rememberReviewForm(form);
+    expect((await loadPage()).recallReviewForm()).toEqual(form);
+  });
+
+  it('壊れた値は無かったことにし、足りない・型の違う項目だけ既定値にする', async () => {
+    data.set('grace.form.basic', '{not json');
+    data.set('grace.form.vertical', '{"query":"残る","dryRun":"yes","orderId":"1001","unknown":1}');
+    data.set('grace.form.review', 'null');
+    const page = await loadPage();
+    expect(page.recallQueryForm('basic')).toEqual(DEFAULT_QUERY_FORM);
+    expect(page.recallQueryForm('vertical')).toEqual({ ...DEFAULT_QUERY_FORM, query: '残る' });
+    expect(page.recallReviewForm()).toEqual(DEFAULT_REVIEW_FORM);
+  });
+
+  it('書けないときはメモリだけで覚え、前に書いた古い入力を戻さない', async () => {
+    const before = await loadPage();
+    before.rememberReviewForm({ ...DEFAULT_REVIEW_FORM, document: '古い文書' });
+    failWrites = true;
+    before.rememberReviewForm({ ...DEFAULT_REVIEW_FORM, document: '新しい文書' });
+    expect(before.recallReviewForm().document).toBe('新しい文書');
+    expect((await loadPage()).recallReviewForm()).toEqual(DEFAULT_REVIEW_FORM);
+  });
+
+  it('clearFormMemory は保存先からも消す', async () => {
+    const page = await loadPage();
+    page.rememberQueryForm('basic', { ...DEFAULT_QUERY_FORM, query: 'x' });
+    page.rememberReviewForm({ ...DEFAULT_REVIEW_FORM, document: 'z' });
+    expect(data.size).toBe(2);
+    page.clearFormMemory();
+    expect(data.size).toBe(0);
   });
 });
