@@ -1,6 +1,6 @@
 # docs 棚卸し（リポジトリ直下 `docs/`）
 
-**Version 3.34** | 最終更新: 2026-12-21
+**Version 3.35** | 最終更新: 2026-12-23
 
 リポジトリ直下 `docs/` の一覧と、**どのディレクトリに何を置くかの境界**をまとめる。
 各領域の棚卸しは backend（[`README_backend_app.md`](../backend/app/docs/README_backend_app.md)・[`README_backend_api.md`](../backend/app/api/docs/README_backend_api.md)・[`README_backend_core.md`](../backend/app/core/docs/README_backend_core.md)） /
@@ -119,7 +119,7 @@ CLAUDE.md §9.1 の表を、判断に使える形へ具体化したもの。
 | 文書 | 種別 | 内容 | 行数 | Ver |
 |---|:--:|---|---:|---|
 | `review_rag_rules_todo.md` | C | GRACE-Review の規程 RAG 整備 TODO。条文が根拠に届かない問題は両リポジトリで解消済み。**規程の雛形は grace_v2 にだけ置く方針**、残作業（雛形の監修・Qdrant コレクションの整理・policy-01 の規程登録ほか）と課題（Web 裏取りの価値・gemma4 の判定の質など）。Sonnet 5.5 / Opus 5.5 のモデル比較（3 サンプルで指摘が完全一致・既定は Sonnet 5.5 のまま） | 191 | 3.11 |
-| `performance_levers.md` | C | 回答品質・レイテンシ・コストを決めている箇所と、**未実装の改善候補**（P-05・P-10 ほか）と実施順序。2026-10-13 に実装済みレバーの経緯を要約して縮めた | 378 | 2.16 |
+| `performance_levers.md` | C | 回答品質・レイテンシ・コストを決めている箇所と、**残っている改善候補**（未実装の P-02・P-10、測って見送った P-05・P-07）と実施順序。2026-10-13 に実装済みレバーの経緯を要約して縮めた | 409 | 2.17 |
 
 ### 3.4 資材ディレクトリ
 
@@ -266,3 +266,4 @@ EOF
 | 3.32 | 2026-12-21 | `retrieval_rerank_spec.md` を、実装にあわせて `scripts/docs/eval_retrieval.md` へ移した（リランカーは測って見送り）。`performance_levers.md` v2.16 に追随 |
 | 3.33 | 2026-12-21 | `job_persistence_spec.md`（ジョブと承認待ちの保存・再開の仕様書・許可待ち）を §3.2 に追加 |
 | 3.34 | 2026-12-21 | `job_persistence_spec.md` を、実装にあわせて `backend/app/core/docs/job_store.md` へ移した（§3.2 から外した） |
+| 3.35 | 2026-12-23 | `performance_levers.md` v2.17（P-07 を調べて見送り）に追随 |
