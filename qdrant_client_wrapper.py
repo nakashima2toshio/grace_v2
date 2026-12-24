@@ -1148,6 +1148,22 @@ def _get_vector_config(client: QdrantClient, collection_name: str) -> dict:
     return _vector_config_cache[collection_name]
 
 
+def collection_has_sparse(collection_name: str, client: Optional[QdrantClient] = None) -> bool:
+    """コレクションが sparse ベクトル（hybrid 検索用）を持つか。クエリの sparse を作る前に確かめる。
+
+    持たないコレクションは dense だけで検索するので、sparse を作っても捨てるだけになる。
+    作る費用は、プロセスの 1 回目がモデルの読み込みで数秒、2 回目以降は約 0.01 秒。
+    設定は `search_collection` と同じキャッシュから読むので、Qdrant への問い合わせは増えない。
+
+    設定を読めないときは True を返す（従来どおり sparse を作る。検索の質を黙って落とさない）。
+    """
+    try:
+        return bool(_get_vector_config(client or get_qdrant_client(), collection_name)["has_sparse"])
+    except Exception as e:
+        logger.debug(f"sparse の有無を確認できません（ある前提で続けます）: {collection_name}: {e}")
+        return True
+
+
 def search_collection(
         client: QdrantClient,
         collection_name: str,
@@ -1328,6 +1344,7 @@ __all__ = [
     "embed_query_unified",
     "get_embedding_client",
     "get_cached_sparse_embedding_client",
+    "collection_has_sparse",
     "create_collection_for_provider",
     "get_provider_vector_size",
 

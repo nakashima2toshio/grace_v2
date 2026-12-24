@@ -1,6 +1,6 @@
 # helper_embedding_sparse.py - Sparse Embedding（SPLADE）クライアント ドキュメント
 
-**Version 1.0** | 最終更新: 2026-10-11
+**Version 1.1** | 最終更新: 2026-12-24
 
 ---
 
@@ -26,7 +26,7 @@ FastEmbed の `SparseTextEmbedding`（既定 `prithivida/Splade_PP_en_v1`）で�
 同じプロセスでは再試行しない（negative cache）。
 
 本番では GRACE-Support / GRACE-Review の検索が、`qdrant_client_wrapper.embed_sparse_query_unified()` 経由でクエリの疎ベクトルを作る
-（`grace/tools.py` が検索の前に 1 回だけ計算し、全コレクションで使い回す）。**疎ベクトルは任意**で、作れなければ dense 検索だけで続ける。
+（`grace/tools.py` が検索の前に 1 回だけ計算し、全コレクションで使い回す。**検索先に疎ベクトルを持つコレクションが無ければ作らない**。2026-12-24〜。登録済みの 8 コレクションはどれも持たない）。**疎ベクトルは任意**で、作れなければ dense 検索だけで続ける。
 
 > 📌 `fastembed` は `requirements-test.txt` に入っておらず、CI とこの VM では `SparseTextEmbedding = None` のまま（使うと `ImportError`）。
 > Mac の本番環境・E2E（`requirements-e2e.txt`）で入る。初回は HuggingFace からモデルを取得する（既定のネットワーク設定の VM からは届かない。CLAUDE.md §2）。
@@ -110,7 +110,7 @@ style EXTERNAL fill:#1a1a1a,stroke:#fff,color:#fff
 
 ### 1.2 データフロー
 
-1. 検索の前に `grace/tools.py` が `embed_sparse_query_unified(query)` を呼ぶ（失敗は debug ログにして dense だけで続ける）
+1. 検索先に疎ベクトルを持つコレクションがあれば（`qdrant_client_wrapper.collection_has_sparse`）、検索の前に `grace/tools.py` が `embed_sparse_query_unified(query)` を呼ぶ（失敗は debug ログにして dense だけで続ける）
 2. `qdrant_client_wrapper.get_cached_sparse_embedding_client` → `get_sparse_embedding_client` がクライアントを返す（初回は構築・モデル取得）
 3. `embed_text` が FastEmbed の `SparseEmbedding`（numpy の `indices` / `values`）を `{"indices": list, "values": list}` にする
 4. ラッパーが `qdrant_client.models.SparseVector` に詰め、Qdrant の `text-sparse` ベクトルで検索する
@@ -454,6 +454,7 @@ def get_sparse_embedding_client(model_name: str = DEFAULT_SPARSE_MODEL) -> Spars
 | バージョン | 日付 | 変更内容 |
 |-----------|------|---------|
 | 1.0 | 2026-10-11 | 初版。`helper/docs/` の新設にあわせて作成（`a_class_method_md_format.md` 準拠）。§4.1 の使用例 4 本（直接・本番の経路・進捗コールバック・negative cache）を `fastembed` のスタブで実行して出力を確かめた |
+| 1.1 | 2026-12-24 | 検索先に疎ベクトルを持つコレクションが無ければ作らなくなったことを反映（`performance_levers.md` M-8） |
 
 ---
 
