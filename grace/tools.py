@@ -196,7 +196,7 @@ class RAGSearchTool(BaseTool):
         logger.info(f"RAGSearchTool: Search candidates: {search_candidates}")
 
         # ⚠️ クエリベクトルは 1 回だけ作って全コレクションで使い回す。
-        query_vector, sparse_vector = self._embed_query_once(query, len(search_candidates))
+        query_vector, sparse_vector = self._embed_query_once(query, search_candidates)
         precomputed: Dict[str, Any] = {}
         if query_vector is not None:
             precomputed["precomputed_query_vector"] = query_vector
@@ -607,7 +607,7 @@ class RAGSearchTool(BaseTool):
         """有効コレクションのキャッシュをクリアする（テスト・再登録後用）。"""
         cls._VALID_COLLECTIONS_CACHE.clear()
 
-    def _embed_query_once(self, query: str, collection_count: int) -> tuple:
+    def _embed_query_once(self, query: str, collections: List[str]) -> tuple:
         """クエリの dense / sparse ベクトルを 1 回だけ作って返す。
 
         ⚠️ **同じクエリを何度も埋め込まない。**
@@ -625,10 +625,13 @@ class RAGSearchTool(BaseTool):
         失敗しても検索自体は止めない。None を返せば下位が従来どおり
         コレクションごとに埋め込む（＝この最適化が無い状態へ戻るだけ）。
 
+        sparse は、検索先に sparse を持つコレクションがあるときだけ作る（M-8）。
+        無ければ下位（`search_rag_knowledge_base_structured`）も作らない。
+
         Returns:
-            (dense_vector, sparse_vector) — 作れなかった側は None
+            (dense_vector, sparse_vector) — 作らなかった・作れなかった側は None
         """
-        if collection_count <= 1:
+        if len(collections) <= 1:
             # 1 コレクションなら下位に任せた方が経路が単純（挙動は同じ）
             return None, None
 
@@ -644,14 +647,18 @@ class RAGSearchTool(BaseTool):
             return None, None
 
         try:
-            from qdrant_client_wrapper import embed_sparse_query_unified
-            sparse = embed_sparse_query_unified(query)
+            from qdrant_client_wrapper import (
+                collection_has_sparse,
+                embed_sparse_query_unified,
+            )
+            if any(collection_has_sparse(name) for name in collections):
+                sparse = embed_sparse_query_unified(query)
         except Exception as e:
             # sparse は任意。使えなければ dense 検索へ倒れる（従来どおり）
             logger.debug(f"Sparse クエリベクトルの事前計算をスキップ: {e}")
 
         logger.info(
-            f"クエリベクトルを 1 回だけ計算し {collection_count} コレクションで再利用します "
+            f"クエリベクトルを 1 回だけ計算し {len(collections)} コレクションで再利用します "
             f"(dense={'あり' if dense else 'なし'}, sparse={'あり' if sparse else 'なし'})"
         )
         return dense, sparse

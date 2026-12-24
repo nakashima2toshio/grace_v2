@@ -18,6 +18,7 @@ from qdrant_client import QdrantClient
 from config import AgentConfig, CohereConfig
 from qdrant_client_wrapper import (
     QDRANT_START_HINT,
+    collection_has_sparse,
     embed_query,
     embed_sparse_query_unified,
     get_qdrant_client,
@@ -336,7 +337,7 @@ def search_rag_knowledge_base_structured(
         collection_name: 検索対象のコレクション名（必須。どこを探すかは呼び出し側が決める）
         use_hybrid_search: ハイブリッド検索（Sparse + Dense）を使用するか（デフォルト: True）
         precomputed_query_vector: 事前計算済みDenseベクトル（Noneの場合は内部で生成）
-        precomputed_sparse_vector: 事前計算済みSparseベクトル（Noneの場合は内部で生成）
+        precomputed_sparse_vector: 事前計算済みSparseベクトル（Noneの場合、コレクションが sparse を持つときだけ内部で生成）
     """
     start_time: float = time.time()
     # ★変更: ログにハイブリッド検索の状態を追加
@@ -376,7 +377,7 @@ def search_rag_knowledge_base_structured(
             if precomputed_sparse_vector is not None:
                 sparse_vector = precomputed_sparse_vector
                 logger.debug(f"事前計算済みSparseベクトルを使用: {collection_name}")
-            else:
+            elif collection_has_sparse(collection_name, client):
                 try:
                     sparse_vector = embed_sparse_query_unified(query)
                     logger.debug(f"スパースベクトル取得成功: {collection_name}")

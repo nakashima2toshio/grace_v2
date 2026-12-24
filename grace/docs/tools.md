@@ -1,6 +1,6 @@
 # tools.py - ツール定義モジュール ドキュメント
 
-**Version 3.21** | 最終更新: 2026-12-23
+**Version 3.22** | 最終更新: 2026-12-24
 
 ---
 
@@ -257,7 +257,7 @@ style REG fill:#1a1a1a,stroke:#fff,color:#fff
 | `_collection_dense_dim(name)` | 指定コレクションの密ベクトル次元を返す（無名 `VectorParams` と名前付き `dict` の両方に対応）。取得不可なら `None` |
 | `_get_all_collections_dynamic()` | 全コレクションを動的取得し優先順位付け（次元一致＋実体ありのみ採用・プロセス内キャッシュ） |
 | `clear_collections_cache()` (classmethod) | 有効コレクションのキャッシュを捨てる。**キャッシュはクラス単位**（本ツールはクエリ毎・リプラン毎に再生成されるため） |
-| `_embed_query_once(query, collection_count)` | クエリの dense/sparse を**1 回だけ**作って全コレクションで再利用。以前は 1 質問でコレクション数ぶんの Embedding API を叩いていた（実測 7 回・約 4 秒） |
+| `_embed_query_once(query, collections)` | クエリの dense/sparse を**1 回だけ**作って全コレクションで再利用（sparse は、それを持つコレクションが検索先にあるときだけ）。以前は 1 質問でコレクション数ぶんの Embedding API を叩いていた（実測 7 回・約 4 秒） |
 | `_apply_excluded_collections(candidates, protected)` | 汎用コーパスを横断検索から外す（部分一致）。**明示指定（`protected`）は落とさない**。全件除外になる場合は適用しない |
 | `_apply_allowed_collections(candidates, allowed)` (staticmethod) | 許可リストで検索候補を絞る。**順序は `allowed` の並びを優先**（P-03。`search_priority` 順のままだと業界プロファイルの優先順位が無視される） |
 | `_calculate_confidence_factors(scores)` | スコア統計を算出（`result_count` / `avg_score` / `score_variance` / `max_score` / `min_score`）。**正準キーのみを返す** |
@@ -858,14 +858,14 @@ def clear_collections_cache(cls) -> None
 **概要**: クエリの dense / sparse ベクトルを **1 回だけ**作って返す。
 
 ```python
-def _embed_query_once(self, query: str, collection_count: int) -> tuple
+def _embed_query_once(self, query: str, collections: List[str]) -> tuple
 ```
 
 | 項目 | 内容 |
 |------|------|
-| **Input** | `query`、`collection_count`（横断するコレクション数） |
-| **Process** | `collection_count <= 1` なら `(None, None)` を返して下位に任せる。そうでなければ `qdrant_client_wrapper.embed_query()` で dense を作る（失敗したら `(None, None)`）。続けて `embed_sparse_query_unified()` で sparse を作る（失敗しても dense だけで続行） |
-| **Output** | `tuple`: `(dense_vector, sparse_vector)`。作れなかった側は `None` |
+| **Input** | `query`、`collections`（横断するコレクション名の一覧） |
+| **Process** | 1 個以下なら `(None, None)` を返して下位に任せる。そうでなければ `qdrant_client_wrapper.embed_query()` で dense を作る（失敗したら `(None, None)`）。続けて、`qdrant_client_wrapper.collection_has_sparse()` が真のコレクションが 1 つでもあれば `embed_sparse_query_unified()` で sparse を作る（失敗しても dense だけで続行） |
+| **Output** | `tuple`: `(dense_vector, sparse_vector)`。作らなかった・作れなかった側は `None` |
 
 > ⚠️ **同じクエリを何度も埋め込まない。**
 > `search_rag_knowledge_base_structured` は `precomputed_*` を渡さないと
@@ -877,6 +877,9 @@ def _embed_query_once(self, query: str, collection_count: int) -> tuple
 
 > 📝 **失敗しても検索は止めない。** `None` を返せば下位が従来どおりコレクションごとに
 > 埋め込む（＝この最適化が無い状態へ戻るだけ）。
+
+> 📝 **使わない sparse は作らない**（2026-12-24〜）。sparse を持たないコレクションは dense だけで検索するので、
+> 作っても捨てるだけになる。登録済みの 8 コレクションはどれも持たない。設定を読めないときは作る（従来どおり）。
 
 #### メソッド: `_apply_excluded_collections`
 
@@ -2004,6 +2007,7 @@ __all__ = [
 | 3.19 | 2026-12-21 | 業界のコレクションが無いとき業界の外を探さないようにした（`_apply_allowed_collections` が空を返し、`execute` が `scope_missing` で失敗する。P-09）。上位 N 件に切る前の候補 `last_candidates`（評価用）を追加。動的閾値（1 位 0.98 以上で 1 件化）を削除（P-11。§5.3） |
 | 3.20 | 2026-12-22 | 回答の合計金額の書き間違いへの対策。§5.4 の構成ルール 2 に「式を先に書く・聞かれた範囲だけを足す」を追加し、`ReasoningTool` が、式と合計の食い違いを見つけたら 1 回だけ書き直させるようにした（`find_amount_conflicts()`・`_generate()`・`_rewrite_if_amounts_conflict()` を新設。`tests/test_answer_amount_conflicts.py`） |
 | 3.21 | 2026-12-23 | §4.4 `_apply_allowed_collections` の注記が「一致 0 件なら制限を掛けない」のまま残っていたのを、今の動き（検索しない）に直した |
+| 3.22 | 2026-12-24 | `_embed_query_once` の引数をコレクション名の一覧に変え、sparse を持つコレクションがあるときだけ sparse を作る形にした（`performance_levers.md` M-8） |
 
 ---
 

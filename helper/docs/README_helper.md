@@ -1,6 +1,6 @@
 # README_helper.md - helper/ ディレクトリ概要
 
-**Version 1.6** | 最終更新: 2026-10-13
+**Version 1.7** | 最終更新: 2026-12-24
 
 `helper/` の入口となる文書。ディレクトリの役割・モジュール索引・組み合わせ方・import のしかた・既知の制約をまとめる。
 文書を新しく書く／直す前に、まずここを見る。
@@ -31,7 +31,7 @@
 本番で効いているのは主に 3 つ:
 
 - `helper_embedding.py` — Gemini Embedding（3072 次元）。検索クエリ・登録文書の埋め込み（`qdrant_client_wrapper.py` / `services/qdrant_service.py` 経由）と、根拠検証（`grace/confidence.py`）が使う
-- `helper_embedding_sparse.py` — hybrid 検索の疎ベクトル（任意。`grace/tools.py` が検索の前に 1 回だけ作る）
+- `helper_embedding_sparse.py` — hybrid 検索の疎ベクトル（任意。検索先に疎ベクトルを持つコレクションがあるときだけ、`grace/tools.py` が検索の前に 1 回作る）
 - `helper_llm.py` — **データ準備側**（チャンク化・Q/A 生成）の LLM クライアント（Anthropic）。GRACE-Support / GRACE-Review の推論は `grace/llm_compat.py` を使い、ここは通らない
 
 残る `helper_text.py` は、Q/A 生成の入力 CSV を整える `clean_text()` 1 関数だけのモジュールである。
@@ -111,7 +111,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | モジュール | 文書 | 種別 | 行数 | Ver | 本番の呼び出し元 | 概要 |
 |---|---|---|---:|---|---|---|
 | `helper_embedding.py` | [`helper_embedding.md`](./helper_embedding.md) | E | 634 | 1.1 | `qdrant_client_wrapper` / `services/qdrant_service` / `grace/confidence` / `qa_generation/semantic` | Embedding クライアント（Gemini 既定） |
-| `helper_embedding_sparse.py` | [`helper_embedding_sparse.md`](./helper_embedding_sparse.md) | E | 472 | 1.0 | `qdrant_client_wrapper`（← `grace/tools` / `agent_tools`） | 疎ベクトル（SPLADE・negative cache） |
+| `helper_embedding_sparse.py` | [`helper_embedding_sparse.md`](./helper_embedding_sparse.md) | E | 473 | 1.1 | `qdrant_client_wrapper`（← `grace/tools` / `agent_tools`） | 疎ベクトル（SPLADE・negative cache） |
 | `helper_llm.py` | [`helper_llm.md`](./helper_llm.md) | E | 544 | 1.1 | `chunking/async_api_client` / `qa_generation/smart_qa_generator` / `qa_generation/semantic` / `services/qa_service` | データ準備の LLM クライアント（Anthropic 既定） |
 | `helper_text.py` | [`helper_text.md`](./helper_text.md) | E | 219 | 2.0 | `qa_generation/data_io` | `clean_text()` だけ |
 | ~~`helper_rag.py`~~ | 旧 `helper_rag.md`（2026-10-13 に削除。git 履歴に残る） | — | — | — | — | **2026-10-11 に削除**。`clean_text` の再エクスポート以外に呼び出し元が無く、import 時に `logging.basicConfig` を呼んでいた |
@@ -312,3 +312,4 @@ print(root.level, len(root.handlers))
 | 1.4 | 2026-10-11 | `qa_generation` が import でルートロガーを INFO にしなくなったのに追随し、§ の import 副作用の例の出力（`20 1` → `30 0`）と注記を直した（実行して確かめた） |
 | 1.5 | 2026-10-12 | backend/docs/ の横断文書の廃止（2026-10-12）に追随し、参照先を backend/app/docs/README_app.md・backend/app/api/docs/README_api.md・backend/app/core/docs/core_process_flow.md などへ付け替えた |
 | 1.6 | 2026-10-13 | docs/archive/ を削除したのに追随（旧文書への参照を「2026-10-13 に削除。git 履歴に残る」へ） |
+| 1.7 | 2026-12-24 | `helper_embedding_sparse.md` v1.1 に追随（使わない疎ベクトルを作らない） |

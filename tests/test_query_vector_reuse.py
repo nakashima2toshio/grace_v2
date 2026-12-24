@@ -24,6 +24,9 @@
   3. 失敗しても検索が続くこと（劣化動作）
   4. sparse だけ失敗しても dense は使われること
   5. 1 コレクションなら下位へ任せること（経路を増やさない）
+  6. sparse を持つコレクションが検索先に無ければ、sparse を作らないこと（M-8・2026-12-24）。
+     登録済みの 8 コレクションはどれも sparse を持たず、作っても捨てるだけだった。
+     起動後の 1 回目はモデルの読み込みで数秒かかる
 
 ⚠️ Qdrant にも Gemini にも接続しない。
 """
@@ -34,11 +37,13 @@ from types import SimpleNamespace
 
 import pytest
 
+import agent_tools
 from grace.tools import RAGSearchTool
 
 COLLECTIONS = ["gov_faq_anthropic", "gov_laws_anthropic", "ec_faq_anthropic"]
 DENSE = [0.1] * 3072
 SPARSE = SimpleNamespace(indices=[1, 2], values=[0.5, 0.5])
+REAL_SEARCH = agent_tools.search_rag_knowledge_base_structured  # wired が差し替える前の本物
 
 
 @pytest.fixture()
@@ -60,8 +65,11 @@ def tool():
 
 @pytest.fixture()
 def wired(monkeypatch):
-    """埋め込み呼び出しと検索呼び出しを記録する。"""
-    calls = {"dense": [], "sparse": [], "search": []}
+    """埋め込み呼び出しと検索呼び出しを記録する。
+
+    `has_sparse` は sparse ベクトルを持つコレクションの名前（既定は全部）。
+    """
+    calls = {"dense": [], "sparse": [], "search": [], "has_sparse": set(COLLECTIONS)}
 
     def _dense(q):
         calls["dense"].append(q)
@@ -75,6 +83,11 @@ def wired(monkeypatch):
         calls["search"].append((col, kwargs))
         return []
 
+    monkeypatch.setattr("qdrant_client_wrapper.get_qdrant_client", lambda *_a, **_k: object())
+    monkeypatch.setattr(
+        "qdrant_client_wrapper._get_vector_config",
+        lambda _client, name: {"has_sparse": name in calls["has_sparse"]},
+    )
     monkeypatch.setattr("qdrant_client_wrapper.embed_query", _dense, raising=False)
     monkeypatch.setattr(
         "qdrant_client_wrapper.embed_sparse_query_unified", _sparse, raising=False
@@ -173,17 +186,74 @@ class TestDegradesGracefully:
 class TestEmbedQueryOnce:
 
     def test_returns_both_vectors(self, tool, wired):
-        assert tool._embed_query_once("質問", 3) == (DENSE, SPARSE)
+        assert tool._embed_query_once("質問", COLLECTIONS) == (DENSE, SPARSE)
 
     def test_single_collection_returns_none(self, tool, wired):
-        assert tool._embed_query_once("質問", 1) == (None, None)
+        assert tool._embed_query_once("質問", COLLECTIONS[:1]) == (None, None)
         assert wired["dense"] == []
 
     def test_zero_collections_returns_none(self, tool, wired):
-        assert tool._embed_query_once("質問", 0) == (None, None)
+        assert tool._embed_query_once("質問", []) == (None, None)
 
     def test_logs_the_reuse_count(self, tool, wired, caplog):
         with caplog.at_level(logging.INFO):
-            tool._embed_query_once("質問", 7)
+            tool._embed_query_once("質問", COLLECTIONS)
 
-        assert "7 コレクションで再利用" in caplog.text
+        assert "3 コレクションで再利用" in caplog.text
+
+
+# =============================================================================
+# ④ 使わない sparse は作らない（M-8）
+# =============================================================================
+
+class TestSparseOnlyWhenUsed:
+
+    def test_not_computed_when_no_collection_has_sparse(self, tool, wired):
+        wired["has_sparse"].clear()
+
+        tool.execute(query="住民票の写しの取り方は？")
+
+        assert wired["sparse"] == [], "捨てるだけの sparse を作っている"
+        assert len(wired["dense"]) == 1
+        assert len(wired["search"]) == len(COLLECTIONS)
+        for _col, kwargs in wired["search"]:
+            assert kwargs == {"precomputed_query_vector": DENSE}
+
+    def test_computed_once_when_one_collection_has_sparse(self, tool, wired):
+        wired["has_sparse"].intersection_update({COLLECTIONS[-1]})
+
+        tool.execute(query="住民票の写しの取り方は？")
+
+        assert len(wired["sparse"]) == 1
+
+    def test_computed_when_the_config_cannot_be_read(self, tool, wired, monkeypatch):
+        """分からないときは従来どおり作る（検索の質を黙って落とさない）。"""
+        def _boom(_client, _name):
+            raise RuntimeError("Qdrant error")
+
+        monkeypatch.setattr("qdrant_client_wrapper._get_vector_config", _boom)
+
+        assert tool._embed_query_once("質問", COLLECTIONS) == (DENSE, SPARSE)
+
+    @pytest.mark.parametrize("has_sparse, expected", [(False, None), (True, SPARSE)])
+    def test_search_function_does_not_recompute_it(self, wired, monkeypatch, has_sparse, expected):
+        """事前計算で省いた sparse を、下位の検索がコレクションごとに作り直さない。"""
+        seen = []
+        name = COLLECTIONS[0]
+        wired["has_sparse"].clear()
+        if has_sparse:
+            wired["has_sparse"].add(name)
+        monkeypatch.setattr(agent_tools, "get_existing_collections_cached", lambda: [name])
+        monkeypatch.setattr(
+            agent_tools, "embed_sparse_query_unified",
+            lambda q: wired["sparse"].append(q) or SPARSE,
+        )
+        monkeypatch.setattr(
+            agent_tools, "search_collection",
+            lambda **kw: seen.append(kw["sparse_vector"]) or [],
+        )
+
+        REAL_SEARCH(query="質問", collection_name=name, precomputed_query_vector=DENSE)
+
+        assert seen == [expected]
+        assert len(wired["sparse"]) == (1 if has_sparse else 0)

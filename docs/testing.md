@@ -1,6 +1,6 @@
 # backend テストの地図 ドキュメント
 
-**Version 2.39** | 最終更新: 2026-12-24
+**Version 2.40** | 最終更新: 2026-12-24
 
 ---
 
@@ -81,7 +81,7 @@ uv run --no-sync pytest tests -q -rs
 > ⚠️ **`tests` が import するパッケージを足したら `requirements-test.txt` に追記する。**
 > CI はこのファイルを読むので、YAML 側を直す必要は無い。
 
-**実測（2026-12-24・Mac・Qdrant / Redis に接続しない状態。4 つに分けて並行実行した合計）**: `1925 passed, 34 skipped`。
+**実測（2026-12-24・Mac・Qdrant / Redis に接続しない状態）**: `1930 passed, 34 skipped`。
 スキップの内訳は、結合テスト 26 件（§1.1）・E2E 7 件（§1.2）・`test_mcp_server.py` 1 件。
 
 ### 1.1 結合テスト（実 Qdrant / Redis）
@@ -483,3 +483,4 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | 2.37 | 2026-12-23 | §1 の全体の実測を 2026-12-23 の値（1898 passed, 34 skipped）に更新し、スキップの内訳を書いた（2026-09-16 の 978 passed のままだった） |
 | 2.38 | 2026-12-23 | §2 に `test_review_separate_page.py`（17 件）を追加し、§1 の全体の実測を更新 |
 | 2.39 | 2026-12-24 | §2 に `test_register_requires_qa_columns.py`（6 件）を追加し、§1 の全体の実測を更新 |
+| 2.40 | 2026-12-24 | §1 の全体の実測を更新（`test_query_vector_reuse.py` に 5 件追加） |

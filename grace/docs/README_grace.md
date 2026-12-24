@@ -1,6 +1,6 @@
 # README_grace.md - grace/ ディレクトリ概要
 
-**Version 2.10** | 最終更新: 2026-12-23
+**Version 2.11** | 最終更新: 2026-12-24
 
 `grace/` パッケージの入口となる文書。ディレクトリの役割・設計の考え方・モジュール索引・使い方・公開 API をまとめる。
 文書を新しく書く／直す前に、まずここを見る。
@@ -203,7 +203,7 @@ class START,P1,P2,P3,P4,P5,MEM,DONE default
 |---|---|---|---:|---|---|
 | `planner.py` | [`planner.md`](./planner.md) | E | 1295 | 3.21 | A・計画。0-(A) で整理した話題から観点ごとの `ExecutionPlan` を作る（`create_plan_for_topic`）。リプランは LLM 計画 |
 | `executor.py` | [`executor.md`](./executor.md) | E | 2426 | 4.28 | A・実行。計画どおりの実行と ReAct ループ（設定で切り替え）、動的フォールバック、介入・リプラン・全体信頼度 |
-| `tools.py` | [`tools.md`](./tools.md) | E | 2049 | 3.21 | A・実行。`ToolRegistry` と 5 つのツール（`WebSearchTool` を含む）。回答の式と合計の食い違いも見る |
+| `tools.py` | [`tools.md`](./tools.md) | E | 2053 | 3.22 | A・実行。`ToolRegistry` と 5 つのツール（`WebSearchTool` を含む）。回答の式と合計の食い違いも見る |
 | `confidence.py` | [`confidence.md`](./confidence.md) | E | 2136 | 2.15 | A・評価。多軸の信頼度・根拠検証（支持率）・介入レベルの判定 |
 | `calibration.py` | [`calibration.md`](./calibration.md) | E | 813 | 1.2 | A・評価。温度スケーリングによる較正と ECE |
 | `intervention.py` | [`intervention.md`](./intervention.md) | E | 1651 | 1.11 | A・制御。HITL の振り分け・動的しきい値・確認フロー |
@@ -526,3 +526,4 @@ PY
 | 2.8 | 2026-12-21 | 業界のナレッジが無いときの検索（P-09）・動的閾値の削除（P-11）・`last_candidates` に追随（`tools.md` の行数・Ver） |
 | 2.9 | 2026-12-22 | 回答の金額の食い違いを見つけて書き直す `find_amount_conflicts()` の追加に追随（`tools.md` の行数・Ver） |
 | 2.10 | 2026-12-23 | `tools.md` v3.21・`config.md` v1.24・`grace_process_flow.md` v4.5 に追随（行数・Ver） |
+| 2.11 | 2026-12-24 | `tools.md` v3.22 に追随（行数・Ver） |
