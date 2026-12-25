@@ -1,6 +1,6 @@
 # ReviewPanel.tsx - 文書 → 指摘 パネル ドキュメント
 
-**Version 1.13** | 最終更新: 2026-12-23
+**Version 1.14** | 最終更新: 2026-12-26
 
 ---
 
@@ -571,7 +571,7 @@ class S,V,R,Go,Err,Fail,Stream,I,M,D,Sel default
 | `src/state/staleResult.test.ts` | 結果が入力欄の文書のものか（2026-10-03 追加） | 6 |
 | `src/components/ReviewForm.examples.test.ts` | 例文チップの中身 | 17 |
 | `src/state/metaFetch.test.ts` | メタ取得失敗の文言 | 10 |
-| `src/state/highlight.test.ts` | 原文ハイライトの算出 | 18 |
+| `src/state/highlight.test.ts` | 原文ハイライトの算出 | 24 |
 | `src/state/citations.test.ts` | 出典の派生値 | 13 |
 | `src/state/elapsed.test.ts` / `serverTiming.test.ts` | 所要時間・サーバ時刻 | 22 / 16 |
 | `src/api/client.test.ts` | SSE の張り直し（[`api/client.md`](api/client.md)） | 9 |
@@ -610,3 +610,4 @@ class S,V,R,Go,Err,Fail,Stream,I,M,D,Sel default
 | 1.11 | 2026-12-21 | タブ切替・ページの再読み込みのあとに、実行中・完了したジョブへつなぎ直すようにした（起動したら `rememberJob('review', id, {document, documentTitle})`、マウント時に `recallJob` → `fetchJobStatus` → 覚えた文書で `dispatch('started')` → 再購読。404 なら `forgetJob`）。購読を `subscribe()` に切り出した。[`job_store.md`](../../backend/app/core/docs/job_store.md) |
 | 1.12 | 2026-12-22 | 承認・拒否を送った直後に、購読をつなぎ直すようにした（`StreamSubscription.refresh()`。承認待ちのあいだに backend が再起動すると切断が画面へ伝わらず、結果が出るまで約 40 秒「実行中…」のままだった。[`api/client.md`](api/client.md) §3.2） |
 | 1.13 | 2026-12-23 | `review_notes`（判定しなかった項目の知らせ）の表示を追加 |
+| 1.14 | 2026-12-26 | テスト件数を更新（`highlight` 18 → 24。選んだ指摘を重なりより優先してハイライトする） |

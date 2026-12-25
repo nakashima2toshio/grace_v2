@@ -1,6 +1,6 @@
 # README_frontend.md - frontend/ 責務・構成・モジュール構造
 
-**Version 3.17** | 最終更新: 2026-12-23
+**Version 3.18** | 最終更新: 2026-12-26
 
 `frontend/`（Vite + React 18 + TypeScript）の**入口文書**である。
 前半（§1〜§7）で frontend の責務・構成・モジュール構造・データの流れを説明し、
@@ -553,7 +553,7 @@ result の型が違うため**無理にジェネリック化しない**方針で
 |---|---|---:|---|:--:|
 | `App.md` | `App.tsx` — タブ切替・パネルの振り分け・ヘッダーのモデル選択 | 179 | 1.9 | ★★ |
 | `SupportPanel.md` | `components/SupportPanel.tsx` — 基本版 / GRACE-Support 共用 | 230 | 1.11 | ★★★ |
-| `ReviewPanel.md` | `components/ReviewPanel.tsx` — GRACE-Review 本体 | 274 | 1.13 | ★★★ |
+| `ReviewPanel.md` | `components/ReviewPanel.tsx` — GRACE-Review 本体 | 274 | 1.14 | ★★★ |
 | `DataPanel.md` | `components/DataPanel.tsx` — データ管理タブの枠（サブタブ） | 116 | 1.7 | ★★ |
 | `DataJobPanel.md` | `components/DataJobPanel.tsx` — チャンキング / Q/A 作成 / 登録ジョブ | 741 | 1.14 | ★★★ |
 | `CollectionPanel.md` | `components/CollectionPanel.tsx` — コレクション管理 | 415 | 1.7 | ★★ |
@@ -572,12 +572,12 @@ result の型が違うため**無理にジェネリック化しない**方針で
 | 文書 | 対象 | 実装行数 | 版 | 重要度 |
 |---|---|---:|---|:--:|
 | `AnswerCard.md` | `components/AnswerCard.tsx` | 241 | 1.6 | ★★★ |
-| `FindingList.md` | `components/FindingList.tsx` | 141 | 1.4 | ★★ |
+| `FindingList.md` | `components/FindingList.tsx` | 141 | 1.5 | ★★ |
 | `Markdown.md` | `components/Markdown.tsx`（`markdown/parseMarkdown.ts`） | 114 | 1.3 | ★★ |
 | `Timeline.md` | `components/Timeline.tsx` | 77 | 1.2 | ★★ |
 | `StepTimeline.md` | `components/StepTimeline.tsx` | 45 | 1.3 | ★★ |
 | `ReviewTimeline.md` | `components/ReviewTimeline.tsx` | 64 | 1.3 | ★ |
-| `DocumentView.md` | `components/DocumentView.tsx` | 62 | 1.5 | ★ |
+| `DocumentView.md` | `components/DocumentView.tsx` | 62 | 1.6 | ★ |
 | `JobClock.md` | `components/JobClock.tsx` — 開始行 / 完了行 | 47 | 1.1 | ★ |
 | `MetaErrorBanner.md` | `components/MetaErrorBanner.tsx` — メタ取得失敗の表示 | 24 | 1.1 | ★ |
 
@@ -586,7 +586,7 @@ result の型が違うため**無理にジェネリック化しない**方針で
 | 文書 | 内容 | 版 | 備考 |
 |---|---|---|---|
 | `README_frontend.md` | 本書（責務・構成・モジュール構造・棚卸し） | 冒頭の Version | — |
-| `review_ui.md` | GRACE-Review 画面全体の設計を俯瞰する**横断文書** | 1.12 | 対応する `.tsx` は無い。個別仕様は各 `<Component>.md` が正 |
+| `review_ui.md` | GRACE-Review 画面全体の設計を俯瞰する**横断文書** | 1.13 | 対応する `.tsx` は無い。個別仕様は各 `<Component>.md` が正 |
 
 ### 8.5 純ロジック（`state/` ・ `api/` ・ `markdown/`）
 
@@ -641,7 +641,7 @@ result の型が違うため**無理にジェネリック化しない**方針で
 | | `browserStorage.ts` | 52 | `sessionStorage` への入口（例外を受け止める。上の 3 つが使う） |
 | | `activeJobs.ts` | 118 | 実行中ジョブの `job_id` 保持（`sessionStorage`。再マウント・再読み込み時の再購読） |
 | **表示用の派生値** | `citations.ts` | 76 | 出典文字列（`[社内]` / `[Web]`）の解析 |
-| | `highlight.ts` | 117 | 原文を非該当テキストと指摘スパンへ分割（XSS 回避のためデータだけ作る）。原文ペインの見出し（`documentViewHeading`） |
+| | `highlight.ts` | 133 | 原文を非該当テキストと指摘スパンへ分割（XSS 回避のためデータだけ作る）。重なりは選択中の指摘を優先。原文ペインの見出し（`documentViewHeading`） |
 | | `staleResult.ts` | 28 | GRACE-Review の結果が入力欄の文書のものか（例文ボタンで差し替えて未実行なら古い） |
 | | `elapsed.ts` | 179 | 所要時間の整形・サーバ権威タイムスタンプの採否 |
 | | `documentLimit.ts` | 52 | 文字数上限の判定・表示文言・アナウンス文言 |
@@ -665,11 +665,11 @@ result の型が違うため**無理にジェネリック化しない**方針で
 
 ## 11. テスト件数（実測）
 
-**2026-12-23 に `cd frontend && npx vitest run` を実行した実測値（`formMemory.test.ts` が 13 → 19 件、`tabMemory.test.ts` 5 件を新設）。記憶で書かないこと。**
+**2026-12-26 に `cd frontend && npx vitest run` を実行した実測値（`highlight.test.ts` が 18 → 24 件）。記憶で書かないこと。**
 
 ```
 Test Files  27 passed (27)
-     Tests  368 passed (368)
+     Tests  374 passed (374)
 ```
 
 | テストファイル | 件数 |
@@ -684,7 +684,7 @@ Test Files  27 passed (27)
 | `markdown/parseMarkdown.test.ts` | 16 |
 | `state/reviewReducer.test.ts` | 13 |
 | `state/formMemory.test.ts` | 19 |
-| `state/highlight.test.ts` | 18 |
+| `state/highlight.test.ts` | 24 |
 | `state/staleResult.test.ts` | 6 |
 | `state/citations.test.ts` | 13 |
 | `state/tabKeys.test.ts` | 12 |
@@ -812,3 +812,4 @@ rm docs/state/_ex.ts
 | 3.15 | 2026-12-23 | 再読み込みのあとに開いていたタブと入力欄が戻るようにしたのにあわせ、§7.4 のブラウザストレージを表にし、`tabMemory.ts`・`browserStorage.ts` を追加（state 23 → 25）。行数・Ver・テスト件数（368 件）を追随させた |
 | 3.16 | 2026-12-23 | §8 の索引の版を各文書の実際の版へそろえた（`ConfirmModal`・`QuestionSelectModal`・`StepTimeline`・`ReviewTimeline`・`review_ui`・`state/*.md`）。本書の行のファイル名を `README_frontend.md` に直した |
 | 3.17 | 2026-12-23 | 特商法の表記が別ページにある広告（`separate_page`）の実装に追随（索引の行数・Ver） |
+| 3.18 | 2026-12-26 | 選んだ指摘を重なりより優先してハイライトするのに追随。§8 の版、§10 の `highlight.ts`（133 行）、§11 のテスト件数を **27 ファイル / 374 件**（実測・`highlight.test.ts` 18 → 24）へ更新 |

@@ -1,6 +1,6 @@
 # components/ReviewPanel ほか - GRACE-Review UI ドキュメント
 
-**Version 1.12** | 最終更新: 2026-12-23
+**Version 1.13** | 最終更新: 2026-12-26
 
 ---
 
@@ -91,7 +91,7 @@
 | ジョブ起動 | `ReviewPanel.submit()` | `startReview()` → `subscribeStream(..., 'review')` |
 | 進捗の畳み込み | `reviewReducer` | SSE イベント列 → `ReviewJobState` |
 | 原文ハイライト | `buildHighlights()` + `DocumentView` | オフセットで原文を断片へ分割 |
-| 重なり解消 | `resolveOverlaps()` | severity の高い方を優先 |
+| 重なり解消 | `resolveOverlaps()` | 選択中の指摘を最優先、次に severity の高い方 |
 | 相互ジャンプ | `select_finding` アクション | ハイライト ⇔ 指摘カードの選択同期 |
 | 指摘の並び替え | `FindingList.sortFindings()` | severity 降順 → 原文の出現順 |
 
@@ -393,7 +393,7 @@ flowchart LR
     Sub --> Ev["SupportEvent"]
     Ev --> Red["reviewReducer<br>dispatch({type:'event'})"]
     Red --> Res["ReviewResult"]
-    Res --> HL["buildHighlights(document, findings)"]
+    Res --> HL["buildHighlights(document, findings, selectedId)"]
     HL --> DV["DocumentView"]
     Res --> FL["FindingList / FindingSummaryBar"]
     DV --> Sel["select_finding"]
@@ -413,7 +413,7 @@ class User,Form,Start,JobId,Sub,Ev,Red,Res,HL,DV,FL,Sel default
 | 断片を連結すると原文に戻る | 文字の欠落・重複は画面上気づきにくく、最も厄介な出方をする |
 | 範囲外オフセットの指摘は無視する | バックエンドの不整合で本文が欠けないようにする |
 | `start >= end` の空スパンは捨てる | 空の `<mark>` を作らない |
-| 重なりは severity の高い方を残す | 同じ文言が複数ルールに触れるのは普通に起きる |
+| 重なりは、選択中の指摘を最優先に、次に severity の高い方を残す | 同じ文言が複数ルールに触れるのは普通に起きる。隠れた側のカードを選んだときも場所を示す |
 | 入力配列を破壊しない | React の再描画で副作用が出ないようにする |
 
 > ⚠️ **`dangerouslySetInnerHTML` は使わない。** 分割結果を React 要素の配列として
@@ -610,7 +610,7 @@ document.slice(finding.start, finding.end) === finding.excerpt
 | テストファイル | 対象 | 件数 | 実行 |
 |---|---|:---:|---|
 | `src/state/reviewReducer.test.ts` | reducer の畳み込み | 13 | `npm test` |
-| `src/state/highlight.test.ts` | ハイライト分割・重なり解消 | 18 | `npm test` |
+| `src/state/highlight.test.ts` | ハイライト分割・重なり解消 | 24 | `npm test` |
 | `src/state/jobReducer.test.ts` | Support の reducer（既存） | 7 | `npm test` |
 | `src/markdown/parseMarkdown.test.ts` | Markdown パーサ（既存） | 16 | `npm test` |
 
@@ -644,3 +644,4 @@ document.slice(finding.start, finding.end) === finding.excerpt
 | 1.10 | 2026-10-14 | 索引の改名（frontend/docs/README.md → README_frontend.md、README_api.md → README_backend_api.md、README_core.md → README_backend_core.md）に合わせて参照を付け替えた |
 | 1.11 | 2026-12-23 | 再読み込みのあとに前回のジョブ・文書・結果が戻るようになったこと（`activeJobs`・`formMemory` の `sessionStorage`）と、承認直後のつなぎ直し（`refresh()`）に追随した（責務・§3.1・§3.2・§4.1） |
 | 1.12 | 2026-12-23 | `ReviewForm` の `separatePage` を追加。`useWeb` の既定が ON のまま古かったので OFF に直した |
+| 1.13 | 2026-12-26 | 選んだ指摘を重なりより優先してハイライトするのに追随。テスト件数を更新（`highlight` 18 → 24） |
