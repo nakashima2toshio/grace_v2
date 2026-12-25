@@ -1,6 +1,6 @@
 # GRACE-Review 規程 RAG の整備 TODO
 
-**Version 3.17** | 作成日: 2026-09-30 | 最終更新: 2026-12-26 | 対象コミット: `2e9f3a3`（master）＋本 PR
+**Version 3.18** | 作成日: 2026-09-30 | 最終更新: 2026-12-26 | 対象コミット: `2e9f3a3`（master）＋本 PR
 
 ---
 
@@ -113,7 +113,7 @@ Claude の実行環境からは e-Gov などへ到達できない。記憶から
 | 2.17 | — | 文字列で決まる事実で補う（tokusho-01 の購入時の送料・policy-01 の返品条件） | Claude | ✅ PR #247・grace_v2_local #170。`review_facts.py`。実機（26b）で OK 例が指摘 0・抑止 1、表記漏れLP案で tokusho-01 の送料漏れを確認（2026-10-03） |
 | 2.18 | — | 結果が入力欄の文書のものでないと画面に出す | Claude | ✅ PR #247・grace_v2_local #170。`state/staleResult.ts`。実機で警告を確認（2026-10-03） |
 | 2.19 | — | 本文の列だけの CSV を登録すると、中身が空の資料になる | Claude | ✅ **2026-12-24 に対応済み**。`register_to_qdrant.py` は `text` / `Combined_Text` 列や `--text-col` だけの CSV も受け付けていたが、保存するのは `question` / `answer` の列だけなので、検索には当たるのに中身が空の資料になっていた。2 列がそろっていない CSV は、Qdrant に触る前にエラーで止める（CLI・データ管理タブとも。`tests/test_register_requires_qa_columns.py`）。登録済みの 3,618 件に該当は無かった。**grace_v2_local も 2026-12-25 に対応済み**（nakashima2toshio/grace_v2_local#252） |
-| 2.20 | — | 場所の重なる指摘は、隠れた側を選んでも原文がハイライトされない | Claude | ✅ **2026-12-26 に対応済み**。E2E の保存結果では「化粧品LP案」24 回中 16 回で重なりがあった（主に keihyo-04 と tokusho-01 の「通常価格 …」）。選択中の指摘を重なりより優先して表示する（`frontend/src/state/highlight.ts`・`highlight.test.ts`）。判定の結果は変わらない。**grace_v2_local は未対応** |
+| 2.20 | — | 場所の重なる指摘は、隠れた側を選んでも原文がハイライトされない | Claude | ✅ **2026-12-26 に対応済み**。E2E の保存結果では「化粧品LP案」24 回中 16 回で重なりがあった（主に keihyo-04 と tokusho-01 の「通常価格 …」）。選択中の指摘を重なりより優先して表示する（`frontend/src/state/highlight.ts`・`highlight.test.ts`）。判定の結果は変わらない。grace_v2_local にも 2026-12-26 に同じ修正を入れた |
 
 ---
 
@@ -197,3 +197,4 @@ class A,B,C,D,E,F,G,H default
 | 3.15 | 2026-12-24 | 2.19 を対応済みにした |
 | 3.16 | 2026-12-25 | 2.5・2.19 を両リポジトリとも完了にした（grace_v2_local 側の対応） |
 | 3.17 | 2026-12-26 | 2.10 を調べて見送りにした。調査で見つけた、重なった指摘のハイライトの問題を 2.20 として足し、対応済みにした |
+| 3.18 | 2026-12-26 | 2.20 を grace_v2_local でも対応済みにした |
