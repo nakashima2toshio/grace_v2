@@ -1,6 +1,6 @@
 # eval_support.py - GRACE-Support の評価（Evals） ドキュメント
 
-**Version 1.8** | 最終更新: 2026-12-23
+**Version 1.9** | 最終更新: 2026-12-28
 
 ---
 
@@ -470,6 +470,7 @@ print(compare(load_results(Path("logs/eval/before")), load_results(Path("logs/ev
 
 **元データ**: 正解の根拠は、許可コレクション 2 つの元データ（`qa_output/` の `saas_docs` / `saas_api`・`gov_faq` / `gov_laws`・
 `ec_policy` / `ec_faq` の CSV。各 10 件）。`saas_docs` 以外の 5 つは、2026-12-17 に Qdrant の中身から書き出した写しである。
+`ec_policy_anthropic` には、このほかに取引条件をまとめた `ec_policy_terms.csv` の 1 行がある（2026-12-28。GRACE-Review の policy-01 用で、値は `ec_policy.csv` と同じ）。
 **コレクションを更新したら CSV も直す**（問題の検査は CSV を見るので、ずれても気付けない）。
 
 **正解の確認（2026-12-23）**
@@ -580,6 +581,7 @@ print(compare(load_results(Path("logs/eval/before")), load_results(Path("logs/ev
 | 1.6 | 2026-12-19 | 検索の決め方（計画どおり／Claude が決める）の比較を §7 に記録。問題ファイル `multi_hop_*.csv`（10 問）と `eval_react.sh` を追加し、`summary.json` の条件に `react_enabled` を残すようにした |
 | 1.7 | 2026-12-22 | 式と合計の金額が食い違う回答を `wrong_answer` にした（`amount_conflicts()`。判定は `grace.tools.find_amount_conflicts`）。以前は、冒頭の合計が間違っていても、後ろに正しい金額があれば `resolved` だった。この変更より前の結果と `--baseline` で比べるときは、前の結果の判定は当時のまま |
 | 1.8 | 2026-12-23 | 迷いやすい 6 問の正解を利用者が確認し、元のままとしたことを §7 に記録（問題ファイルは変えていない。残りは下書きのまま） |
+| 1.9 | 2026-12-28 | 元データの説明に、`ec_policy_anthropic` へ足した `ec_policy_terms.csv` を追記 |
 
 ---
 
