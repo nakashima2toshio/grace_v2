@@ -1,6 +1,6 @@
 # core/rulesets.py - 文書レビューのルールセット定義 ドキュメント
 
-**Version 1.11** | 最終更新: 2026-12-28
+**Version 1.12** | 最終更新: 2026-12-29
 
 > **本書の位置づけ**: `backend/app/core/rulesets.py`（`RuleSet` / `RuleItem`（`ec_ad`・23 ルール）— **ルール定義の正本**）の **IPO リファレンス**。
 > 引くための文書であり、**設計の「なぜ」と処理の流れは上位の文書が正本**である。
@@ -727,6 +727,8 @@ print(get_ruleset(None))           # None
 > 📝 `policy-01` だけは**法令違反ではなく社内整合性**の指摘で、`law` が `社内規程`・`article` が `—` になる。
 > ② Retrieve も既定と違い、`evidence_query` と `evidence_collections`（`ec_policy_anthropic`）で
 > 上書きしている（理由は §4.2 の注記）。
+> 判定基準では、購入時の送料（「送料無料」など）と返品・交換の返送料を比べないよう明記している
+> （比べると「送料無料」の広告を毎回誤検知した。2026-12-29 実測 10 / 10 → 0 / 10）。
 
 ---
 
@@ -886,6 +888,7 @@ GRACE-Review が条文つきの指摘を出すには、② Retrieve が引く規
 | 1.9 | 2026-10-14 | 索引の改名（backend/app/docs/README_app.md → README_backend_app.md）に合わせて参照を付け替えた |
 | 1.10 | 2026-12-23 | `RuleItem.separate_page_ok` と `RuleSet.separate_page_rules` を追加。`always_check_rules` の件数が 6 のまま古かったので 7 に直した |
 | 1.11 | 2026-12-28 | 規程コレクションの準備に、policy-01 用の見本 `ec_policy_terms.csv` の登録コマンドと書き方の注意を足した |
+| 1.12 | 2026-12-29 | `policy-01` の判定基準に、購入時の送料と返品の返送料は別と足したのに追随 |
 
 ---
 
