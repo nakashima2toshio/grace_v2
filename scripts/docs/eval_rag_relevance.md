@@ -1,6 +1,6 @@
 # eval_rag_relevance.py - 検索結果の判定だけの評価 ドキュメント
 
-**Version 1.1** | 最終更新: 2026-12-29
+**Version 2.0** | 最終更新: 2026-12-29
 
 ---
 
@@ -24,13 +24,13 @@
 `scripts/eval_rag_relevance.py` は、社内検索のあとの「この検索結果で質問に答えられるか」の判定（[`relevance.md`](../../grace/docs/relevance.md)）だけを、
 正解つきの「質問＋検索結果」で測る CLI です。回答まで流すと検索語も回答も毎回変わるので、質問と検索結果の文を固定して判定だけを繰り返します。
 
-> ⚠️ **課金される**（Anthropic だけ）。既定の 40 問 × 5 回 × 3 種類 = 600 回で **$0.112・94 秒**（2026-12-29 の実測）。
+> ⚠️ **課金される**（Anthropic だけ）。既定の 40 問 × 5 回 × 2 種類 = 400 回で約 $0.08・1 分ほど（2026-12-29 の実測 800 回・$0.161 から計算）。
 > `--check` だけは課金なし。Qdrant と Gemini の API キーは要らない。
 
 ### 主な責務
 
 - 問題ファイル（CSV）を、課金する前に検査する
-- 前の判定・案 1・案 2（と手直しの案 3）に同じ問題を繰り返し渡し、モデルの出力と時間を残す
+- 前の判定と今の判定に同じ問題を繰り返し渡し、モデルの出力と時間を残す
 - 「足りる」「足りない」の正解を分けて数え、先に決めた合格の基準に照らす
 
 ### 各責務対応のモジュール
@@ -38,7 +38,7 @@
 | # | 責務 | 対応モジュール | 説明 |
 |---|------|--------------|------|
 | 1 | 問題の検査 | `eval_rag_relevance.py`（`load_cases`）＋ `scripts/eval_cases/rag_relevance.csv` | 空の列・値の誤り・`id` の重複をまとめて出す |
-| 2 | 実行と記録 | `eval_rag_relevance.py`（`make_judge` / `run_all`）＋ `grace/relevance.py` | 案 1 は本番と同じ関数。前の判定は指示文と読み取りをこのファイルに残してある |
+| 2 | 実行と記録 | `eval_rag_relevance.py`（`make_judge` / `run_all`）＋ `grace/relevance.py` | `current` は本番と同じ関数。前の判定は指示文と読み取りをこのファイルに残してある |
 | 3 | 集計と合否 | `eval_rag_relevance.py`（`summarize` / `judge_criteria` / `format_report`） | 判定できなかった回は不正解に数える |
 
 ---
@@ -62,7 +62,7 @@ flowchart TB
         CSV["scripts/eval_cases/rag_relevance.csv"]
         REL["grace/relevance.py"]
         API["Anthropic Claude（軽量モデル）"]
-        OUT["logs/eval/（results.jsonl・summary.json）"]
+        OUT["logs/eval/（results.jsonl・summary.json・prompt.txt）"]
     end
     USER --> LOAD
     TEST --> LOAD
@@ -114,7 +114,7 @@ class MAIN,LC,MJ,ALL,SUM,JC,FR default
 
 | モジュール | 用途 |
 |-----------|------|
-| `grace.relevance` | `RELEVANCE_PROMPT` / `judge_relevance`（案 1・案 2） |
+| `grace.relevance` | `judge_relevance`（今の判定）/ `RELEVANCE_PROMPT`（`prompt.txt` に残す） |
 | `grace.llm_compat` | `create_chat_client`（前の判定） |
 | `grace.config` / `grace.usage` | 設定の複製に記録係を付け、LLM 代を数える |
 | `backend.app.core.verticals` | 業界の担当範囲の文 |
@@ -150,10 +150,10 @@ class MAIN,LC,MJ,ALL,SUM,JC,FR default
 | # | パターン | いつ使うか | 例 |
 |---|---------|-----------|----|
 | 1 | 問題ファイルの検査（**課金なし**） | 問題を足した・直したあと | 4.1.1 |
-| 2 | **基本**: 3 種類を比べる | 指示文を決めるとき | 4.1.2 |
+| 2 | **基本**: 前の判定と比べる | 指示文を決めるとき | 4.1.2 |
 | 3 | Python から別の判定役を流す（**課金なし**） | 採点そのものを確かめる | 4.1.3 |
 
-> 📝 **確かめ方（2026-12-29）**: 4.1.1 と 4.1.3、4.1.2 の 1 本目（既定の 3 種類）は実行した。結果は §7。
+> 📝 **確かめ方（2026-12-29）**: 4.1.1 と 4.1.3 は実行した。4.1.2 は、案の比較を終えて種類を 2 つにする前の形で実 LLM に流した（§7）。
 
 #### 4.1.1 問題ファイルの検査
 
@@ -164,14 +164,14 @@ PYTHONPATH=. python3 scripts/eval_rag_relevance.py --check
 # rag_relevance.csv: 40 問（tune 足りる 12 / 足りない 12・check 足りる 8 / 足りない 8）
 ```
 
-#### 4.1.2 基本: 3 種類を比べる
+#### 4.1.2 基本: 前の判定と比べる
 
 ```bash
-# ⚠️ $0.112（2026-12-29 の実測）
+# ⚠️ 約 $0.08
 PYTHONPATH=. python3 scripts/eval_rag_relevance.py
 
-# 本番の指示文だけを測る（モデルを変えたときなど。約 $0.04）
-PYTHONPATH=. python3 scripts/eval_rag_relevance.py --variants plan1
+# 今の判定だけを測る（指示文やモデルを変えたとき。約 $0.05）
+PYTHONPATH=. python3 scripts/eval_rag_relevance.py --variants current
 ```
 
 #### 4.1.3 Python から別の判定役を流す
@@ -182,7 +182,7 @@ from pathlib import Path
 
 from scripts.eval_rag_relevance import CASES_PATH, judge_criteria, load_cases, run_all, summarize
 
-# いつも「足りる」と答える判定役（本番は make_judge("plan1", config, model) を渡す）
+# いつも「足りる」と答える判定役（本番は make_judge("current", config, model) を渡す）
 judges = {"always": lambda case: (True, "")}
 rows = run_all(load_cases(CASES_PATH), 1, judges, Path(tempfile.mkdtemp()))
 summary = summarize(rows)
@@ -208,8 +208,8 @@ def make_judge(variant: str, config: Any, model: str) -> Judge
 
 | 項目 | 内容 |
 |------|------|
-| **Input** | `before` / `plan1` / `plan2` / `plan3`・設定・モデル名 |
-| **Process** | `before` は YES / NO を答えさせ、返事に `YES` があるかを見る。`plan1`〜`plan3` は `judge_relevance()` に指示文を渡す |
+| **Input** | `before` / `current`・設定・モデル名 |
+| **Process** | `before` は YES / NO を答えさせ、返事に `YES` があるかを見る。`current` は `judge_relevance()` を呼ぶ |
 | **Output** | `Case` を受けて `(足りるか。判定できなければ None, モデルの出力)` を返す関数 |
 
 > 📝 前の判定は、空の返事と例外を「足りる」とみなしていた。評価では `error` に分けて数える。
@@ -246,7 +246,7 @@ def run_all(cases, repeat, judges, out: Path, workers=8) -> List[Dict[str, Any]]
 |------|-------|------|
 | `--cases` | `scripts/eval_cases/rag_relevance.csv` | 問題ファイル |
 | `--check` | — | 書式の検査だけ（課金なし） |
-| `--variants` | `before plan1 plan2` | 測る種類（ほかに `plan3`） |
+| `--variants` | `before current` | 測る種類 |
 | `--repeat` | `5` | 全問を N 周 |
 | `--workers` | `8` | 同時に呼ぶ数 |
 | `--out` | `logs/eval/rag_relevance_<日時>` | 出力先（`logs/` は `.gitignore` 済み） |
@@ -256,7 +256,7 @@ def run_all(cases, repeat, judges, out: Path, workers=8) -> List[Dict[str, Any]]
 | `MIN_ACCURACY` | 0.95 | 「足りる」「足りない」それぞれの正解の下限 |
 | `MAX_MEAN_SECONDS` | 2.5 | 1 回の平均時間の上限 |
 | `MUST_PASS` | `ec-hop-04` | 毎回正解でなければ不合格にする問題 |
-| `PLAN2_PROMPT` / `PLAN3_PROMPT` / `BEFORE_PROMPT` | — | 案 2 ／ 手直しの案 ／ 2026-12-29 まで使っていた指示文（直さない） |
+| `BEFORE_PROMPT` | — | 2026-12-29 まで使っていた指示文（直さない） |
 
 基準は測る前に決めた（[`relevance.md`](../../grace/docs/relevance.md) §5.2）。結果を見てから変えない。
 モデルは本番と同じ（`executor.relevance_check_model` → `llm.light_model`）。
@@ -265,7 +265,7 @@ def run_all(cases, repeat, judges, out: Path, workers=8) -> List[Dict[str, Any]]
 
 ## 6. エクスポート
 
-`__all__` の定義はありません。テストは `tests/test_eval_rag_relevance.py`（22 件）。必ず当てる判定役と、いつも同じ答えの判定役で
+`__all__` の定義はありません。テストは `tests/test_eval_rag_relevance.py`（18 件）。必ず当てる判定役と、いつも同じ答えの判定役で
 採点の両端を確かめ、評価の題材が指示文に入っていないことも検査する。
 
 ---
@@ -289,22 +289,25 @@ def run_all(cases, repeat, judges, out: Path, workers=8) -> List[Dict[str, Any]]
 
 **既知の限界**: 質問は 32 種類で、似たものが並ぶ。正解は下書きで、人の確認はまだ。Web 検索をした先の回答が良くなるかは測れない。
 
-**1 回目の実測（2026-12-29・40 問 × 5 回）**: 案 1・案 2 とも**不合格**（「足りる」の正解が 95% に届かない）。
+**実測（2026-12-29・40 問 × 5 回）**: 案 1・案 2 は「足りる」の正解が 95% に届かず不合格。1 回だけ直した今の指示文が**合格**した。
 
 | 種類 | 「足りる」の正解 | 「足りない」の正解 | 確認用だけ（足りる / 足りない） | `ec-hop-04` | 平均 |
 |---|---:|---:|---:|---:|---:|
 | 前の判定 | 44% | 93% | 50% / 95% | 3 / 5 | 0.85 秒 |
 | 案 1 | 61% | **100%** | 55% / 100% | 5 / 5 | 1.37 秒 |
 | 案 2 | 71% | **100%** | 70% / 100% | 5 / 5 | 1.36 秒 |
+| **今の指示文** | **97%** | **100%** | **100% / 100%** | 5 / 5 | 1.31 秒 |
 | 合格の基準 | 95% 以上 | 95% 以上 | — | 5 / 5 | 2.5 秒以下 |
 
-直す用の問題の間違いを読むと、原因は 2 つだった。
+案 1・案 2 の、直す用の問題の間違いを読むと、原因は 2 つだった。
 
 1. **聞かれていない事項を足す。** 「7 月入園の締切」を正しく 6 月 10 日と出したあとで、「申請書の入手先」「4 月入園の期限」を自分で足し、それを満たさないとする（`gov-ans-14`・`saas-ans-14`・`saas-hop-07`・`ec-hop-01`）
 2. **決まり方・対象外・訂正を答えと見ない。** 「個別見積もり」（`saas-ans-11`）、「Pro 以上」（`saas-hop-08`）、質問の金額が誤り（`ec-fp-01`）
 
-これを直したのが案 3（`PLAN3_PROMPT`）で、まだ流していない。手直しは 1 回までと決めてあるので、これで届かなければ A は採らない。
-流すのは `--variants plan3` だけでよい（200 回・約 $0.04）。前の判定との比較は上の表の 93% を使う。
+この 2 つを直したのが今の指示文である。残った間違いは 200 回中 3 回（`saas-hop-08`・`ec-fp-01`・`saas-ans-11` が 1 回ずつ）で、上と同じ種類。
+手直しは 1 回までと決めてあったので、ここで止めた。案 1・案 2 の指示文は採らなかったので消した（git のコミット `b75b78c` に残る）。
+
+> ⚠️ 確認用の 16 問は 2 度流した（1 回目の案の比較と、手直し後）。間違いの中身は見ていないが、次に指示文を直すときは新しい問題を足すほうがよい。
 
 ---
 
@@ -314,6 +317,7 @@ def run_all(cases, repeat, judges, out: Path, workers=8) -> List[Dict[str, Any]]
 |---|---|---|
 | 1.0 | 2026-12-29 | 新規作成。`scripts/eval_rag_relevance.py` と問題ファイル（40 問）の新設に合わせて書き、§4.1.1・§4.1.3 を実行して確かめた。実 LLM では未測定 |
 | 1.1 | 2026-12-29 | 1 回目の実測（案 1・案 2 とも不合格）と原因を §7 に記録し、手直しの案 3 を足した |
+| 2.0 | 2026-12-29 | 手直しした指示文が合格して採用した。種類を `before` / `current` の 2 つにし、使った指示文を `prompt.txt` に残すようにした |
 
 ---
 

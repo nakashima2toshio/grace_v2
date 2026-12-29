@@ -18,7 +18,7 @@ def _truth(case):
     return case.expected == "sufficient", ""
 
 
-def _run(tmp_path, judge, repeat=1, name="plan1"):
+def _run(tmp_path, judge, repeat=1, name="current"):
     return ev.run_all(CASES, repeat, {name: judge}, tmp_path)
 
 
@@ -42,11 +42,10 @@ class TestCases:
 
         assert max(len(c.snippet) for c in CASES) <= Executor.RELEVANCE_SNIPPET_LIMIT
 
-    @pytest.mark.parametrize("prompt", [RELEVANCE_PROMPT, ev.PLAN2_PROMPT, ev.PLAN3_PROMPT])
-    def test_prompts_do_not_contain_the_questions_or_topics(self, prompt):
+    def test_prompt_does_not_contain_the_questions_or_topics(self):
         """指示文に評価の題材を書くと、覚えただけで正解になる。"""
-        assert [c.id for c in CASES if c.question.rstrip("？?") in prompt] == []
-        assert [w for w in ("送料", "代金引換", "児童手当", "プラン", "Pro", "Free", "レート制限", "保育", "申込", "締切", "見積", "無料") if w in prompt] == []
+        assert [c.id for c in CASES if c.question.rstrip("？?") in RELEVANCE_PROMPT] == []
+        assert [w for w in ("送料", "代金引換", "児童手当", "プラン", "Pro", "Free", "レート制限", "保育", "申込", "締切", "見積", "無料") if w in RELEVANCE_PROMPT] == []
 
     def test_format_errors_are_reported_together(self, tmp_path):
         path = tmp_path / "x.csv"
@@ -55,18 +54,6 @@ class TestCases:
         with pytest.raises(ValueError) as e:
             ev.load_cases(path)
         assert all(x in str(e.value) for x in ("split は", "vertical は", "expected は", "空の列", "id が重複"))
-
-
-def test_plan2_only_adds_lines():
-    added = [x for x in ev.PLAN2_PROMPT.splitlines() if x not in RELEVANCE_PROMPT.splitlines()]
-    assert len(added) == 2
-    assert len(ev.PLAN2_PROMPT.splitlines()) == len(RELEVANCE_PROMPT.splitlines()) + 2
-
-
-def test_plan3_replaces_both_steps():
-    """元の手順の文面が変わって置き換えが空振りすると、案 1 をもう一度測ることになる。"""
-    assert "足さない" in ev.PLAN3_PROMPT and "どう決まるかが書いてある" in ev.PLAN3_PROMPT
-    assert ev.PLAN3_PROMPT.count("3. evidence") == 1
 
 
 class TestScoring:
@@ -103,7 +90,7 @@ class TestScoring:
     def test_check_split_mistakes_are_not_named(self, tmp_path):
         """確かめるだけの問題は、どれを間違えたかを出さない。"""
         s = ev.summarize(_run(tmp_path, lambda c: (not _truth(c)[0], "")))
-        text = ev.format_report({"plan1": s})
+        text = ev.format_report({"current": s})
         assert "ec-hop-04×1" in text
         assert [c.id for c in CASES if c.split == "check" and c.id + "×" in text] == []
 
@@ -136,16 +123,16 @@ class TestMain:
         assert "40 問" in capsys.readouterr().out
         assert calls == []
 
-    def test_three_variants_are_compared(self, calls, tmp_path, capsys):
+    def test_both_variants_are_compared(self, calls, tmp_path, capsys):
         out = tmp_path / "out"
         assert ev.main(["--repeat", "1", "--out", str(out)]) == 0
-        assert len(calls) == 120
+        assert len(calls) == 80
         summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))["variants"]
-        assert summary["before"]["insufficient"] == summary["plan1"]["sufficient"] == 1
+        assert summary["before"]["insufficient"] == summary["current"]["sufficient"] == 1
         prompts = [c["contents"] for c in calls]
-        assert sum("計算で出せるなら" in p for p in prompts) == 40
         assert sum("YES" in p for p in prompts) == 40
         assert all("【担当範囲】" in p for p in prompts)
+        assert (out / "prompt.txt").read_text(encoding="utf-8") == RELEVANCE_PROMPT
         assert "不合格" in capsys.readouterr().out
 
     def test_existing_output_is_kept(self, calls, tmp_path, capsys):

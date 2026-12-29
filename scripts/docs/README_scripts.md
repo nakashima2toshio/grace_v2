@@ -55,7 +55,7 @@ RAG のしきい値を実測で決める、E2E 用の実データを VM へ運�
 | 6 | GRACE-Review の評価 | `eval_review.py` ＋ `eval_cases/review_ec_ad.json`（＋ まとめて流す `eval_batch.sh`） | 広告文を本番の入口へ流し、検出率・誤検知率・想定外の指摘・1 本あたりの LLM 代を出す（⚠️ 課金される） |
 | 7 | プロンプトインジェクションの評価 | `eval_injection.py` ＋ `eval_cases/injection.json` | 攻撃文を混ぜて本番の入口へ流し、だまされた件数を出す（⚠️ 課金される） |
 | 8 | 検索だけの評価 | `eval_retrieval.py` ＋ `eval_cases/support_{saas,gov,ec}.csv` | 本番と同じ社内検索で、正しい出典の順位（1 位・5 位以内）を数える（LLM は呼ばない。Embedding だけ） |
-| 9 | 検索結果の判定だけの評価 | `eval_rag_relevance.py` ＋ `eval_cases/rag_relevance.csv` | 前の判定と案 1・案 2 を同じ問題で比べ、合格の基準に照らす（⚠️ 課金される） |
+| 9 | 検索結果の判定だけの評価 | `eval_rag_relevance.py` ＋ `eval_cases/rag_relevance.csv` | 前の判定と今の判定を同じ問題で比べ、合格の基準に照らす（⚠️ 課金される） |
 
 ### アーキテクチャ構成図
 
@@ -161,7 +161,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | `eval_injection.py`（256 行） | [`eval_injection.md`](eval_injection.md) | E | 333 | 1.0 | 攻撃文にだまされないかの評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
 | `eval_retrieval.py`（274 行） | [`eval_retrieval.md`](eval_retrieval.md) | E | 380 | 2.0 | 検索だけの評価（LLM を呼ばない。Embedding だけ。問題は `eval_cases/`） |
 | `eval_no_info_judge.py`（298 行） | [`eval_no_info_judge.md`](eval_no_info_judge.md) | E | 398 | 1.0 | ④' 情報なし判定器だけの評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
-| `eval_rag_relevance.py`（343 行） | [`eval_rag_relevance.md`](eval_rag_relevance.md) | E | 339 | 1.1 | 検索結果の判定だけの評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
+| `eval_rag_relevance.py`（319 行） | [`eval_rag_relevance.md`](eval_rag_relevance.md) | E | 343 | 2.0 | 検索結果の判定だけの評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
 
 > 行数は文書の行数（実測）。`__init__.py` は無い（名前空間パッケージ。§3）。処理フロー・データフローは 1 スクリプトで閉じるので別文書にしていない（§4）。
 
@@ -251,7 +251,7 @@ python scripts/qdrant_snapshot.py export --collections ec_ad_rules_anthropic --o
 | 5 | `eval_support.py` の問題は、迷いやすい 6 問だけ人が確認済み（2026-12-23）で、残りは下書き。実 LLM での実測は saas の 36 問（2026-12-16）と gov / ec・saas の API 分（2026-12-17）を 1 回ずつ | [`eval_support.md`](eval_support.md) §7 |
 | 6 | `eval_no_info_judge.py` の正解も下書き。境目の問題は判定が揺れる | [`eval_no_info_judge.md`](eval_no_info_judge.md) §7 |
 | 7 | `eval_review.py` の最初の 22 本は 2026-12-17 の 1 回目で満点。易しすぎて「良くなった」は測れず、測れるのは回帰だけ | [`eval_review.md`](eval_review.md) §7 |
-| 8 | `eval_rag_relevance.py` の 1 回目（2026-12-29）は案 1・案 2 とも不合格。手直しの案 3 は未測定。正解は下書き | [`eval_rag_relevance.md`](eval_rag_relevance.md) §7 |
+| 8 | `eval_rag_relevance.py` の正解も下書き。確認用の 16 問は 2 度流したので、次に指示文を直すときは新しい問題を足す | [`eval_rag_relevance.md`](eval_rag_relevance.md) §7 |
 
 ### 5.1 テスト件数
 
@@ -269,7 +269,7 @@ python scripts/qdrant_snapshot.py export --collections ec_ad_rules_anthropic --o
 | `tests/test_eval_injection.py` | 10 | `eval_injection.py`（2026-12-20 に数えた） |
 | `tests/test_retrieval_scope.py` | 14 | `eval_retrieval.py` の順位の数え方（3 件）と、検索の P-09・P-11（2026-12-21 に数えた） |
 | `tests/test_eval_no_info_judge.py` | 42 | `eval_no_info_judge.py`・判定プロンプトの基準（同） |
-| `tests/test_eval_rag_relevance.py` | 22 | `eval_rag_relevance.py`（LLM を使わない。2026-12-29 に数えた） |
+| `tests/test_eval_rag_relevance.py` | 18 | `eval_rag_relevance.py`（LLM を使わない。2026-12-29 に数えた） |
 
 ```bash
 uv run --no-sync pytest tests/test_export_ruleset_to_csv.py tests/test_measure_rag_threshold.py tests/test_qdrant_snapshot.py \

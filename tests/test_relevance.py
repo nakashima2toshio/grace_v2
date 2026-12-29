@@ -90,6 +90,15 @@ def test_api_error_is_none(llm):
     assert judge_relevance(None, "m", "質問", "結果") is None
 
 
+@pytest.mark.parametrize("phrase", [
+    "尋ねられていない細部（手順・条件・背景など）は足さない", "計算や当てはめで出せる", "「A 以上」のように限られていて",
+    "質問の思い込みと違う内容", "どう決まるかが書いてある", "尋ねている事柄そのものが書かれていないなら satisfied を false",
+])
+def test_criteria_found_by_the_evaluation_are_stated(phrase):
+    """評価で要ると分かった基準。消すときは `scripts/eval_rag_relevance.py` で測り直す。"""
+    assert phrase in build_relevance_prompt("質問", "結果")
+
+
 def test_prompt_with_scope():
     text = build_relevance_prompt("住民票は？ 天気は？", "1. 住民票", " 自治体の窓口業務\n")
     assert "【担当範囲】\n自治体の窓口業務\n\n【手順】" in text
