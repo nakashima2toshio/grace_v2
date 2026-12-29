@@ -141,6 +141,30 @@ def test_low_rag_score_does_not_insert_web_search_when_disabled(make_executor):
     assert result.final_answer == "回答本文"
 
 
+@pytest.mark.parametrize("score", [0.5, 0.9])
+def test_relevance_is_not_judged_when_disabled(make_executor, score):
+    """判定の結果は「Web を検索するか」にしか使わない。OFF なら LLM を呼ばず、待たせない（2026-12-29）。"""
+    ex, tools = make_executor(_CountingTool(_rag(score)), web_disabled=True)
+    judged = []
+    ex._evaluate_rag_relevance = lambda **kw: judged.append(kw) or False
+
+    result = ex.execute(_plan([_step(1, "rag_search"), _step(2, "reasoning", depends_on=[1])]))
+
+    assert judged == []
+    assert tools["web_search"].calls == tools["ask_user"].calls == 0
+    assert result.final_answer == "回答本文"
+
+
+def test_relevance_is_judged_once_when_allowed(make_executor):
+    ex, _tools = make_executor(_CountingTool(_rag(0.9)), web_disabled=False)
+    judged = []
+    ex._evaluate_rag_relevance = lambda **kw: judged.append(kw) or True
+
+    ex.execute(_plan([_step(1, "rag_search"), _step(2, "reasoning", depends_on=[1])]))
+
+    assert len(judged) == 1
+
+
 def test_planned_web_search_step_is_skipped_when_disabled(make_executor):
     """planner が計画した web_search は実行しない（依存の無い並列プリフェッチ経路も含む）。"""
     ex, tools = make_executor(_CountingTool(_rag(0.9)), web_disabled=True)

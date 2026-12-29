@@ -1,6 +1,6 @@
 # grace_data_flow.md - grace/ データフロー
 
-**Version 4.7** | 最終更新: 2026-12-19
+**Version 4.8** | 最終更新: 2026-12-29
 
 GRACE を 1 クエリ動かしたときに、**どんなデータがどこからどこへ渡り、どこに残るか**をまとめる。
 外部 API（Anthropic・Gemini Embedding・Qdrant・Web）に渡るもの、プロンプトの所在、
@@ -192,7 +192,7 @@ Anthropic と `rag_search` をスタブにして 1 回実行し、`messages.crea
 | 1 | ① Plan | （発行なし） | — | ルールベースの計画。LLM は使わない |
 | 2 | ② `rag_search` | Gemini `embed_content` → Qdrant | `gemini-embedding-001` | クエリのベクトル化と検索（今回の記録ではスタブ） |
 | 3 | ② `rag_search` の信頼度 | Anthropic（JSON） | `claude-haiku-5-5` | ステップ信頼度（`LLMSelfEvaluator.evaluate_with_factors`） |
-| 4 | ② RAG の適合性 | Anthropic（テキスト） | `claude-haiku-5-5` | 検索結果が質問に答える根拠として使えるか（`Executor._evaluate_rag_relevance`。スコアが 0.64 以上のときだけ） |
+| 4 | ② RAG の適合性 | Anthropic（JSON） | `claude-haiku-5-5` | 検索結果が質問に答える根拠として使えるか（`relevance.judge_relevance`。Web 検索が有効で、スコアが 0.64 以上のときだけ） |
 | 5 | ② `reasoning` | Anthropic（テキスト） | `claude-sonnet-5-5` | 回答の生成（`ReasoningTool`） |
 | 6 | ③ 最終評価 | Anthropic（JSON） | `claude-sonnet-5-5` | 自己評価＋網羅度（`LLMSelfEvaluator.evaluate_final`）。5 の直後に先行実行 |
 | 7 | ③ 根拠検証 | Anthropic（JSON） | `claude-sonnet-5-5` | 主張ごとの supported / contradicted / neutral（`GroundednessVerifier.verify`）。5 の直後に先行実行 |
@@ -272,7 +272,7 @@ extract_keywords("Python の歴史を教えて")
 | ステップ信頼度 | `confidence.py::LLMSelfEvaluator.evaluate_with_factors` | 各ステップの信頼度（`llm_calculate`） | [`confidence.md`](./confidence.md) |
 | 網羅度（単独） | `confidence.py::QueryCoverageCalculator.COVERAGE_PROMPT` | `QueryCoverageCalculator.calculate()` | [`confidence.md`](./confidence.md) |
 | 根拠検証 | `confidence.py::GroundednessVerifier.PROMPT` | 根拠検証（`verify`） | [`confidence.md`](./confidence.md) |
-| RAG の適合性 | `executor.py::Executor._evaluate_rag_relevance` | RAG のスコアが十分なときの判定 | [`executor.md`](./executor.md) |
+| RAG の適合性 | `relevance.py::RELEVANCE_PROMPT` | Web 検索が有効で、RAG のスコアが十分なときの判定 | [`relevance.md`](./relevance.md) |
 | ReAct の検索の進め方 | `executor.py::Executor.REACT_SYSTEM` ＋ `tools.py::SEARCH_TOOL_DEFINITIONS` | ReAct ループ（`_run_tool_loop`） | [`executor.md`](./executor.md) / [`tools.md`](./tools.md) |
 | JSON を求めるときのシステム指示 | `llm_compat.py::_AnthropicModels.generate_content` | JSON を求める全呼び出し | [`llm_compat.md`](./llm_compat.md) |
 
@@ -326,3 +326,4 @@ extract_keywords("Python の歴史を教えて")
 | 4.5 | 2026-12-17 | RAG 検索の横断（`used_collections`）に追随 |
 | 4.6 | 2026-12-18 | §3 の変換表を Structured Outputs・プロンプトキャッシュ・effort に合わせた |
 | 4.7 | 2026-12-19 | §3.4 の ReAct の行を、システム指示とツールの定義に直した |
+| 4.8 | 2026-12-29 | RAG の適合性の判定が `relevance.py` の Structured Outputs になったのに追随（§3.2・§3.4） |

@@ -14,7 +14,7 @@
 
 ## M-3: 適合性チェックのモデル
 
-`Executor._evaluate_rag_relevance` は YES / NO の 2 値しか返さないのに
+`Executor._evaluate_rag_relevance` は当時 YES / NO の 2 値しか返さないのに
 主モデル（`llm.model`）を使っており、実測で 1 回あたり数秒かかったうえ、
 十分だった RAG 経路を捨てて Web 検索へ落とす原因になっていた。
 軽量モデルを既定にしつつ、`executor.relevance_check_model` で
@@ -22,6 +22,7 @@ A/B・巻き戻しができることを固定する。
 """
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -185,7 +186,7 @@ def _executor_with(llm=None, executor_cfg=None):
 
 
 def test_relevance_check_defaults_to_light_model():
-    """既定では軽量モデルを使う（YES/NO の 2 値判定に主モデルは過剰）。"""
+    """既定では軽量モデルを使う（短い判定に主モデルは過剰）。"""
     assert _executor_with()._relevance_check_model() == "claude-haiku-4-5-20251001"
 
 
@@ -235,7 +236,12 @@ def test_relevance_check_model_config_default_is_empty():
 # ---------------------------------------------------------------------------
 
 
-def _install_llm_spy(monkeypatch, captured: dict, text: str = "YES"):
+def _verdict(satisfied: bool) -> str:
+    """判定役の返事（`grace/relevance.py::RelevanceResponse`）。"""
+    return json.dumps({"items": [{"item": "a", "evidence": "b", "satisfied": satisfied}]})
+
+
+def _install_llm_spy(monkeypatch, captured: dict, text: str = _verdict(True)):
     """`create_chat_client` を差し替え、generate_content の引数を記録する。"""
 
     def fake_generate_content(*, model, contents, config=None, **kwargs):
@@ -244,7 +250,7 @@ def _install_llm_spy(monkeypatch, captured: dict, text: str = "YES"):
         return SimpleNamespace(text=text)
 
     client = SimpleNamespace(models=SimpleNamespace(generate_content=fake_generate_content))
-    monkeypatch.setattr("grace.executor.create_chat_client", lambda _cfg: client)
+    monkeypatch.setattr("grace.relevance.create_chat_client", lambda _cfg: client)
 
 
 def test_evaluate_rag_relevance_uses_light_model(monkeypatch):
@@ -270,10 +276,10 @@ def test_evaluate_rag_relevance_honors_override(monkeypatch):
     assert captured["model"] == "claude-sonnet-4-6"
 
 
-def test_evaluate_rag_relevance_no_defaults_to_false(monkeypatch):
-    """NO 応答は不適合（既存挙動の不変性）。"""
+def test_evaluate_rag_relevance_unsatisfied_item_is_false(monkeypatch):
+    """満たさない事項があれば不適合。"""
     captured: dict = {}
-    _install_llm_spy(monkeypatch, captured, text="NO")
+    _install_llm_spy(monkeypatch, captured, text=_verdict(False))
 
     assert _executor_with()._evaluate_rag_relevance("天気は？", "住民票は…") is False
 
@@ -292,7 +298,7 @@ def test_evaluate_rag_relevance_exception_defaults_to_true(monkeypatch):
     def boom(_cfg):
         raise RuntimeError("LLM down")
 
-    monkeypatch.setattr("grace.executor.create_chat_client", boom)
+    monkeypatch.setattr("grace.relevance.create_chat_client", boom)
 
     assert _executor_with()._evaluate_rag_relevance("住民票は？", "住民票は…") is True
 
@@ -339,7 +345,7 @@ def test_relevance_prompt_carries_scope_when_profile_set(monkeypatch):
     assert "【担当範囲】" in prompt
     assert SCOPE_POLICY in prompt
     # 担当範囲外の事項を判定から除外する指示が入っていること
-    assert "担当範囲外の事項が含まれる場合" in prompt
+    assert "担当範囲外の事項は items に入れない" in prompt
 
 
 def test_relevance_prompt_omits_scope_when_generic(monkeypatch):
@@ -347,7 +353,7 @@ def test_relevance_prompt_omits_scope_when_generic(monkeypatch):
     prompt = _relevance_prompt(monkeypatch, "住民票の写しの取り方は？", "住民票は…")
 
     assert "【担当範囲】" not in prompt
-    assert "担当範囲外の事項が含まれる場合" not in prompt
+    assert "担当範囲外の事項は items に入れない" not in prompt
 
 
 def test_relevance_prompt_judges_each_topic(monkeypatch):
@@ -358,7 +364,7 @@ def test_relevance_prompt_judges_each_topic(monkeypatch):
     """
     prompt = _relevance_prompt(monkeypatch, "AとBは？", "Aは…")
 
-    assert "事項ごとに判定する" in prompt
+    assert "事項を items に分けて並べる" in prompt
     assert "検索結果の主題が質問の主題と一致しているか" not in prompt
 
 

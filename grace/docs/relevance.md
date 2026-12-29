@@ -1,19 +1,19 @@
 # relevance.py - 検索結果の判定（RAG 適合性の判定） ドキュメント
 
-**Version 1.0** | 最終更新: 2026-12-29
+**Version 2.0** | 最終更新: 2026-12-29
 
-> **状態: 仕様書（許可待ち・未実装）。** `grace/relevance.py` はまだ無い。本書は、作る前に内容を確かめるための仕様である。
-> **許可をいただきたい項目は §6.4 にある。** 実装したら `grace/docs/relevance.md` へ移し、実際に動かして確かめた内容へ直す。
+> **状態: 実装済み・効果は未測定（2026-12-29）。** 単体テストまで済んでいる。A（§4.4 の答え方）を採るかどうかは、
+> §5 の測定で合格の基準を満たすかで決める。B（Web 検索 OFF なら判定しない）は測定に関係なく採る。
 
 > **確かめたことと、まだ確かめていないこと**
 >
 > | 項目 | 状態 | 該当箇所 |
 > |---|---|---|
-> | 今の判定が「NO」と先に答え、あとの説明と食い違う | 保存済みの実行ログ 80 回分を読んで確かめた（費用 $0） | §4.2 |
-> | Web 検索が OFF のときも判定の AI を呼び、結果を捨てている | コードを読んで確かめた。上の 80 回はすべて Web OFF の評価 | §4.3 |
-> | 本書の型・判定・使用例の出力 | **手元の試作**を、AI の代わりにスタブで動かして確かめた（費用 $0）。リポジトリには入れていない | §8.1 |
-> | 直したあとの判定の正しさ・時間 | **未測定**（課金が要る。§5） | §5 |
-> | Web ON のとき、不要な Web 検索がどれだけ走っているか | **未測定**（保存ログに Web ON の記録が無い） | §5.3 |
+> | 前の判定が「NO」と先に答え、あとの説明と食い違う | 保存済みの実行ログ 80 回分を読んで確かめた（費用 $0） | §4.2 |
+> | 前は Web 検索が OFF のときも判定の AI を呼び、結果を捨てていた | コードを読んで確かめた。上の 80 回はすべて Web OFF の評価 | §4.3 |
+> | 型・結論の決め方・失敗時・Web OFF で呼ばないこと | 単体テストで確かめた（LLM はスタブ。費用 $0） | §5.1 |
+> | 判定の正しさ・時間 | **未測定**（課金が要る。§5） | §5 |
+> | Web ON のとき、不要な Web 検索がどれだけ走っていたか | **未測定**（保存ログに Web ON の記録が無い） | §5.3 |
 
 ---
 
@@ -22,10 +22,10 @@
 - [概要](#概要)
 - [1. アーキテクチャ構成図](#1-アーキテクチャ構成図)
 - [2. モジュール構成図](#2-モジュール構成図)
-- [3. 利用者から見て変わること](#3-利用者から見て変わること)
-- [4. 今の判定と、変えたあとの判定（重点解説）](#4-今の判定と変えたあとの判定重点解説)
+- [3. 利用者から見て変わったこと](#3-利用者から見て変わったこと)
+- [4. 前の判定と、今の判定（重点解説）](#4-前の判定と今の判定重点解説)
 - [5. 確かめ方と費用（重点解説）](#5-確かめ方と費用重点解説)
-- [6. 作る範囲と許可事項（重点解説）](#6-作る範囲と許可事項重点解説)
+- [6. 範囲と決めたこと（重点解説）](#6-範囲と決めたこと重点解説)
 - [7. クラス・関数一覧表](#7-クラス関数一覧表)
 - [8. クラス・関数 IPO詳細](#8-クラス関数-ipo詳細)
 - [9. 設定・定数](#9-設定定数)
@@ -40,10 +40,10 @@
 GRACE-Support は社内検索のあと、「この検索結果で質問に答えられるか」を軽量モデルに判定させる（`Executor._evaluate_rag_relevance`）。
 足りないと判定すると、Web 検索を**追加**で行う。社内検索の結果は捨てない。
 
-今の判定は「YES か NO とだけ答える」形なので、モデルは**考える前に結論を書く**。NO と書いたあとの説明で「根拠はそろっている」と述べる例が繰り返し出ている。
-結論の読み取りも、返事の中に `YES` の文字があるかを見るだけである。
+2026-12-29 までの判定は「YES か NO とだけ答える」形だったので、モデルは**考える前に結論を書いていた**。NO と書いたあとの説明で「根拠はそろっている」と述べる例が繰り返し出ていた。
+結論の読み取りも、返事の中に `YES` の文字があるかを見るだけだった。
 
-本書は、これを次の 2 点で直す。
+これを次の 2 点で直した。
 
 - **A. 結論を最後に出す**: 事項ごとに「根拠 → 満たすか」を決まった形（Structured Outputs）で答えさせる。全体の結論はモデルに書かせず、コードが「全事項を満たすか」で決める。
 - **B. 使わない判定を呼ばない**: Web 検索が OFF のときは、結果を使わないので判定そのものを省く。
@@ -59,10 +59,10 @@ GRACE-Support は社内検索のあと、「この検索結果で質問に答え
 
 | # | 責務 | 対応モジュール | 説明 |
 |---|---|---|---|
-| 1 | 指示文の組み立て | `relevance.build_relevance_prompt()`（新規） | 担当範囲があれば、範囲外の事項を数えないよう 1 行足す |
-| 2 | 決まった形で受け取る | `relevance.RelevanceItem` / `RelevanceResponse`（新規） | `llm_compat` の `response_schema` に渡す（根拠検証と同じ仕組み） |
-| 3 | 足りるかを決める | `RelevanceResponse.relevant`（新規） | `satisfied` がすべて真なら真 |
-| 4 | 判定できなかったことを区別する | `relevance.judge_relevance()`（新規） | 失敗は `None`。`Executor` が今までどおり「足りる」とみなす |
+| 1 | 指示文の組み立て | `relevance.build_relevance_prompt()` | 担当範囲があれば、範囲外の事項を数えないよう 1 行足す |
+| 2 | 決まった形で受け取る | `relevance.RelevanceItem` / `RelevanceResponse` | `llm_compat` の `response_schema` に渡す（根拠検証と同じ仕組み） |
+| 3 | 足りるかを決める | `RelevanceResponse.relevant` | `satisfied` がすべて真なら真 |
+| 4 | 判定できなかったことを区別する | `relevance.judge_relevance()` | 失敗は `None`。`Executor` が「足りる」とみなす |
 
 ### 主要機能一覧
 
@@ -71,7 +71,7 @@ GRACE-Support は社内検索のあと、「この検索結果で質問に答え
 | `build_relevance_prompt()` | 指示文を組み立てる |
 | `judge_relevance()` | 軽量モデルを 1 回呼び、判定結果か `None` を返す |
 | `RelevanceResponse.relevant` | 全体の結論 |
-| `Executor._evaluate_rag_relevance()`（変更） | `judge_relevance()` を呼ぶだけの薄い入口にする。名前・引数・戻り値は変えない |
+| `Executor._evaluate_rag_relevance()` | `judge_relevance()` を呼ぶだけの薄い入口（[`executor.md`](./executor.md)） |
 
 ---
 
@@ -83,10 +83,10 @@ GRACE-Support は社内検索のあと、「この検索結果で質問に答え
 flowchart TB
     subgraph Caller["呼び出し側"]
         EX["grace/executor.py<br>Executor（社内検索の直後）"]
-        EV["scripts/eval_rag_relevance.py（新規）<br>判定だけの評価"]
+        EV["scripts/eval_rag_relevance.py<br>判定だけの評価"]
     end
     subgraph Target["対象（本書）"]
-        RL["grace/relevance.py（新規）<br>指示文・型・判定"]
+        RL["grace/relevance.py<br>指示文・型・判定"]
     end
     subgraph External["外部"]
         LC["grace/llm_compat.py<br>create_chat_client"]
@@ -104,12 +104,12 @@ style Target fill:#1a1a1a,stroke:#fff,color:#fff
 style External fill:#1a1a1a,stroke:#fff,color:#fff
 ```
 
-### 1.2 データフロー（変えたあと）
+### 1.2 データフロー
 
 ```mermaid
 flowchart TB
     R["社内検索が成功"] --> W{"Web 検索は ON か"}
-    W -->|"OFF"| N["判定を呼ばずに進む<br>（B: 新しい分岐）"]
+    W -->|"OFF"| N["判定を呼ばずに進む<br>（B）"]
     W -->|"ON"| S{"スコアは 0.64 以上か"}
     S -->|"未満"| WEB["Web 検索を追加"]
     S -->|"以上"| J["judge_relevance<br>（A: 事項ごとに根拠 → 可否）"]
@@ -153,25 +153,26 @@ class P,B,J,T,RR,D default
 
 ---
 
-## 3. 利用者から見て変わること
+## 3. 利用者から見て変わったこと
 
-| 場面 | 今 | 変えたあと |
+| 場面 | 前 | 今 |
 |---|---|---|
-| Web 検索 ON・社内資料で足りる質問 | 誤って「足りない」と判定すると、Web を検索して待ち時間が延び、関係の薄い出典が混ざりうる | 誤りが減れば、社内資料だけで答える |
+| Web 検索 ON・社内資料で足りる質問 | 誤って「足りない」と判定すると、Web を検索して待ち時間が延び、関係の薄い出典が混ざりえた | 誤りが減れば、社内資料だけで答える（効果は未測定） |
 | Web 検索 ON・社内資料では足りない質問 | Web を検索する | 同じ |
 | Web 検索 OFF | 判定を呼んで待ち、結果は捨てる（平均 1.1 秒） | 判定を呼ばない。その分早く終わる |
 
-⚠️ **遅くなる面もある。** 今は「YES」とだけ答えるときが約 0.7 秒で済む。変えたあとは毎回根拠を書くので、Web ON で判定が YES になる質問は 1 秒ほど延びる見込みである（未測定。§5.2 で上限を決める）。
+⚠️ **遅くなる面もある。** 前は「YES」とだけ答えるときが約 0.7 秒で済んだ。今は毎回根拠を書くので、Web ON で判定が YES になる質問は 1 秒ほど延びる見込みである（未測定。§5.2 で上限を決める）。
 
 ---
 
-## 4. 今の判定と、変えたあとの判定（重点解説）
+## 4. 前の判定と、今の判定（重点解説）
 
-### 4.1 今の判定（コードを読んで確かめた）
+### 4.1 前の判定（2026-12-29 まで）
 
 - 指示文の最後は「判定対象の事項をすべて満たせる場合は YES、満たせない事項が残る場合は NO とだけ回答してください。」
 - 出力の上限は 256 トークン。
-- 結論は `"YES" in answer`（返事を大文字にしたもの）で読む。空の返事と例外は「足りる」とみなす。
+- 結論は `"YES" in answer`（返事を大文字にしたもの）で読んでいた。空の返事と例外は「足りる」とみなした。
+- 全文は、比べる相手として `scripts/eval_rag_relevance.py::BEFORE_PROMPT` に残してある。
 
 ### 4.2 保存ログで見つかったこと（費用 $0）
 
@@ -193,12 +194,12 @@ class P,B,J,T,RR,D default
 
 判定へ渡す検索結果の上限 1200 字は原因ではない。3 業界の文書は、長いほうから 5 件を合わせても 731 字である。
 
-### 4.3 使わない判定を呼んでいる
+### 4.3 使わない判定を呼んでいた
 
-判定の結果は「Web 検索を追加するか」だけに使う。Web 検索が OFF のとき、`Executor` は判定のあとで「追加しない」に書き換えるので、呼ぶ意味が無い。
-`_web_search_allowed()` を先に見て、OFF なら判定を省く。スコア不足の場合も、OFF なら Web へ行かない（今と同じ）。
+判定の結果は「Web 検索を追加するか」だけに使う。Web 検索が OFF のとき、`Executor` は判定のあとで「追加しない」に書き換えていたので、呼ぶ意味が無かった。
+今は `_web_search_allowed()` を先に見て、OFF なら判定を省く。スコア不足の場合も、OFF なら Web へ行かない（前と同じ）。
 
-### 4.4 変えたあとの指示文（案 1）
+### 4.4 今の指示文（案 1・`RELEVANCE_PROMPT`）
 
 ```text
 以下の【検索結果】が、【ユーザーの質問】に答えるための根拠として使えるかを判定してください。
@@ -215,11 +216,11 @@ class P,B,J,T,RR,D default
 {snippet}
 ```
 
-`{scope_block}`・`{scope_rule}` は、業界の担当範囲があるときだけ入る。判定の基準（事項ごとに見る・担当範囲外は数えない・主題が違えば使えない）は今と同じで、**変えるのは答え方だけ**である。
+`{scope_block}`・`{scope_rule}` は、業界の担当範囲があるときだけ入る。判定の基準（事項ごとに見る・担当範囲外は数えない・主題が違えば使えない）は前と同じで、**変えたのは答え方だけ**である。
 
-### 4.5 基準も足す案（案 2）
+### 4.5 基準も足す案（案 2・評価だけ）
 
-ログには、答え方だけでは直らないかもしれない誤りもある。案 1 の手順 3 に次の 2 行を足した案 2 を、同じ問題で比べる。
+ログには、答え方だけでは直らないかもしれない誤りもある。案 1 の手順 3 に次の 2 行を足した案 2（`scripts/eval_rag_relevance.py::PLAN2_PROMPT`）を、同じ問題で比べる。
 
 - 検索結果の数字から計算で出せるなら、答えられるとみなす（`hop-10`: 月額 10,000 円と「年 6 回・偶数月」から 1 回分を出す）
 - 対象が「A 以上」のように限られているなら、それより下は対象外と答えられるとみなす（`ans-14`・`hop-08`: 「PRO 以上」と FREE プラン）
@@ -230,7 +231,7 @@ class P,B,J,T,RR,D default
 
 | 案 | 採らない理由 |
 |---|---|
-| 真偽値 1 つだけを決まった形で返させる | 速いが、考える前に結論を書く点が今と同じ |
+| 真偽値 1 つだけを決まった形で返させる | 速いが、考える前に結論を書く点が前と同じ |
 | 「理由を書いてから最後の行に YES / NO」と頼む | 文章の読み取りが残る。途中で切れると結論が無くなる |
 | 判定を既定モデル（`claude-sonnet-5-5`）にする | 費用が約 20 倍。まず答え方を直す |
 | 判定をやめ、スコアだけで決める | 主題の違う検索結果（スコアは高い）を拾えなくなる |
@@ -241,27 +242,28 @@ class P,B,J,T,RR,D default
 
 ### 5.1 手順と費用
 
-| # | 内容 | 費用 |
+| # | 内容 | 状態 |
 |---|---|---|
-| 1 | 単体テスト（スタブ）: 型・結論の決め方・失敗時・Web OFF で呼ばないこと | $0 |
-| 2 | 問題ファイル `scripts/eval_cases/rag_relevance.csv` を作る。質問と、そのとき判定へ渡る検索結果の文を固定して保存する | Embedding だけ・$0.001 未満 |
-| 3 | 判定だけの評価: 40 問 × 5 回 × 3 種類（今・案 1・案 2）= 600 回 | **約 $0.15**（1 回 約 $0.00025。`eval_no_info_judge.py` の実測 185 回 $0.044 から計算） |
+| 1 | 単体テスト（スタブ）: 型・結論の決め方・失敗時・Web OFF で呼ばないこと | ✅ `tests/test_relevance.py`・`tests/test_scope_and_models.py`・`tests/test_web_search_toggle.py`（$0） |
+| 2 | 問題 40 問。質問と、そのとき判定へ渡る検索結果の文を固定して保存 | ✅ `scripts/eval_cases/rag_relevance.csv`（Embedding だけ・$0.001 未満） |
+| 3 | 判定だけの評価: 40 問 × 5 回 × 3 種類（前・案 1・案 2）= 600 回 | ⏳ **未実施・約 $0.15**（1 回 約 $0.00025。`eval_no_info_judge.py` の実測 185 回 $0.044 から計算） |
 
-- 40 問は「足りる」20・「足りない」20。`support_<業界>.csv` と `multi_hop_<業界>.csv` から選び、正解は出典の有無で決める（`answer` の問題は必要な出典がすべて検索結果にあれば「足りる」、`escalate` の問題は「足りない」）。片方の出典しか無い例も「足りない」に入れる。
-- 40 問のうち 24 問は指示文を直すため、16 問は**直し終えてから 1 回だけ確かめる**ために分けておく（`split` 列）。
-- 問題の文を、指示文の例に書かない（テストで検査する）。
-- 手順 3 は 1 コマンドにまとめる。流す前に、あらためて了承をいただく。
+問題の作り方・分け方・使い方は [`eval_rag_relevance.md`](../../scripts/docs/eval_rag_relevance.md) にある。手順 3 は 1 コマンドで、合否まで出す。
+
+```bash
+PYTHONPATH=. python3 scripts/eval_rag_relevance.py
+```
 
 ### 5.2 終わりの基準（先に決めておく）
 
 | 見るもの | 合格 |
 |---|---|
 | 「足りる」問題の正解 | 95% 以上（100 回中 95 回）。`hop-04` は 5 回とも正解 |
-| 「足りない」問題の正解 | 95% 以上、かつ今の判定より下がらない |
+| 「足りない」問題の正解 | 95% 以上、かつ前の判定より下がらない |
 | 判定できなかった回数 | 0 |
 | 1 回の平均時間 | 2.5 秒以下 |
 
-「足りない」の見落としは、必要な Web 検索をしなくなる方向の誤りなので、今より悪くしない。
+「足りない」の見落としは、必要な Web 検索をしなくなる方向の誤りなので、前より悪くしない。
 **指示文の手直しは 1 回まで。** それでも満たさなければ採用せず、A は見送りとして記録する（B は AI の判定に関係しないので、そのまま採る）。
 
 ### 5.3 回答まで通した確認（任意）
@@ -270,42 +272,30 @@ Web ON で `hop-04` と、社内資料に答えが無い 1 問を、直す前後
 
 ---
 
-## 6. 作る範囲と許可事項（重点解説）
+## 6. 範囲と決めたこと（重点解説）
 
-### 6.1 作るもの・変えるもの
+### 6.1 決めたこと（2026-12-29 に許可済み）
 
-| ファイル | 内容 |
+| # | 項目 | 内容 |
+|---|---|---|
+| 1 | A の答え方 | 事項ごとに根拠 → 可否を書かせ、全体の結論はコードが決める |
+| 2 | B の省略 | Web 検索が OFF のとき、判定を呼ばない |
+| 3 | 判定できなかったとき | 前と同じく「足りる」とみなす（Web 検索をしない） |
+| 4 | 合格の基準と打ち切り | §5.2。手直しは 1 回まで。満たさなければ A は採用しない |
+
+### 6.2 作らなかったもの
+
+| 作らなかったもの | 理由 |
 |---|---|
-| `grace/relevance.py`（新規） | 指示文・型・判定 |
-| `grace/executor.py` | `_evaluate_rag_relevance()` を薄い入口にする。社内検索の直後に「Web OFF なら判定しない」分岐を足す |
-| `scripts/eval_rag_relevance.py`・`scripts/eval_cases/rag_relevance.csv`（新規） | 判定だけの評価。形は `eval_no_info_judge.py` にそろえる |
-| `tests/test_relevance.py`・`tests/test_eval_rag_relevance.py`（新規）・`tests/test_web_search_toggle.py` | §5.1 の 1 |
-| 文書 | 本書を `grace/docs/relevance.md` へ移す。`executor.md`・`grace_data_flow.md`・`grace_process_flow.md`・`scripts/docs/eval_rag_relevance.md`・索引 |
-
-### 6.2 作らないもの
-
-| 作らないもの | 理由 |
-|---|---|
-| 判定するモデルの変更 | 設定 `executor.relevance_check_model` で今も変えられる |
+| 判定するモデルの変更 | 設定 `executor.relevance_check_model` で変えられる |
 | 足りない事項だけを Web で検索する | 事項の一覧が取れるのでできるようにはなるが、検索語の作り方が変わる。判定が正しくなってから考える |
 | 回答の指示文の変更（`hop-08` の「対象外と言い切れない」） | 回答を作る側の問題で、別の測定が要る。TODO に残す |
 | 画面・API の変更 | 不要 |
 
 ### 6.3 GRACE-Review・grace_v2_local への影響
 
-- GRACE-Review は `Executor` を使わないので影響しない。共用部品（根拠検証・承認・アクション）も変えない。
-- grace_v2_local にも同じ指示文と `"YES" in answer` の判定がある。モデルが違うので、こちらで効果を確かめてから、別に移すかを決める。
-
-### 6.4 許可をいただきたいこと
-
-| # | 項目 | 内容 |
-|---|---|---|
-| 1 | A の答え方 | 事項ごとに根拠 → 可否を書かせ、全体の結論はコードが決める |
-| 2 | B の省略 | Web 検索が OFF のとき、判定を呼ばない |
-| 3 | 判定できなかったとき | 今と同じく「足りる」とみなす（Web 検索をしない） |
-| 4 | 合格の基準と打ち切り | §5.2。手直しは 1 回まで。満たさなければ A は採用しない |
-
-費用のかかる測定（§5.1 の 3・約 $0.15）は、実装のあと、流す前にあらためて伺う。
+- GRACE-Review は `Executor` を使わないので影響しない。共用部品（根拠検証・承認・アクション）も変えていない。
+- grace_v2_local には、前と同じ指示文と `"YES" in answer` の判定がある。モデルが違うので、こちらで効果を確かめてから、別に移すかを決める。
 
 ---
 
@@ -324,7 +314,7 @@ Web ON で `hop-04` と、社内資料に答えが無い 1 問を、直す前後
 |---|---|---|
 | 指示文 | `build_relevance_prompt()` | 指示文を組み立てる |
 | 判定 | `judge_relevance()` | 軽量モデルを 1 回呼ぶ |
-| 入口（変更） | `Executor._evaluate_rag_relevance()` | 検索結果を整形して `judge_relevance()` を呼び、真偽値を返す |
+| 入口（`executor.py`） | `Executor._evaluate_rag_relevance()` | 検索結果を整形して `judge_relevance()` を呼び、真偽値を返す |
 
 ---
 
@@ -358,22 +348,22 @@ else:
     print(result.relevant)
     for i in result.items:
         print(i.item, "|", i.evidence, "|", i.satisfied)
-# 出力（試作をスタブで動かした結果。items の中身はスタブが返した値）:
+# 出力（2026-12-29 に LLM をスタブにして実行。items の中身はスタブが返した値）:
 # True
 # 代金引換の手数料 | 一律330円 | True
 # 沖縄への送料 | 550円＋追加880円 | True
 ```
 
-**例 2: 真偽値だけを使う（本番の入口。予定）**
+**例 2: 真偽値だけを使う（本番の入口）**
 
 ```python
-# Executor の中
-scope = getattr(self.config.llm, "prompt_addendum", "") or ""
+# Executor._evaluate_rag_relevance の中
 result = judge_relevance(
     self.config, self._relevance_check_model(),
-    query, self._format_rag_snippet(rag_output), scope,
+    query, self._format_rag_snippet(rag_output),
+    getattr(self.config.llm, "prompt_addendum", "") or "",
 )
-return True if result is None else result.relevant   # 判定できないときは今と同じく「足りる」
+return True if result is None else result.relevant   # 判定できないときは「足りる」
 ```
 
 ### 8.2 `RelevanceItem` / `RelevanceResponse`
@@ -387,7 +377,7 @@ class RelevanceItem(BaseModel):
     satisfied: bool = Field(description="evidence からこの事項に答えられるなら true")
 
 class RelevanceResponse(BaseModel):
-    items: List[RelevanceItem] = Field(default_factory=list)
+    items: List[RelevanceItem]
 
     @property
     def relevant(self) -> bool: ...
@@ -400,6 +390,7 @@ class RelevanceResponse(BaseModel):
 | **Output** | `relevant: bool` |
 
 > 📝 **`items` が空なら `relevant` は真。** 担当範囲外の事項しか無い質問で起きる。調べ足す事項が無いので、Web 検索をしない。
+> `items` は必須なので、`{}` のように項目ごと欠けた返事は「判定できなかった」になる（空と区別する）。
 
 **戻り値例**: `RelevanceResponse(items=[RelevanceItem(item="監査ログの保存期間", evidence="なし", satisfied=False)]).relevant` は `False`
 
@@ -432,7 +423,7 @@ def build_relevance_prompt(
 
 ```python
 text = build_relevance_prompt("住民票の取り方は？ 明日の天気は？", "1. …", "自治体の窓口業務")
-print("担当範囲外の事項は items に入れない" in text)   # True（試作で確かめた）
+print("担当範囲外の事項は items に入れない" in text)   # True
 ```
 
 ### 8.4 `judge_relevance`
@@ -458,11 +449,11 @@ def judge_relevance(
 | **Process** | 1. 指示文を組み立てる<br>2. `response_schema=RelevanceResponse`・上限 1024 トークンで呼ぶ<br>3. 返事を型に当てはめる<br>4. 事項と可否・時間をログに書く<br>5. API エラー・壊れた返事・空の返事は警告を書いて `None` |
 | **Output** | `Optional[RelevanceResponse]` |
 
-**戻り値例**: 途中で切れた返事 `{"items": [` を受け取ると `None`（試作で確かめた）
+**戻り値例**: 途中で切れた返事 `{"items": [` を受け取ると `None`
 
 **使用例**: §8.1 例 1・例 2
 
-> 📝 ログには今と同じ `RAG relevance check` を残し、過去の記録と並べて探せるようにする。
+> 📝 ログには前と同じ `RAG relevance check` を残し、過去の記録と並べて探せるようにする。
 
 ---
 
@@ -470,20 +461,23 @@ def judge_relevance(
 
 | 名前 | 値 | 場所 | 説明 |
 |---|---|---|---|
-| `RELEVANCE_PROMPT` | §4.4 | `relevance.py`（新規） | 指示文のひな型 |
-| `RELEVANCE_MAX_TOKENS` | 1024 | `relevance.py`（新規） | 出力の上限。今の 256 では説明が途中で切れる |
-| `executor.relevance_check_model` | `""`（= `llm.light_model`） | `config/grace_config.yml`（今ある） | 判定のモデル。変えない |
-| `qdrant.rag_sufficient_score` | 0.64 | 同上（今ある） | これ未満は判定せず Web 検索。変えない |
+| `RELEVANCE_PROMPT` | §4.4 | `relevance.py` | 指示文のひな型 |
+| `RELEVANCE_MAX_TOKENS` | 1024 | `relevance.py` | 出力の上限。前の 256 では説明が途中で切れた |
+| `executor.relevance_check_model` | `""`（= `llm.light_model`） | `config/grace_config.yml` | 判定のモデル |
+| `qdrant.rag_sufficient_score` | 0.64 | 同上 | これ未満は判定せず Web 検索 |
 
 ---
 
 ## 10. エクスポート
 
 ```python
-# grace/relevance.py（予定）
 __all__ = [
-    "RELEVANCE_PROMPT", "RelevanceItem", "RelevanceResponse",
-    "build_relevance_prompt", "judge_relevance",
+    "RELEVANCE_MAX_TOKENS",
+    "RELEVANCE_PROMPT",
+    "RelevanceItem",
+    "RelevanceResponse",
+    "build_relevance_prompt",
+    "judge_relevance",
 ]
 ```
 
@@ -494,6 +488,7 @@ __all__ = [
 | バージョン | 日付 | 変更内容 |
 |---|---|---|
 | 1.0 | 2026-12-29 | 初版（仕様書・許可待ち）。A（事項ごとに根拠 → 可否を書かせ、結論はコードが決める）と B（Web 検索 OFF のとき判定を省く） |
+| 2.0 | 2026-12-29 | 許可を得て実装し、`docs/rag_relevance_spec.md` から移した。前・今の書き分け、`items` を必須にしたこと、評価の状態を反映。効果は未測定 |
 
 ---
 

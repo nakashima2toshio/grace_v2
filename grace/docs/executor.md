@@ -1,6 +1,6 @@
 # executor.py - GRACE計画実行エージェント ドキュメント
 
-**Version 4.28** | 最終更新: 2026-12-20
+**Version 4.29** | 最終更新: 2026-12-29
 
 ---
 
@@ -92,7 +92,7 @@
 | `Executor._check_dependencies()` | ステップの依存関係を確認 |
 | `Executor._execute_step()` | 個別ステップの実行（ジェネレータ対応） |
 | `Executor._prepare_tool_kwargs()` | ツール実行引数の準備 |
-| `Executor._evaluate_rag_relevance()` | LLMでRAG結果の意味的適合性を判定 |
+| `Executor._evaluate_rag_relevance()` | LLMでRAG結果の意味的適合性を判定（中身は [`relevance.md`](./relevance.md)） |
 | `Executor._execute_dynamic_web_search()` | web_search を動的挿入実行 |
 | `Executor._execute_dynamic_ask_user()` | ask_user を動的挿入実行 |
 | `Executor._execute_fallback()` | フォールバックアクションの実行 |
@@ -166,7 +166,7 @@ style EXTERNAL fill:#1a1a1a,stroke:#fff,color:#fff
 3. 未完了ステップを順次実行（キャンセル／SKIP／依存関係を確認）
 4. 検索系ステップは依存関係のない後続検索を並列プリフェッチ
 5. ツールを呼び出し（timeout制御）、中間結果をyieldでUI通知
-6. `rag_search`成功時はスコアとLLMの意味的適合性判定に基づき、必要なら`web_search`→`ask_user`を動的挿入（`config.tools.disabled` に `web_search` があれば挿入しない。下の付録の注記。同じ検索語の `web_search` が計画のこの後にあれば挿入せずそちらを走らせる）。Web 検索は語と**理由**を `state.web_search_log` に記録し、`ExecutionResult.web_searches` で返す
+6. `rag_search`成功時はスコアとLLMの意味的適合性判定に基づき、必要なら`web_search`→`ask_user`を動的挿入（`config.tools.disabled` に `web_search` があれば、判定の LLM も呼ばず、挿入もしない。下の付録の注記。同じ検索語の `web_search` が計画のこの後にあれば挿入せずそちらを走らせる）。Web 検索は語と**理由**を `state.web_search_log` に記録し、`ExecutionResult.web_searches` で返す
 7. LLM版信頼度を計算（低スコア検索ステップはHeuristicと比較して高い方を採用）、必要に応じて介入を処理
 8. ステップ失敗または検索ステップの低信頼度でリプランを実行（最大`replan.max_replans`回）
 9. 全体信頼度を計算（groundedness を主成分にブレンド→温度較正）
@@ -253,6 +253,7 @@ style FACTORY_GRP fill:#1a1a1a,stroke:#fff,color:#fff
 | `grace.tools` | ToolRegistry, ToolResult, create_tool_registry |
 | `grace.config` | get_config, GraceConfig（設定管理） |
 | `grace.llm_compat` | create_chat_client（genai互換 Anthropic クライアント生成） |
+| `grace.relevance` | judge_relevance（検索結果で質問に答えられるかの判定） |
 | `grace.confidence` | ConfidenceCalculator, ConfidenceFactors, ConfidenceScore, LLMSelfEvaluator, ConfidenceAggregator, ActionDecision, InterventionLevel, および各 create_* ファクトリ（create_groundedness_verifier 等） |
 | `grace.calibration` | Calibrator（confidence 温度較正） |
 | `grace.intervention` | InterventionHandler, InterventionRequest, InterventionResponse, InterventionAction, create_intervention_handler |
@@ -893,7 +894,7 @@ def execute_plan_generator(
 | 項目 | 内容 |
 |------|------|
 | **Input** | `plan: ExecutionPlan`, `state: Optional[ExecutionState] = None` |
-| **Process** | 1. 計画内容をログ出力<br>2. ExecutionState初期化（未指定時、プリフェッチキャッシュもクリア）<br>3. 未完了ステップのリストを取得<br>4. 各ステップを順次実行（キャンセル／SKIP／依存関係チェック → 並列プリフェッチ → `_execute_step`）<br>5. Generatorの場合は`yield from`で中間イベントを中継<br>6. `rag_search`成功時はスコアと`_evaluate_rag_relevance`で動的にweb_search/ask_userを挿入、十分なら後続web_searchをSKIP<br>7. CONFIRM/ESCALATE介入時はInterventionRequestを作成し、一時停止状態をyield後に`_result_on_pause`でreturn（最終回答があれば全体信頼度も計算する）<br>8. `_should_trigger_replan`判定でReplanOrchestratorを起動し再帰的にyield from<br>9. 全体信頼度を計算しExecutionResultをreturn<br>10. 例外時はoverall_status="failed"の結果をreturn |
+| **Process** | 1. 計画内容をログ出力<br>2. ExecutionState初期化（未指定時、プリフェッチキャッシュもクリア）<br>3. 未完了ステップのリストを取得<br>4. 各ステップを順次実行（キャンセル／SKIP／依存関係チェック → 並列プリフェッチ → `_execute_step`）<br>5. Generatorの場合は`yield from`で中間イベントを中継<br>6. `rag_search`成功時は（Web 検索が有効なら）スコアと`_evaluate_rag_relevance`で動的にweb_search/ask_userを挿入、十分なら後続web_searchをSKIP<br>7. CONFIRM/ESCALATE介入時はInterventionRequestを作成し、一時停止状態をyield後に`_result_on_pause`でreturn（最終回答があれば全体信頼度も計算する）<br>8. `_should_trigger_replan`判定でReplanOrchestratorを起動し再帰的にyield from<br>9. 全体信頼度を計算しExecutionResultをreturn<br>10. 例外時はoverall_status="failed"の結果をreturn |
 | **Output** | `Generator[ExecutionState, None, ExecutionResult]`<br>- Yields: 各ステップ完了後の`ExecutionState`（ほかに `_execute_step` が中継するログ用の辞書 `{\"type\": \"log\", \"content\": ...}`）。一時停止時は停止した状態を yield して終わる<br>- Returns: 最終`ExecutionResult` |
 
 **戻り値例**:
@@ -1245,7 +1246,7 @@ kwargs = self._prepare_tool_kwargs(step, state)
 **概要**: LLM（`llm_compat`経由の Anthropic Claude）を使用してRAG検索結果がユーザーの質問に意味的に適合しているかを判定します。コサイン類似度では捉えられない主題のズレを検出します。
 
 ```python
-def _evaluate_rag_relevance(self, query: str, rag_output: str) -> bool
+def _evaluate_rag_relevance(self, query: str, rag_output: Any) -> bool
 ```
 
 | パラメータ | 型 | デフォルト | 説明 |
@@ -1256,8 +1257,11 @@ def _evaluate_rag_relevance(self, query: str, rag_output: str) -> bool
 | 項目 | 内容 |
 |------|------|
 | **Input** | `query: str`, `rag_output: Any`、`llm.prompt_addendum`（担当範囲） |
-| **Process** | 1. `llm.prompt_addendum` があれば**担当範囲ブロック**をプロンプトへ入れる（M-5）<br>2. 検索結果を `_format_rag_snippet()` で整形（**要素数ではなく文字数**で切る）<br>3. `_relevance_check_model()` が解決した**軽量モデル**で判定（M-3）<br>4. 応答に "YES" が含まれれば True<br>5. 空応答・例外時は True（既存動作維持） |
+| **Process** | 1. 検索結果を `_format_rag_snippet()` で整形（**要素数ではなく文字数**で切る）<br>2. `_relevance_check_model()` が解決した**軽量モデル**（M-3）と担当範囲（M-5）を渡し、`relevance.judge_relevance()` を呼ぶ<br>3. 全事項を満たせば True<br>4. 判定できなかった（`None`）ときは True |
 | **Output** | `bool`: 適合していれば True |
+
+> 📝 **指示文・返事の型・結論の決め方は [`relevance.md`](./relevance.md) にある。** 2026-12-29 までは YES / NO だけを答えさせ、
+> 返事に `YES` の文字があるかで決めていた。Web 検索が無効のときは、結果の使い道が無いので呼ばれない。
 
 > 📝 **False のコストは「回答を失う」ことではない。** False を返すと `web_search` が
 > **追加**で実行されるだけで、RAG 結果は捨てられず**両方が reasoning へ渡ります**。
@@ -1265,12 +1269,12 @@ def _evaluate_rag_relevance(self, query: str, rag_output: str) -> bool
 
 > 📝 **担当範囲を考慮する 2 点（M-5）**:
 > 1. 質問が複数の事項を含む場合は**事項ごと**に見る（結合クエリで 1 事項しか
->    扱わない検索結果が一律 NO になるのを防ぐ）
+>    扱わない検索結果が一律「足りない」になるのを防ぐ）
 > 2. `llm.prompt_addendum`（業界プロファイル由来）がある場合は
 >    **担当範囲内の事項だけ**を判定対象にする
 >
 > これにより `gov` で「住民票の取り方は？ ところで明日の天気は？」を投げたとき、
-> 担当外の天気は判定から外れ、住民票を満たす検索結果が YES になります
+> 担当外の天気は判定から外れ、住民票を満たす検索結果が「足りる」になります
 > （＝不要な Web 検索が走らない）。
 
 **戻り値例**:
@@ -1301,7 +1305,7 @@ def _relevance_check_model(self) -> str
 
 > ⚠️ **主モデルを使っていた頃の実害**: この判定 1 回に数秒かかり、かつ
 > **十分だった RAG 経路を捨てて Web 検索へ落とす原因**になっていました（実測）。
-> 出力は YES / NO の 2 値だけなので、軽量モデルで足ります。
+> 事項ごとの短い判定だけなので、軽量モデルを使います。
 
 **戻り値例**:
 ```python
@@ -1337,8 +1341,7 @@ def _format_rag_snippet(rag_output: Any, limit: int = RELEVANCE_SNIPPET_LIMIT) -
 > 「先頭 500 **件**」でした。件数が増えるとプロンプトへ Python の `repr` が
 > そのまま流れ込み、判定材料が読みにくくなるうえトークンも膨らみます。
 
-> 📝 `RELEVANCE_SNIPPET_LIMIT = 1200` は「出力が YES / NO の 2 値なので、
-> 判断に足りるだけの長さがあればよい」という基準で決めています。
+> 📝 `RELEVANCE_SNIPPET_LIMIT = 1200` は「判断に足りるだけの長さがあればよい」という基準で決めています。
 
 ---
 
@@ -2223,25 +2226,8 @@ print(len(_dedupe_sources([a, b, a, "形式違い"], limit=0)))
 - Web 検索: （検索文）（利用者が最新情報を求めている）
 ```
 
-**RAG の適合性の判定**（`_evaluate_rag_relevance`。RAG のスコアが `qdrant.rag_sufficient_score` 以上のときだけ、軽量モデルで発行）。
-定数ではなくメソッドの中で組み立てるので、1 回実行したときに実際に送られた文面を載せる（2026-10-10・検索結果 1 件のスタブ。値は例示）:
-
-```text
-以下の【検索結果】が、【ユーザーの質問】に答えるための根拠として使えるかを判定してください。
-
-【判定基準】
-- 質問が複数の事項を尋ねている場合は、事項ごとに判定する
-- 判定対象の事項について、回答の根拠になる情報が検索結果に含まれていれば使える
-- 判定対象の事項に対して、主題が異なる・根拠にならない場合は使えない
-
-【ユーザーの質問】
-住民票の写しの取り方は？
-
-【検索結果】
-[{'score': 0.82, 'collection': 'gov_faq_anthropic', 'payload': {'question': 'q', 'answer': '住民票の写しは窓口で請求できます', 'source': 'faq.csv'}}]
-
-判定対象の事項をすべて満たせる場合は YES、満たせない事項が残る場合は NO とだけ回答してください。
-```
+**RAG の適合性の判定**の指示文は `relevance.py::RELEVANCE_PROMPT`（[`relevance.md` §4.4](./relevance.md)）。
+Web 検索が有効で、RAG のスコアが `qdrant.rag_sufficient_score` 以上のときだけ、軽量モデルで発行する。
 
 ---
 
@@ -2296,6 +2282,7 @@ __all__ = [
 | 4.26 | 2026-12-17 | `record_used_collections()` を追加（RAG 検索の横断で、結果に入ったコレクションをすべて実行メモリに記録する） |
 | 4.27 | 2026-12-19 | ReAct ループを Claude のツール呼び出しで作り直したのに追随: `_run_tool_loop` / `_react_tools` / `_react_question` / `_reject_reason` / `_observation` / `_missing_searches` / `_run_react_step` / `_next_step_id` を追加、`_decide_next_action`・`REACT_PROMPT`・引数 `allow_react`・複雑度による振り分けを削除し、設定 `executor.react_enabled`（既定 偽）だけで切り替える。§4.1.5・§5.3 を書き直した |
 | 4.28 | 2026-12-20 | `_execute_step` が、登録した文書にある AI への命令のような文を `StepResult.injection_notes` に書くようになったのに追随（`grace/docs/untrusted.md`） |
+| 4.29 | 2026-12-29 | 検索結果の判定を `grace/relevance.py` へ移したのに追随（指示文は `relevance.md`）。Web 検索が無効のときは判定の LLM を呼ばない |
 
 ---
 
@@ -2382,7 +2369,9 @@ style REPLAN fill:#1a1a1a,stroke:#fff,color:#fff
 
 ```mermaid
 flowchart TB
-    RAG["rag_search 成功"] --> SCORE{"rag_max_score >= rag_sufficient_score?"}
+    RAG["rag_search 成功"] --> ON{"web_search は有効か?"}
+    ON -->|No| SKIP
+    ON -->|Yes| SCORE{"rag_max_score >= rag_sufficient_score?"}
     SCORE -->|No| WEB["web_search 動的実行 (id+100)"]
     SCORE -->|Yes| REL{"LLM意味的適合性 (_evaluate_rag_relevance)?"}
     REL -->|適合| SKIP["後続 web_search を SKIP"]
@@ -2394,7 +2383,7 @@ flowchart TB
     ASK --> DONE
 classDef default fill:#000,stroke:#fff,color:#fff
 classDef subgraphStyle fill:#1a1a1a,stroke:#fff,color:#fff
-class RAG,SCORE,WEB,REL,SKIP,WEBOK,DONE,ASK default
+class RAG,ON,SCORE,WEB,REL,SKIP,WEBOK,DONE,ASK default
 ```
 
 ---

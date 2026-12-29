@@ -359,7 +359,7 @@ class ExecutorConfig(BaseModel):
     # ReAct の上限（Claude とのやり取りの回数・検索の合計回数の両方に使う）
     react_max_iterations: int = 8
     # RAG 検索結果の意味的適合性チェック（_evaluate_rag_relevance）に使うモデル。
-    # 出力は YES / NO の 2 値だけなので、既定では軽量モデル（llm.light_model）を使う。
+    # 事項ごとの短い判定だけなので、既定では軽量モデル（llm.light_model）を使う。
     # ""（空）= llm.light_model にフォールバック。A/B したいときはモデル名を直接書く
     #   （例: ModelConfig.DEFAULT_MODEL と同じモデル名を書けば主モデル判定になる）。
     # ⚠️ この判定は「RAG 経路を捨てて Web 検索へ落ちるか」を左右する影響の大きい

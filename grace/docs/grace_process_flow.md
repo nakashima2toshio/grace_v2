@@ -1,6 +1,6 @@
 # grace_process_flow.md - grace/ 処理フロー
 
-**Version 4.5** | 最終更新: 2026-12-23
+**Version 4.6** | 最終更新: 2026-12-29
 
 GRACE を 1 クエリ動かしたときの**処理の流れ**（どの順で・どのモジュールが・どんな条件で分岐するか）をまとめる。
 各関数の引数・戻り値は各モジュールの文書（IPO）に、外部 API に渡るデータとプロンプトの所在は
@@ -334,14 +334,14 @@ ReAct でも、次の安全策は静的パスと同じように効く:
 
 ### 3.2 RAG の結果による動的フォールバック
 
-`rag_search` が成功した直後に判定する（`qdrant.rag_sufficient_score`、既定 0.64）。
+`rag_search` が成功した直後に判定する（`qdrant.rag_sufficient_score`、既定 0.64）。「質問に合うか」の判定の中身は [`relevance.md`](./relevance.md)。
 
 | パターン | 条件 | 動き |
 |---|---|---|
 | (1) 十分 | 最大スコア ≥ 0.64 **かつ** LLM が「質問に合う」と判定（`_evaluate_rag_relevance`） | 計画済みの後続 `web_search` を `SKIPPED` にする。ただし `required`（利用者が最新情報を求めた観点）は飛ばさない |
 | (2) 不足 | 最大スコア < 0.64、または関連性の判定が「合わない」 | `web_search` を動的に挿入して実行（`_execute_dynamic_web_search`。検索語は `web_query`、理由は「社内検索のスコア不足（x < 0.64）」か「社内検索の結果が質問に合わないと LLM が判定」）。同じ検索語の `web_search` が計画のこの後にあれば挿入せず、そちらを走らせる |
 | (3) Web も失敗 | (2) の Web 検索が失敗 | `ask_user` を動的に挿入して実行（`_execute_dynamic_ask_user`） |
-| Web 検索が無効 | `use_web=False` 等で `tools.disabled` に `web_search` | 挿入しない。ask_user も挿入せず内部 RAG の結果のまま進む。計画済みの `web_search` も `SKIPPED` |
+| Web 検索が無効 | `use_web=False` 等で `tools.disabled` に `web_search` | **いちばん先に見る。** 判定の LLM も呼ばず、挿入しない。ask_user も挿入せず内部 RAG の結果のまま進む。計画済みの `web_search` も `SKIPPED` |
 
 > 📝 動的に挿入したステップは実行メモリの成否判定から除外する（Web が落ちただけで RAG コレクションに「失敗」が刻まれないように）。
 > 詳しくは [`grace_data_flow.md` §3.3](./grace_data_flow.md#33-実行メモリの蓄積と読み戻し)。
@@ -490,3 +490,4 @@ sequenceDiagram
 | 4.3 | 2026-10-30 | ① を `create_plan_for_topic`（0-(A) の観点ごとの計画）、② を `allow_react=False`・Web 検索の理由の記録にしたのに追随。§1 の図・§2.1・§2.3 の対応表・§3.1・§3.2・§3.3・§3.6 の設定（削除した `llm_plan_complexity_threshold` を `force_llm_plan` に）・§4 のシーケンス図を直した |
 | 4.4 | 2026-12-19 | ReAct ループがツール呼び出しになり、設定 `executor.react_enabled`（既定 偽）だけで切り替えるようになったのに追随（§1 の図・§2.1・§2.3・§3.1・設定の表・シーケンス図） |
 | 4.5 | 2026-12-23 | §2.4（検索と回答生成の中身）を新設した。全コレクションを検索して混ぜる・業界のナレッジが無ければ業界の外を探さない・AI への命令の検知・金額の書き直しをまとめた |
+| 4.6 | 2026-12-29 | §3.2: Web 検索が無効なら、検索結果の判定（LLM）を呼ばないようにしたのに追随 |
