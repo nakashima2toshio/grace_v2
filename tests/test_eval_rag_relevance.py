@@ -42,11 +42,11 @@ class TestCases:
 
         assert max(len(c.snippet) for c in CASES) <= Executor.RELEVANCE_SNIPPET_LIMIT
 
-    @pytest.mark.parametrize("prompt", [RELEVANCE_PROMPT, ev.PLAN2_PROMPT])
+    @pytest.mark.parametrize("prompt", [RELEVANCE_PROMPT, ev.PLAN2_PROMPT, ev.PLAN3_PROMPT])
     def test_prompts_do_not_contain_the_questions_or_topics(self, prompt):
         """指示文に評価の題材を書くと、覚えただけで正解になる。"""
         assert [c.id for c in CASES if c.question.rstrip("？?") in prompt] == []
-        assert [w for w in ("送料", "代金引換", "児童手当", "プラン", "Pro", "Free", "レート制限") if w in prompt] == []
+        assert [w for w in ("送料", "代金引換", "児童手当", "プラン", "Pro", "Free", "レート制限", "保育", "申込", "締切", "見積", "無料") if w in prompt] == []
 
     def test_format_errors_are_reported_together(self, tmp_path):
         path = tmp_path / "x.csv"
@@ -61,6 +61,12 @@ def test_plan2_only_adds_lines():
     added = [x for x in ev.PLAN2_PROMPT.splitlines() if x not in RELEVANCE_PROMPT.splitlines()]
     assert len(added) == 2
     assert len(ev.PLAN2_PROMPT.splitlines()) == len(RELEVANCE_PROMPT.splitlines()) + 2
+
+
+def test_plan3_replaces_both_steps():
+    """元の手順の文面が変わって置き換えが空振りすると、案 1 をもう一度測ることになる。"""
+    assert "足さない" in ev.PLAN3_PROMPT and "どう決まるかが書いてある" in ev.PLAN3_PROMPT
+    assert ev.PLAN3_PROMPT.count("3. evidence") == 1
 
 
 class TestScoring:

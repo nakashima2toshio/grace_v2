@@ -27,6 +27,7 @@
 | `before` | 2026-12-29 まで使っていた判定（YES / NO を答えさせ、返事に YES の文字があるかを見る）。比べる相手として残す |
 | `plan1` | `grace.relevance.RELEVANCE_PROMPT`（事項ごとに根拠 → 可否） |
 | `plan2` | `plan1` に、計算で出せる場合と「A 以上」の場合の 2 行を足したもの |
+| `plan3` | 1 回目の測定の間違いを見て直したもの。聞かれていない事項を足さない・答えられるとみなす場合を 4 つ挙げる（既定では流さない） |
 
 結果は `logs/eval/rag_relevance_<日時>/` の `results.jsonl`・`summary.json`。
 
@@ -84,6 +85,20 @@ _STEP3 = "3. evidence からその事項に答えられるなら satisfied を t
 PLAN2_PROMPT = RELEVANCE_PROMPT.replace(_STEP3, _STEP3 + (
     "   - 検索結果の数字から計算で出せるなら、答えられるとみなす\n"
     "   - 対象が「A 以上」のように限られているなら、それより下は対象外と答えられるとみなす\n"
+))
+
+# 1 回目の測定（2026-12-29）の間違いを見て直した案。聞かれていない事項を足して「満たさない」と付けていた
+_STEP1 = "1. 質問が尋ねている事項を items に分けて並べる（1 つなら 1 件）\n"
+PLAN3_PROMPT = RELEVANCE_PROMPT.replace(_STEP1, _STEP1 + (
+    "   質問が答えを求めている事項だけを並べる。検索結果に書いてあるだけの事項、質問が前提として述べているだけの事項、\n"
+    "   尋ねられていない細部（手順・条件・背景など）は足さない\n"
+)).replace(_STEP3, (
+    "3. evidence からその事項に答えられるなら satisfied を true にする。次の場合も答えられるとみなす\n"
+    "   - 検索結果の数字や日付の決まりから、計算や当てはめで出せる\n"
+    "   - 対象が「A 以上」のように限られていて、それより下は対象外と分かる\n"
+    "   - 質問の思い込みと違う内容が書いてあり、正しい内容を答えられる\n"
+    "   - 一律の値は無いが、どう決まるかが書いてある\n"
+    "   主題が異なる・尋ねている事柄そのものが書かれていないなら satisfied を false にする\n"
 ))
 
 # 2026-12-29 まで `Executor._evaluate_rag_relevance()` が使っていた指示文（比べる相手。直さない）
@@ -174,7 +189,7 @@ def make_judge(variant: str, config: Any, model: str) -> Judge:
             return ("YES" in answer.upper()) if answer else None, answer
         return before
 
-    prompt = {"plan1": RELEVANCE_PROMPT, "plan2": PLAN2_PROMPT}[variant]
+    prompt = {"plan1": RELEVANCE_PROMPT, "plan2": PLAN2_PROMPT, "plan3": PLAN3_PROMPT}[variant]
 
     def plan(case: Case) -> Tuple[Optional[bool], Any]:
         result = judge_relevance(
@@ -282,8 +297,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="検索結果の判定だけの評価（⚠️ 実 LLM を呼ぶので課金される）")
     parser.add_argument("--cases", type=Path, default=CASES_PATH, help="問題ファイル")
     parser.add_argument("--check", action="store_true", help="問題ファイルの書式だけを確かめる（課金なし）")
-    parser.add_argument("--variants", nargs="+", choices=("before", "plan1", "plan2"),
-                        default=["before", "plan1", "plan2"], help="測る種類（既定は 3 つとも）")
+    parser.add_argument("--variants", nargs="+", choices=("before", "plan1", "plan2", "plan3"),
+                        default=["before", "plan1", "plan2"], help="測る種類（既定は before plan1 plan2）")
     parser.add_argument("--repeat", type=_positive_int, default=5, help="全問を N 周する（既定 5）")
     parser.add_argument("--workers", type=_positive_int, default=8, help="同時に呼ぶ数（既定 8）")
     parser.add_argument("--out", type=Path, help="出力先（既定: logs/eval/rag_relevance_<日時>）")

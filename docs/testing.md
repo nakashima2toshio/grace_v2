@@ -1,6 +1,6 @@
 # backend テストの地図 ドキュメント
 
-**Version 2.41** | 最終更新: 2026-12-29
+**Version 2.42** | 最終更新: 2026-12-29
 
 ---
 
@@ -341,7 +341,7 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | `test_answer_amount_conflicts.py` | 回答の合計金額の書き間違い: 式と合計の食い違いを見つける（実際に出た誤答と、正しい回答を誤って引っかけないこと）・`ReasoningTool` が 1 回だけ書き直させる・構成ルール 2 で式を先に書かせる |
 | `test_eval_support.py` | `scripts/eval_support.py`（評価）の採点・集計・失敗の扱い。満点になる回答役と 0 点になる回答役で採点の両端を確かめ、問題（saas / gov / ec）の正解が元データ（`qa_output/` の CSV）にあることも見る。2 件以上のナレッジが要る 10 問（`multi_hop_*.csv`）も同じ（64 件・LLM 不使用） |
 | `test_eval_review.py` | `scripts/eval_review.py`（GRACE-Review の評価）の採点・集計・失敗の扱い。全部当てる・何も出さない・余計に出す検査役で採点の両端を確かめ、問題が解けるか（検出語が文書にあるか）と、金額の末尾の「0円」を無料表示と数えないことも見る（55 件・LLM 不使用） |
-| `test_relevance.py` / `test_eval_rag_relevance.py` | 検索結果の判定（`grace/relevance.py`）: 根拠を可否より先に書かせる・結論は `satisfied` だけで決める・読めない返事と API エラーは「判定できなかった」（21 件）／その評価 `scripts/eval_rag_relevance.py` の採点・合否・問題の分け方（20 件。LLM 不使用） |
+| `test_relevance.py` / `test_eval_rag_relevance.py` | 検索結果の判定（`grace/relevance.py`）: 根拠を可否より先に書かせる・結論は `satisfied` だけで決める・読めない返事と API エラーは「判定できなかった」（21 件）／その評価 `scripts/eval_rag_relevance.py` の採点・合否・問題の分け方（22 件。LLM 不使用） |
 | `test_eval_no_info_judge.py` | `scripts/eval_no_info_judge.py`（④' 判定器だけの評価）の採点・ひな型の検査と、判定プロンプトの基準。評価問題の話題が判定例に入っていないことも見る（42 件・LLM 不使用） |
 | `test_no_info_judge.py` / `test_no_info_prediction.py` | ④' 情報なし回答検知 |
 | `test_vertical_scope.py` | 業界プロファイルによる検索スコープ限定 |
@@ -486,3 +486,4 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | 2.39 | 2026-12-24 | §2 に `test_register_requires_qa_columns.py`（6 件）を追加し、§1 の全体の実測を更新 |
 | 2.40 | 2026-12-24 | §1 の全体の実測を更新（`test_query_vector_reuse.py` に 5 件追加） |
 | 2.41 | 2026-12-29 | §2 に `test_relevance.py`（21 件）・`test_eval_rag_relevance.py`（20 件）を追加し、§1 の全体の実測を更新 |
+| 2.42 | 2026-12-29 | `test_eval_rag_relevance.py` の件数を 22 へ |
