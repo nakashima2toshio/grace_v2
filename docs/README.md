@@ -1,6 +1,6 @@
 # docs 棚卸し（リポジトリ直下 `docs/`）
 
-**Version 3.50** | 最終更新: 2026-12-29
+**Version 3.52** | 最終更新: 2026-12-29
 
 リポジトリ直下 `docs/` の一覧と、**どのディレクトリに何を置くかの境界**をまとめる。
 各領域の棚卸しは backend（[`README_backend_app.md`](../backend/app/docs/README_backend_app.md)・[`README_backend_api.md`](../backend/app/api/docs/README_backend_api.md)・[`README_backend_core.md`](../backend/app/core/docs/README_backend_core.md)） /
@@ -106,7 +106,7 @@ CLAUDE.md §9.1 の表を、判断に使える形へ具体化したもの。
 | 文書 | 種別 | 内容 | またがる領域 | 行数 | Ver |
 |---|:--:|---|---|---:|---|
 | `data_prep_install.md` | B | データ準備（チャンク化 → Q/A 生成 → Qdrant 登録）の環境構築。MeCab・Docker（Qdrant / Redis）・Celery の起動とトラブル対応（§5。2026-10-13 に `celery_quick_start.md` を統合）・API キー（2026-10-11 に `qa_qdrant/docs/01_install.md` から移した） | chunking + qa_generation + qa_qdrant | 925 | 2.10 |
-| `testing.md` | B | テストの地図。実行方法（結合テスト・E2E）・どこを触ったらどれを流すか・CI の 4 ゲート（2026-10-12 に `backend/docs/` から移した） | tests + backend + frontend + scripts | 486 | 2.40 |
+| `testing.md` | B | テストの地図。実行方法（結合テスト・E2E）・どこを触ったらどれを流すか・CI の 4 ゲート（2026-10-12 に `backend/docs/` から移した） | tests + backend + frontend + scripts | 490 | 2.43 |
 
 ### 3.2 モジュール IPO（トップレベル `.py`）
 
@@ -118,7 +118,7 @@ CLAUDE.md §9.1 の表を、判断に使える形へ具体化したもの。
 
 | 文書 | 種別 | 内容 | 行数 | Ver |
 |---|:--:|---|---:|---|
-| `review_rag_rules_todo.md` | C | GRACE-Review の規程 RAG 整備 TODO。条文が根拠に届かない問題は両リポジトリで解消済み。**規程の雛形は grace_v2 にだけ置く方針**、残作業（条文の追記ほか）と課題（Web 裏取りの価値・gemma4 の判定の質など）。Sonnet 5.5 / Opus 5.5 のモデル比較（3 サンプルで指摘が完全一致・既定は Sonnet 5.5 のまま） | 206 | 3.23 |
+| `review_rag_rules_todo.md` | C | GRACE-Review の規程 RAG 整備 TODO。条文が根拠に届かない問題は両リポジトリで解消済み。**規程の雛形は grace_v2 にだけ置く方針**、残作業（条文の追記ほか）と課題（Web 裏取りの価値・gemma4 の判定の質など）。Sonnet 5.5 / Opus 5.5 のモデル比較（3 サンプルで指摘が完全一致・既定は Sonnet 5.5 のまま） | 212 | 3.27 |
 | `performance_levers.md` | C | 回答品質・レイテンシ・コストを決めている箇所と、**残っている改善候補**（調べて見送った P-02・P-05・P-07・P-10）と実施順序。2026-10-13 に実装済みレバーの経緯を要約して縮めた | 433 | 2.21 |
 
 ### 3.4 資材ディレクトリ
@@ -282,3 +282,5 @@ EOF
 | 3.48 | 2026-12-29 | §3.3 の `review_rag_rules_todo.md` を v3.21 へ（2.3 の後の実測・2.21 の追加） |
 | 3.49 | 2026-12-29 | §3.3 の `review_rag_rules_todo.md` を v3.22 へ（2.21 の対応） |
 | 3.50 | 2026-12-29 | §3.3 の `review_rag_rules_todo.md` を v3.23 へ（2.21 の grace_v2_local への反映） |
+| 3.51 | 2026-12-29 | `rag_relevance_spec.md`（検索結果の判定の仕様書・許可待ち）を §3.2 に追加。§3.3 の `review_rag_rules_todo.md` を v3.24 へ |
+| 3.52 | 2026-12-29 | `rag_relevance_spec.md` を実装にあわせて `grace/docs/relevance.md` へ移した。`testing.md` v2.41・`review_rag_rules_todo.md` v3.25 へ |

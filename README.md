@@ -887,6 +887,7 @@ cd frontend && npm run lint && npm test && npm run build # frontend
 | GRACE-Review の指摘 | `scripts/eval_review.py` | あり（全 25 本で約 $0.5） | [`eval_review.md`](scripts/docs/eval_review.md) |
 | 攻撃文にだまされないか | `scripts/eval_injection.py` | あり（全 16 件で約 $0.35） | [`eval_injection.md`](scripts/docs/eval_injection.md) |
 | ④' 情報なし判定だけ | `scripts/eval_no_info_judge.py` | あり（数セント） | [`eval_no_info_judge.md`](scripts/docs/eval_no_info_judge.md) |
+| 検索結果で答えられるかの判定だけ | `scripts/eval_rag_relevance.py` | あり（約 $0.08） | [`eval_rag_relevance.md`](scripts/docs/eval_rag_relevance.md) |
 | 検索だけ（正しい出典が何位か） | `scripts/eval_retrieval.py` | Embedding だけ（$0.001 未満） | [`eval_retrieval.md`](scripts/docs/eval_retrieval.md) |
 
 どれも `--check` を付けると問題ファイルの検査だけを行う（課金なし）。

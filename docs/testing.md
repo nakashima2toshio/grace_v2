@@ -1,6 +1,6 @@
 # backend テストの地図 ドキュメント
 
-**Version 2.40** | 最終更新: 2026-12-24
+**Version 2.43** | 最終更新: 2026-12-29
 
 ---
 
@@ -81,7 +81,7 @@ uv run --no-sync pytest tests -q -rs
 > ⚠️ **`tests` が import するパッケージを足したら `requirements-test.txt` に追記する。**
 > CI はこのファイルを読むので、YAML 側を直す必要は無い。
 
-**実測（2026-12-24・Mac・Qdrant / Redis に接続しない状態）**: `1930 passed, 34 skipped`。
+**実測（2026-12-29・Mac・Qdrant / Redis に接続しない状態）**: `1979 passed, 34 skipped`。
 スキップの内訳は、結合テスト 26 件（§1.1）・E2E 7 件（§1.2）・`test_mcp_server.py` 1 件。
 
 ### 1.1 結合テスト（実 Qdrant / Redis）
@@ -341,11 +341,12 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | `test_answer_amount_conflicts.py` | 回答の合計金額の書き間違い: 式と合計の食い違いを見つける（実際に出た誤答と、正しい回答を誤って引っかけないこと）・`ReasoningTool` が 1 回だけ書き直させる・構成ルール 2 で式を先に書かせる |
 | `test_eval_support.py` | `scripts/eval_support.py`（評価）の採点・集計・失敗の扱い。満点になる回答役と 0 点になる回答役で採点の両端を確かめ、問題（saas / gov / ec）の正解が元データ（`qa_output/` の CSV）にあることも見る。2 件以上のナレッジが要る 10 問（`multi_hop_*.csv`）も同じ（64 件・LLM 不使用） |
 | `test_eval_review.py` | `scripts/eval_review.py`（GRACE-Review の評価）の採点・集計・失敗の扱い。全部当てる・何も出さない・余計に出す検査役で採点の両端を確かめ、問題が解けるか（検出語が文書にあるか）と、金額の末尾の「0円」を無料表示と数えないことも見る（55 件・LLM 不使用） |
+| `test_relevance.py` / `test_eval_rag_relevance.py` | 検索結果の判定（`grace/relevance.py`）: 根拠を可否より先に書かせる・結論は `satisfied` だけで決める・読めない返事と API エラーは「判定できなかった」・評価で要ると分かった基準（27 件）／その評価 `scripts/eval_rag_relevance.py` の採点・合否・問題の分け方（18 件。LLM 不使用） |
 | `test_eval_no_info_judge.py` | `scripts/eval_no_info_judge.py`（④' 判定器だけの評価）の採点・ひな型の検査と、判定プロンプトの基準。評価問題の話題が判定例に入っていないことも見る（42 件・LLM 不使用） |
 | `test_no_info_judge.py` / `test_no_info_prediction.py` | ④' 情報なし回答検知 |
 | `test_vertical_scope.py` | 業界プロファイルによる検索スコープ限定 |
 | `test_policy_claims.py` / `test_source_attribution.py` / `test_rag_adoption.py` | 出典・根拠の扱い |
-| `test_web_search_toggle.py` | `use_web=False`（内部 RAG のみ）で executor の 5 経路（動的挿入・計画済み・並列プリフェッチ・fallback・ReAct）すべてが Web を検索しない。`ask_user` も差し込まない。Web 許可時も、採用した RAG 結果（0.64 以上）では無条件に Web を検索しない（`rag_sufficient_score` ≤ `reasoning_min_rag_score` の不変条件） |
+| `test_web_search_toggle.py` | `use_web=False`（内部 RAG のみ）で executor の 5 経路（動的挿入・計画済み・並列プリフェッチ・fallback・ReAct）すべてが Web を検索しない。`ask_user` も差し込まず、検索結果の判定（LLM）も呼ばない。Web 許可時も、採用した RAG 結果（0.64 以上）では無条件に Web を検索しない（`rag_sufficient_score` ≤ `reasoning_min_rag_score` の不変条件） |
 | `test_missing_collection_not_searched.py` | RAG 検索の名指し（実行メモリ・LLM 計画が書いたコレクション名）のうち、Qdrant に無い・次元違い・空のものを外し、検索しに行かない（消えたコレクションで毎回 `RAGツールエラー` が出ていた。`restrict_to_collection` の指定は外さない。4 件） |
 | `test_planner_memory_scope.py` / `test_memory_exclusion.py` | 計画の rag_search に付くコレクション: 実行メモリはキーワードが重ならない質問に何も推さない（全体集計へ倒れない）・ひらがな区切りのキーワード抽出・LLM 計画のプロンプトに出す一覧は検索時と同じ（除外対象・次元違いを出さない）・除外対象は飛ばして次点。LLM 計画の `created_at` 補完と `timeout_seconds` の設定値への統一（17 件＋既存） |
 | `test_uncited_web_citations.py` | 回答本文で引用していない Web 出典を表示から外す（社内だけ引用 → Web を外す／URL を引用 → それだけ残す／どちらも引用なし → 外さない／タイトルが途中で切れた URL でも括弧内の本物で照合する） |
@@ -387,7 +388,7 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | `core/data_jobs.py` | `test_data_jobs.py` `test_data_pipeline.py` |
 | `qa_generation/*.py` / `services/data_pipeline_service.py` の Q/A 生成 | `test_qa_generation_core.py` `test_qa_pipeline_*.py` `test_qa_generation_import_side_effects.py` `test_qa_pair_definitions.py` |
 | `qdrant_client_wrapper.py` / `services/qdrant_service.py` / `qa_qdrant/register_to_qdrant.py` / `celery_*.py` | 上の単体テストに加えて `tests/integration/`（Qdrant / Redis を起動して。§1.1） |
-| 判定・閾値・プロンプト・モデル既定（`gates.py` / `review_gates.py` / `rulesets.py` / `config/grace_config.yml`） | 単体テストに加えて、できれば E2E（§1.2）。とくに「適正LP案 → 0 件」。Support の良し悪しは `scripts/eval_support.py` で前後を比べる（[`eval_support.md`](../scripts/docs/eval_support.md)）。情報なし判定のプロンプトは `scripts/eval_no_info_judge.py` で先に安く測る。Review は `scripts/eval_review.py`（[`eval_review.md`](../scripts/docs/eval_review.md)） |
+| 判定・閾値・プロンプト・モデル既定（`gates.py` / `review_gates.py` / `rulesets.py` / `config/grace_config.yml`） | 単体テストに加えて、できれば E2E（§1.2）。とくに「適正LP案 → 0 件」。Support の良し悪しは `scripts/eval_support.py` で前後を比べる（[`eval_support.md`](../scripts/docs/eval_support.md)）。情報なし判定のプロンプトは `scripts/eval_no_info_judge.py`、検索結果の判定（`grace/relevance.py`）は `scripts/eval_rag_relevance.py` で先に安く測る。Review は `scripts/eval_review.py`（[`eval_review.md`](../scripts/docs/eval_review.md)） |
 | `grace/planner.py` / `grace/memory.py` / `grace/tools.py` の `RAGSearchTool.search_candidates` | `test_plan_for_topic.py` `test_plan_always_searches.py` `test_planner_memory_scope.py` `test_memory_exclusion.py` `test_query_vector_reuse.py` `test_rag_adoption.py` `test_vertical_scope.py` `test_missing_collection_not_searched.py` |
 | `grace/executor.py`（Web 検索の差し込み・介入・reasoning の参照情報） | `test_web_search_toggle.py` `test_web_search_reasons.py` `test_executor_pause_confidence.py` `test_reasoning_web_and_duplicate_sources.py` `test_plan_for_topic.py` |
 | `grace/untrusted.py`（怪しい文の型） | `test_untrusted.py`。型を足したら、登録済みのナレッジで誤って反応しないことも見る（[`untrusted.md`](../grace/docs/untrusted.md) §8.2） |
@@ -484,3 +485,6 @@ python scripts/qdrant_snapshot.py list --collections saas_docs_anthropic,saas_ap
 | 2.38 | 2026-12-23 | §2 に `test_review_separate_page.py`（17 件）を追加し、§1 の全体の実測を更新 |
 | 2.39 | 2026-12-24 | §2 に `test_register_requires_qa_columns.py`（6 件）を追加し、§1 の全体の実測を更新 |
 | 2.40 | 2026-12-24 | §1 の全体の実測を更新（`test_query_vector_reuse.py` に 5 件追加） |
+| 2.41 | 2026-12-29 | §2 に `test_relevance.py`（21 件）・`test_eval_rag_relevance.py`（20 件）を追加し、§1 の全体の実測を更新 |
+| 2.42 | 2026-12-29 | `test_eval_rag_relevance.py` の件数を 22 へ |
+| 2.43 | 2026-12-29 | `test_relevance.py` 27 件・`test_eval_rag_relevance.py` 18 件へ。§1 の全体の実測を更新 |

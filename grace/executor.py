@@ -41,6 +41,7 @@ from .intervention import (
 )
 from .llm_compat import create_chat_client, tool_result
 from .memory import create_execution_memory  # P4: 実行メモリ層
+from .relevance import judge_relevance
 from .schemas import (
     ExecutionPlan,
     ExecutionResult,
@@ -462,7 +463,12 @@ class Executor:
                     need_web_search = False
                     web_reason = ""
 
-                    if rag_max_score < rag_threshold:
+                    if not self._web_search_allowed():
+                        # Web 検索が無効: 結果の使い道が無いので、適合性の判定（LLM）も呼ばない。
+                        # ask_user も挿入せず、内部 RAG の結果のまま進む
+                        # （下のパターン(1)で計画済みの web_search も止まる）
+                        logger.info("web_search is disabled; continuing with internal RAG only")
+                    elif rag_max_score < rag_threshold:
                         # スコア不足 → 無条件でweb_search
                         logger.info(
                             f"RAG score insufficient ({rag_max_score:.4f} < {rag_threshold}), "
@@ -487,12 +493,6 @@ class Executor:
                                           f"（スコア {rag_max_score:.2f}）")
                         else:
                             logger.info("RAG result semantically relevant, skipping web_search")
-
-                    if need_web_search and not self._web_search_allowed():
-                        # Web 検索が無効: 挿入しない。ask_user も挿入せず、内部 RAG の
-                        # 結果のまま進む（下のパターン(1)で計画済みの web_search も止まる）
-                        logger.info("web_search is disabled; continuing with internal RAG only")
-                        need_web_search = False
 
                     # 同じ検索語の web_search が計画にこの後あるなら差し込まない。その計画済みの
                     # ステップを走らせる（差し込むと同じ Web 検索を 2 回行う）。required でない
@@ -1417,7 +1417,7 @@ class Executor:
 
         優先順位:
           1. `executor.relevance_check_model`（明示指定。A/B や巻き戻し用）
-          2. `llm.light_model`（既定。出力は YES / NO の 2 値のみ）
+          2. `llm.light_model`（既定。事項ごとの短い判定だけ）
           3. `llm.model`（軽量モデルが未設定の環境向けの最終フォールバック）
 
         主モデルを使っていた頃、この判定 1 回に数秒かかり、かつ十分だった
@@ -1431,7 +1431,7 @@ class Executor:
             or self.config.llm.model
 
     #: 適合性チェックのプロンプトへ載せる検索結果の最大文字数。
-    #: 出力は YES / NO の 2 値なので、判断に足りるだけの長さがあればよい。
+    #: 判断に足りるだけの長さがあればよい。
     RELEVANCE_SNIPPET_LIMIT = 1200
 
     @staticmethod
@@ -1481,79 +1481,31 @@ class Executor:
 
         判定は 2 点で担当範囲を考慮する（M-5）:
           1. 質問が複数の事項を含む場合は **事項ごと** に見る（結合クエリで
-             1 事項しか扱わない検索結果が一律 NO になるのを防ぐ）
+             1 事項しか扱わない検索結果が一律「足りない」になるのを防ぐ）
           2. `llm.prompt_addendum`（業界プロファイル由来の担当範囲）がある場合は
              **担当範囲内の事項だけ** を判定対象にする
 
         これにより、gov プロファイルで「住民票の取り方は？ ところで明日の天気は？」
         を投げたとき、担当外の天気は判定から外れ、住民票を満たす検索結果が
-        YES になる（＝不要な Web 検索が走らない）。逆に担当範囲内の事項が
-        本当に未充足なら従来どおり NO を返し、Web 検索で補う。
+        「足りる」になる（＝不要な Web 検索が走らない）。逆に担当範囲内の事項が
+        本当に未充足なら「足りない」と判定し、Web 検索で補う。
 
         Args:
             query: ユーザーの元の質問文
             rag_output: RAG検索結果（dict のリスト、または文字列）
 
         Returns:
-            bool: 適合していればTrue、不適合ならFalse
+            bool: 適合していればTrue、不適合ならFalse。判定できなかったときは True
+
+        指示文・返事の型・結論の決め方は `grace/relevance.py` にある。
         """
-        scope = (getattr(self.config.llm, "prompt_addendum", "") or "").strip()
-        scope_block = f"【担当範囲】\n{scope}\n\n" if scope else ""
-        scope_rule = (
-            "- 質問に担当範囲外の事項が含まれる場合、その事項は判定に含めない\n"
-            if scope else ""
+        result = judge_relevance(
+            self.config, self._relevance_check_model(),
+            query, self._format_rag_snippet(rag_output),
+            getattr(self.config.llm, "prompt_addendum", "") or "",
         )
-
-        prompt = (
-            "以下の【検索結果】が、【ユーザーの質問】に答えるための根拠として使えるかを判定してください。\n"
-            "\n"
-            f"{scope_block}"
-            "【判定基準】\n"
-            "- 質問が複数の事項を尋ねている場合は、事項ごとに判定する\n"
-            f"{scope_rule}"
-            "- 判定対象の事項について、回答の根拠になる情報が検索結果に含まれていれば使える\n"
-            "- 判定対象の事項に対して、主題が異なる・根拠にならない場合は使えない\n"
-            "\n"
-            f"【ユーザーの質問】\n{query}\n"
-            "\n"
-            f"【検索結果】\n{self._format_rag_snippet(rag_output)}\n"
-            "\n"
-            "判定対象の事項をすべて満たせる場合は YES、満たせない事項が残る場合は NO と"
-            "だけ回答してください。"
-        )
-
-        try:
-            import time as _time
-
-            client = create_chat_client(self.config)
-            t0 = _time.time()
-
-            response = client.models.generate_content(
-                model=self._relevance_check_model(),
-                contents=prompt,
-                config={
-                    "temperature": 0.0,
-                    "max_output_tokens": 256,  # 枠が小さいと thinking/推論系モデルで本文が空になる
-                }
-            )
-
-            elapsed = _time.time() - t0
-            answer = (response.text or "").strip().upper() if response else ""
-
-            if not answer:
-                # 空応答は判定不能とみなし、例外時と同じく既存動作（スコアのみで判定＝適合扱い）を維持
-                logger.warning("RAG relevance check returned empty answer, defaulting to True")
-                return True
-            is_relevant = "YES" in answer
-            logger.info(
-                f"RAG relevance check ({self._relevance_check_model()}): "
-                f"'{answer}' -> {is_relevant} ({elapsed:.1f}s)"
-            )
-            return is_relevant
-
-        except Exception as e:
-            logger.warning(f"RAG relevance check failed: {e}, defaulting to True")
-            return True  # フォールバック: 判定失敗時は既存動作（スコアのみで判定）を維持
+        # 判定できなかったときは、スコアだけの判断（＝足りる）で進む
+        return True if result is None else result.relevant
 
     def _execute_dynamic_web_search(
             self,

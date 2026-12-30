@@ -1,6 +1,6 @@
 # README_grace.md - grace/ ディレクトリ概要
 
-**Version 2.11** | 最終更新: 2026-12-24
+**Version 2.12** | 最終更新: 2026-12-29
 
 `grace/` パッケージの入口となる文書。ディレクトリの役割・設計の考え方・モジュール索引・使い方・公開 API をまとめる。
 文書を新しく書く／直す前に、まずここを見る。
@@ -50,6 +50,8 @@
 - 計画・ステップ結果などの型（データ契約）を定める
 - genai 形式の LLM 呼び出しを Anthropic Claude へ変換する
 - 1 リクエスト分の LLM 使用量（トークン・料金）を記録する
+- 外部の文章に混ざった AI への命令を見つける
+- 社内検索の結果で質問に答えられるかを判定する
 
 ### 各責務対応のモジュール
 
@@ -68,6 +70,7 @@
 | 11 | LLM 呼び出しの変換 | `llm_compat.py` | `create_chat_client()` → `AnthropicGenaiClient`（`messages.create`） |
 | 12 | LLM 使用量の計測 | `usage.py` | `UsageTracker`。複製した config に付け、`llm_compat` が呼び出しごとに記録する |
 | 13 | 怪しい文の検知 | `untrusted.py` | `scan_injection()` / `split_injected()`。外部の文章に混ざった AI への命令を見つける |
+| 14 | 検索結果の判定 | `relevance.py` | `judge_relevance()`。社内検索の結果で質問に答えられるかを、事項ごとの根拠と可否で判定する |
 
 ### アーキテクチャ構成図
 
@@ -93,6 +96,7 @@ flowchart TB
         LLM["llm_compat.py<br>Anthropic Claude"]
         USG["usage.py<br>トークン・料金"]
         UNT["untrusted.py<br>怪しい文の検知"]
+        RLV["relevance.py<br>検索結果の判定"]
         QD["Qdrant（Gemini Embedding）/ Web"]
     end
     SUP --> PLN
@@ -108,6 +112,8 @@ flowchart TB
     PLN --> MEM
     EXE --> TLS
     EXE --> UNT
+    EXE --> RLV
+    RLV --> LLM
     TLS --> UNT
     EXE --> CNF
     EXE --> CAL
@@ -127,7 +133,7 @@ flowchart TB
     REV --> CFG
 classDef default fill:#000,stroke:#fff,color:#fff
 classDef subgraphStyle fill:#1a1a1a,stroke:#fff,color:#fff
-class SUP,REV,GATES,PLN,EXE,TLS,CNF,CAL,MEM,RPL,INT,CFG,LLM,USG,UNT,QD default
+class SUP,REV,GATES,PLN,EXE,TLS,CNF,CAL,MEM,RPL,INT,CFG,LLM,USG,UNT,RLV,QD default
 style CALLER fill:#1a1a1a,stroke:#fff,color:#fff
 style CORE fill:#1a1a1a,stroke:#fff,color:#fff
 style BASE fill:#1a1a1a,stroke:#fff,color:#fff
@@ -196,26 +202,27 @@ class START,P1,P2,P3,P4,P5,MEM,DONE default
 
 ## 1. モジュール一覧（索引）
 
-`grace/*.py`（`__init__.py` を除く 13 モジュール）と、ディレクトリの処理フロー・データフローの文書。
+`grace/*.py`（`__init__.py` を除く 14 モジュール）と、ディレクトリの処理フロー・データフローの文書。
 区分 **A（コア）** は 1 周を回す能力、**B（基盤層）** は A が共通に依存する土台（A には依存せず、被依存が多い）。
 
 | モジュール | 文書 | 種別 | 行数 | Ver | 概要 |
 |---|---|---|---:|---|---|
 | `planner.py` | [`planner.md`](./planner.md) | E | 1295 | 3.21 | A・計画。0-(A) で整理した話題から観点ごとの `ExecutionPlan` を作る（`create_plan_for_topic`）。リプランは LLM 計画 |
-| `executor.py` | [`executor.md`](./executor.md) | E | 2426 | 4.28 | A・実行。計画どおりの実行と ReAct ループ（設定で切り替え）、動的フォールバック、介入・リプラン・全体信頼度 |
+| `executor.py` | [`executor.md`](./executor.md) | E | 2415 | 4.29 | A・実行。計画どおりの実行と ReAct ループ（設定で切り替え）、動的フォールバック、介入・リプラン・全体信頼度 |
 | `tools.py` | [`tools.md`](./tools.md) | E | 2053 | 3.22 | A・実行。`ToolRegistry` と 5 つのツール（`WebSearchTool` を含む）。回答の式と合計の食い違いも見る |
+| `relevance.py` | [`relevance.md`](./relevance.md) | E | 527 | 2.2 | A・評価。社内検索の結果で質問に答えられるかの判定（Web 検索を足すかを決める） |
 | `confidence.py` | [`confidence.md`](./confidence.md) | E | 2136 | 2.15 | A・評価。多軸の信頼度・根拠検証（支持率）・介入レベルの判定 |
 | `calibration.py` | [`calibration.md`](./calibration.md) | E | 813 | 1.2 | A・評価。温度スケーリングによる較正と ECE |
 | `intervention.py` | [`intervention.md`](./intervention.md) | E | 1651 | 1.11 | A・制御。HITL の振り分け・動的しきい値・確認フロー |
 | `replan.py` | [`replan.md`](./replan.md) | E | 1220 | 2.6 | A・制御。リプランの要否・戦略・新計画 |
 | `memory.py` | [`memory.md`](./memory.md) | E | 641 | 1.4 | A・学習。実行実績の JSONL と優先コレクション |
-| `config.py` | [`config.md`](./config.md) | E | 1144 | 1.24 | B。設定の一元管理 |
+| `config.py` | [`config.md`](./config.md) | E | 1145 | 1.25 | B。設定の一元管理 |
 | `schemas.py` | [`schemas.md`](./schemas.md) | E | 1213 | 2.7 | B。計画・結果の型 |
 | `llm_compat.py` | [`llm_compat.md`](./llm_compat.md) | E | 1168 | 1.16 | B。genai 形式 → Anthropic `messages.create` の変換と、ツールを渡す呼び出し |
 | `usage.py` | [`usage.md`](./usage.md) | E | 500 | 1.1 | B。LLM のトークン・料金・所要時間の記録と集計、1 リクエストの費用の上限 |
 | `untrusted.py` | [`untrusted.md`](./untrusted.md) | E | 535 | 2.0 | B。外部の文章に混ざった AI への命令を見つける（プロンプトインジェクション対策。LLM 不使用） |
-| （処理フロー） | [`grace_process_flow.md`](./grace_process_flow.md) | A | 492 | 4.5 | 1 クエリの処理の流れ・分岐・Support / Review での使われ方 |
-| （データフロー） | [`grace_data_flow.md`](./grace_data_flow.md) | A | 328 | 4.7 | 外部 API に渡るデータ・プロンプトの所在・実行メモリと較正ファイル |
+| （処理フロー） | [`grace_process_flow.md`](./grace_process_flow.md) | A | 493 | 4.6 | 1 クエリの処理の流れ・分岐・Support / Review での使われ方 |
+| （データフロー） | [`grace_data_flow.md`](./grace_data_flow.md) | A | 329 | 4.8 | 外部 API に渡るデータ・プロンプトの所在・実行メモリと較正ファイル |
 
 > 行数・Ver は `wc -l` と各文書の Version ヘッダーの実測値（2026-12-20。`calibration.md`・`intervention.md`・`replan.md`・`memory.md`・`confidence.md`・`usage.md` も測り直した）。
 
@@ -225,17 +232,18 @@ class START,P1,P2,P3,P4,P5,MEM,DONE default
 |---|:--:|---|---:|
 | `config` | B | なし | 6 |
 | `schemas` | B | なし | 4 |
-| `llm_compat` | B | usage（2026-12-16〜） | 4 |
+| `llm_compat` | B | usage（2026-12-16〜） | 5 |
 | `usage` | B | なし（直下 `config.py` の単価表だけ） | 1 |
 | `untrusted` | B | なし（2026-12-20〜） | 2 |
 | `confidence` | A | config, llm_compat | 2 |
+| `relevance` | A | llm_compat（2026-12-29〜） | 1 |
 | `memory` | A | なし | 2 |
 | `tools` | A | config, llm_compat, untrusted | 1 |
 | `calibration` | A | なし | 1 |
 | `intervention` | A | confidence, config, schemas | 1 |
 | `replan` | A | config, planner, schemas | 1 |
 | `planner` | A | config, llm_compat, memory, schemas | 1 |
-| `executor` | A | `planner` と `usage` 以外の 10 個すべて | 0 |
+| `executor` | A | `planner` と `usage` 以外の 11 個すべて | 0 |
 
 > `tools.py` は config / llm_compat に**依存する側**なので基盤層ではなく A に入る。
 
@@ -527,3 +535,4 @@ PY
 | 2.9 | 2026-12-22 | 回答の金額の食い違いを見つけて書き直す `find_amount_conflicts()` の追加に追随（`tools.md` の行数・Ver） |
 | 2.10 | 2026-12-23 | `tools.md` v3.21・`config.md` v1.24・`grace_process_flow.md` v4.5 に追随（行数・Ver） |
 | 2.11 | 2026-12-24 | `tools.md` v3.22 に追随（行数・Ver） |
+| 2.12 | 2026-12-29 | `relevance.py`（検索結果の判定）の新設に追随。責務・構成図・索引・依存表に足した |

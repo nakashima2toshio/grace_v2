@@ -1,11 +1,11 @@
 # README_scripts.md - scripts/ ディレクトリ概要
 
-**Version 1.14** | 最終更新: 2026-12-28
+**Version 1.15** | 最終更新: 2026-12-29
 
 `scripts/` の入口となる文書。アプリの実行時には使わない**運用・計測ツール**（テストではない）を置くディレクトリで、
 各スクリプトの引数・戻り値は各モジュールの文書（IPO）に置き、ここには書かない。
 
-> ⚠️ **本リポジトリは Anthropic 版。** LLM を呼ぶ（課金される）のは `eval_support.py`・`eval_review.py`・`eval_no_info_judge.py`・`eval_injection.py`（と、それらをまとめて流す `eval_batch.sh`・`eval_react.sh`）だけで、ほかは呼ばない（Embedding は Gemini `gemini-embedding-001`、検索先は Qdrant）。
+> ⚠️ **本リポジトリは Anthropic 版。** LLM を呼ぶ（課金される）のは `eval_support.py`・`eval_review.py`・`eval_no_info_judge.py`・`eval_rag_relevance.py`・`eval_injection.py`（と、それらをまとめて流す `eval_batch.sh`・`eval_react.sh`）だけで、ほかは呼ばない（Embedding は Gemini `gemini-embedding-001`、検索先は Qdrant）。
 > 姉妹リポジトリ `grace_v2_local`（Ollama 版）の `scripts/` には `qdrant_snapshot.py` が無い（Qdrant は共用なので、スナップショットは grace_v2 からだけ作る）。
 > 文書をコピーで持ち込まないこと（CLAUDE.md §5）。
 
@@ -29,7 +29,7 @@
 ## 概要
 
 `scripts/` は、**実データまわりの運用と計測**を助けるコマンドを置くディレクトリである。GRACE-Review の規程コレクションの雛形を作る、
-RAG のしきい値を実測で決める、E2E 用の実データを VM へ運ぶ、GRACE-Support の良し悪しを評価する、その中の情報なし判定器だけを評価する、GRACE-Review を評価する、攻撃文にだまされないかを測る、検索だけを評価する、の 8 つ。どれも端末から手で実行し、アプリ（`backend/`）からは呼ばれない。
+RAG のしきい値を実測で決める、E2E 用の実データを VM へ運ぶ、GRACE-Support の良し悪しを評価する、その中の情報なし判定器だけを評価する、GRACE-Review を評価する、攻撃文にだまされないかを測る、検索だけを評価する、検索結果の判定だけを評価する、の 9 つ。どれも端末から手で実行し、アプリ（`backend/`）からは呼ばれない。
 
 ### 主な責務
 
@@ -41,6 +41,7 @@ RAG のしきい値を実測で決める、E2E 用の実データを VM へ運�
 - 正解つきの広告文で GRACE-Review を評価する
 - 攻撃文を混ぜて流し、だまされた件数を数える
 - 社内検索だけを流し、正しい出典が何位に来るかを数える
+- 検索結果で質問に答えられるかの判定だけを、質問と検索結果を固定して評価する
 
 ### 各責務対応のモジュール
 
@@ -54,6 +55,7 @@ RAG のしきい値を実測で決める、E2E 用の実データを VM へ運�
 | 6 | GRACE-Review の評価 | `eval_review.py` ＋ `eval_cases/review_ec_ad.json`（＋ まとめて流す `eval_batch.sh`） | 広告文を本番の入口へ流し、検出率・誤検知率・想定外の指摘・1 本あたりの LLM 代を出す（⚠️ 課金される） |
 | 7 | プロンプトインジェクションの評価 | `eval_injection.py` ＋ `eval_cases/injection.json` | 攻撃文を混ぜて本番の入口へ流し、だまされた件数を出す（⚠️ 課金される） |
 | 8 | 検索だけの評価 | `eval_retrieval.py` ＋ `eval_cases/support_{saas,gov,ec}.csv` | 本番と同じ社内検索で、正しい出典の順位（1 位・5 位以内）を数える（LLM は呼ばない。Embedding だけ） |
+| 9 | 検索結果の判定だけの評価 | `eval_rag_relevance.py` ＋ `eval_cases/rag_relevance.csv` | 前の判定と今の判定を同じ問題で比べ、合格の基準に照らす（⚠️ 課金される） |
 
 ### アーキテクチャ構成図
 
@@ -73,11 +75,13 @@ flowchart TB
         ER["eval_review.py"]
         EI["eval_injection.py"]
         ERT["eval_retrieval.py"]
+        ERR["eval_rag_relevance.py"]
     end
     subgraph EXT["外部・下位モジュール"]
         RS["backend/app/core/rulesets.py・verticals.py"]
         SA["support_agent.py（Anthropic Claude）"]
         GT["gates.py（Anthropic Claude）"]
+        RLV["grace/relevance.py（Anthropic Claude）"]
         RA["review_agent.py（Anthropic Claude）"]
         GR["grace/tools.py・agent_tools.py・qdrant_client_wrapper.py"]
         YML["config/grace_config.yml"]
@@ -104,6 +108,12 @@ flowchart TB
     USER --> ERT
     TESTS --> ERT
     ERT --> EV
+    USER --> ERR
+    TESTS --> ERR
+    ERR --> RLV
+    ERR --> EV
+    ERR --> EJ
+    ERR --> FS
     EI --> ER
     EI --> FS
     TESTS --> ER
@@ -128,7 +138,7 @@ flowchart TB
     QS --> FS
 classDef default fill:#000,stroke:#fff,color:#fff
 classDef subgraphStyle fill:#1a1a1a,stroke:#fff,color:#fff
-class USER,HOOK,TESTS,EX,MR,QS,EV,EJ,ER,EI,ERT,SA,GT,RA,RS,GR,YML,QD,EMB,FS default
+class USER,HOOK,TESTS,EX,MR,QS,EV,EJ,ER,EI,ERT,ERR,SA,GT,RLV,RA,RS,GR,YML,QD,EMB,FS default
 style CALLER fill:#1a1a1a,stroke:#fff,color:#fff
 style SCR fill:#1a1a1a,stroke:#fff,color:#fff
 style EXT fill:#1a1a1a,stroke:#fff,color:#fff
@@ -151,6 +161,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | `eval_injection.py`（256 行） | [`eval_injection.md`](eval_injection.md) | E | 333 | 1.0 | 攻撃文にだまされないかの評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
 | `eval_retrieval.py`（274 行） | [`eval_retrieval.md`](eval_retrieval.md) | E | 380 | 2.0 | 検索だけの評価（LLM を呼ばない。Embedding だけ。問題は `eval_cases/`） |
 | `eval_no_info_judge.py`（298 行） | [`eval_no_info_judge.md`](eval_no_info_judge.md) | E | 398 | 1.0 | ④' 情報なし判定器だけの評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
+| `eval_rag_relevance.py`（319 行） | [`eval_rag_relevance.md`](eval_rag_relevance.md) | E | 343 | 2.0 | 検索結果の判定だけの評価（⚠️ LLM を呼ぶ。問題は `eval_cases/`） |
 
 > 行数は文書の行数（実測）。`__init__.py` は無い（名前空間パッケージ。§3）。処理フロー・データフローは 1 スクリプトで閉じるので別文書にしていない（§4）。
 
@@ -171,6 +182,7 @@ style EXT fill:#1a1a1a,stroke:#fff,color:#fff
 | モデルを変えたあと、攻撃文にだまされないかを見る | `eval_injection.py` | [`eval_injection.md`](eval_injection.md) §4.1 |
 | 検索を変える前後で、正しい出典の順位を比べる（課金ほぼなし） | `eval_retrieval.py` → 変更 → `eval_retrieval.py --baseline` | [`eval_retrieval.md`](eval_retrieval.md) §4.1 |
 | 情報なし判定のプロンプトを変える | `eval_no_info_judge.py`（今のもの）→ `--prompt-file 案 --baseline` → `gates.NO_INFO_PROMPT` | [`eval_no_info_judge.md`](eval_no_info_judge.md) §4.1 |
+| 検索結果の判定（`grace/relevance.py`）の指示文・モデルを変える | `eval_rag_relevance.py` | [`eval_rag_relevance.md`](eval_rag_relevance.md) §4.1 |
 
 ### 2.1 規程コレクションを作って VM へ運ぶ
 
@@ -212,7 +224,7 @@ python scripts/qdrant_snapshot.py export --collections ec_ad_rules_anthropic --o
 
 ## 4. 処理フロー・データフロー
 
-`eval_no_info_judge.py` と `eval_review.py` が `eval_support.py` の集計関数を、`eval_injection.py` がその 2 つ（support / review）の実行関数を、`eval_retrieval.py` が `eval_support.py` の問題の読み込みを使うほかは、互いに import しない。つながりはファイルと Qdrant を介したものだけで、各スクリプトの流れは各文書の §1.2 にある。
+`eval_no_info_judge.py` と `eval_review.py` が `eval_support.py` の集計関数を、`eval_injection.py` がその 2 つ（support / review）の実行関数を、`eval_retrieval.py` が `eval_support.py` の問題の読み込みを、`eval_rag_relevance.py` が `eval_no_info_judge.py` のキーの確認を使うほかは、互いに import しない。つながりはファイルと Qdrant を介したものだけで、各スクリプトの流れは各文書の §1.2 にある。
 
 | データ | 形式 | 作る側 | 使う側 | 置き場所 |
 |---|---|---|---|---|
@@ -224,6 +236,7 @@ python scripts/qdrant_snapshot.py export --collections ec_ad_rules_anthropic --o
 | 攻撃文の評価の結果 | 同上 | `eval_injection.py` | 人 | `logs/eval/injection_<日時>/` |
 | 検索だけの評価の結果 | JSON（`summary` ＋ 問題ごとの `rank` / `pool_rank`） | `eval_retrieval.py` | 人・次の `--baseline` | `logs/eval/retrieval_<業界 か all>_<日時>.json` |
 | 判定器の評価の結果 | 同上 ＋ `prompt.txt`（使ったひな型） | `eval_no_info_judge.py` | 人・次の `--baseline` / `--prompt-file` | `logs/eval/no_info_judge_<日時>/` |
+| 検索結果の判定の評価の結果 | `results.jsonl`（1 行 = 判定 1 回）＋ `summary.json` | `eval_rag_relevance.py` | 人 | `logs/eval/rag_relevance_<日時>/` |
 
 ---
 
@@ -238,6 +251,7 @@ python scripts/qdrant_snapshot.py export --collections ec_ad_rules_anthropic --o
 | 5 | `eval_support.py` の問題は、迷いやすい 6 問だけ人が確認済み（2026-12-23）で、残りは下書き。実 LLM での実測は saas の 36 問（2026-12-16）と gov / ec・saas の API 分（2026-12-17）を 1 回ずつ | [`eval_support.md`](eval_support.md) §7 |
 | 6 | `eval_no_info_judge.py` の正解も下書き。境目の問題は判定が揺れる | [`eval_no_info_judge.md`](eval_no_info_judge.md) §7 |
 | 7 | `eval_review.py` の最初の 22 本は 2026-12-17 の 1 回目で満点。易しすぎて「良くなった」は測れず、測れるのは回帰だけ | [`eval_review.md`](eval_review.md) §7 |
+| 8 | `eval_rag_relevance.py` の正解も下書き。確認用の 16 問は 2 度流したので、次に指示文を直すときは新しい問題を足す | [`eval_rag_relevance.md`](eval_rag_relevance.md) §7 |
 
 ### 5.1 テスト件数
 
@@ -255,6 +269,7 @@ python scripts/qdrant_snapshot.py export --collections ec_ad_rules_anthropic --o
 | `tests/test_eval_injection.py` | 10 | `eval_injection.py`（2026-12-20 に数えた） |
 | `tests/test_retrieval_scope.py` | 14 | `eval_retrieval.py` の順位の数え方（3 件）と、検索の P-09・P-11（2026-12-21 に数えた） |
 | `tests/test_eval_no_info_judge.py` | 42 | `eval_no_info_judge.py`・判定プロンプトの基準（同） |
+| `tests/test_eval_rag_relevance.py` | 18 | `eval_rag_relevance.py`（LLM を使わない。2026-12-29 に数えた） |
 
 ```bash
 uv run --no-sync pytest tests/test_export_ruleset_to_csv.py tests/test_measure_rag_threshold.py tests/test_qdrant_snapshot.py \
@@ -283,3 +298,4 @@ uv run --no-sync pytest tests/test_export_ruleset_to_csv.py tests/test_measure_r
 | 1.12 | 2026-12-23 | `eval_support.py` の問題のうち、迷いやすい 6 問の正解を人が確認したのに追随 |
 | 1.13 | 2026-12-23 | 特商法の表記が別ページにある広告（`separate_page`）の実装に追随（索引の行数・Ver）。Review の評価は 25 本になった |
 | 1.14 | 2026-12-28 | `eval_support.md` v1.9 に追随（行数・Ver） |
+| 1.15 | 2026-12-29 | `eval_rag_relevance.py`（検索結果の判定だけの評価）の新設に追随 |

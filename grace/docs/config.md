@@ -1,6 +1,6 @@
 # config.py - GRACE 設定管理 ドキュメント
 
-**Version 1.24** | 最終更新: 2026-12-23
+**Version 1.25** | 最終更新: 2026-12-29
 
 > 📌 **`config.GeminiConfig` の LLM モデル一覧は後方互換である。**
 > `config.py::GeminiConfig` の docstring にあるとおり、`GeminiConfig` は
@@ -1018,7 +1018,7 @@ Embedding（Gemini）の設定。
 | `relevance_check_model` | str | `""` | **RAG 適合性チェックのモデルを明示指定**（M-3・A/B や巻き戻し用）。空なら `llm.light_model` → `llm.model` の順にフォールバック |
 
 > 📝 **RAG 適合性チェックを軽量モデルへ（M-3）**: 検索結果が問いに答えているかの判定は
-> 出力が **YES / NO の 2 値**だけなので、論理層モデルを使う必要がありません。
+> 事項ごとの短い判定だけなので、論理層モデルを使っていません（[`relevance.md`](./relevance.md)）。
 > 主モデルを使っていた頃はこの判定 1 回に数秒かかり、**十分だった RAG 経路を捨てて
 > Web 検索へ落とす原因**になっていました（実測）。
 >
@@ -1103,6 +1103,7 @@ __all__ = [
 | 1.22 | 2026-12-18 | `LLMConfig` に用途別の effort（`reasoning_effort` / `groundedness_effort` / `detect_effort`）と `llm_effort()` を追加 |
 | 1.23 | 2026-12-19 | `executor.react_enabled` の既定を偽にし、`llm.react_effort` を追加、`executor.react_complexity_threshold` を削除したのに追随（§5.15 に抜けていた ReAct の 2 項目も足した） |
 | 1.24 | 2026-12-23 | 設定の表に抜けていた 11 項目を足した（`prompt_addendum`・`prompt_closing`・`clarification_confidence`・`interactive`・`restrict_to_collection`・`allowed_collections`・`excluded_collections`・`max_retries`・`retry_backoff_seconds`・`fallback_backend`・`reasoning_min_rag_score`） |
+| 1.25 | 2026-12-29 | RAG 適合性チェックの答え方が変わったのに追随（YES / NO の 2 値 → 事項ごとの根拠と可否） |
 
 ---
 
